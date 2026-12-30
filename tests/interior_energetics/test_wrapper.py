@@ -9537,14 +9537,15 @@ def test_run_interior_hands_the_config_to_the_rheology():
     [
         ('AragogStepBoundError', (90, 100, 95, 500001, 500000)),
         ('LostLidError', ('sub-grid lid: a cold lid of 9990 m is lost',)),
+        ('PartialLidError', ('The lid profile misses the stored heat: cover 0.121',)),
     ],
 )
 def test_a_fatal_aragog_error_saves_only_accepted_rows(
     tmp_path, name, args, history, stop, failures, monkeypatch
 ):
-    """A step bound and a lost crust stop the run at the first call, whatever failed before. The
-    unsaved rows with their lid and the reason for the stop are kept. While an impact is not yet
-    recorded, the file on disk stays as it was."""
+    """A step bound, a lost crust and a cold lid that opens in part stop the run at the first call,
+    whatever failed before. The unsaved rows with their lid and the reason for the stop are kept.
+    While an impact is not yet recorded, the file on disk stays as it was."""
     import pandas as pd
 
     from proteus.interior_energetics.wrapper import run_interior
@@ -9596,6 +9597,32 @@ def test_a_fatal_aragog_error_saves_only_accepted_rows(
     else:
         saved = pd.read_csv(table, sep='\t')
         pd.testing.assert_frame_equal(saved[list(lids[0])], pd.DataFrame(lids))
+
+
+@pytest.mark.unit
+def test_a_refused_closed_lid_stops_the_run_at_the_third_failed_call(tmp_path):
+    """A closed lid without a profile for its heat can pass at the next atmosphere, so 2 steps keep
+    the interior of the row before. Only a cold lid that opens in part stops at the first call."""
+    from proteus.interior_energetics.wrapper import run_interior
+
+    error = pytest.importorskip('aragog.lid_balance').LidFluxError('cover 0.9999')
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    hf_all, hf_row = _make_run_interior_state()
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 0
+    call = {'output': str(tmp_path)}, config, hf_all, hf_row, interior
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0) as retry,
+    ):
+        runner.return_value.run_solver.side_effect = error
+        for failures in (1, 2):
+            run_interior(*call)
+            assert interior.aragog_fail_count == retry.call_count == failures
+            assert hf_row['interior_converged'] == -1.0
+        with pytest.raises(type(error)) as caught:
+            run_interior(*call)
+    assert caught.value is error and retry.call_count == 2
 
 
 @pytest.mark.unit
