@@ -106,12 +106,12 @@ upstream modules.
    spectral file from the `.sflux` file of that update, and the run updates at
    the same rows as a run that goes through in one go.
 
-7. **Atmospheric escape** (`run_escape`): Computes mass loss rates for each element (H, C, N, S, O) based on the XUV flux, planet mass, and current atmospheric composition. Under the default ZEPHYRUS dispatcher the rates come from the atmosphere column of the last converged climate solve, so escape can use an atmospheric profile from an earlier step. Updates element inventories by debiting the escaped mass. Only active after the initialisation stage.
+7. **Atmospheric escape** (`run_escape`): Computes mass loss rates for each element (H, C, N, S, O) based on the XUV flux, planet mass, and current atmospheric composition. Escape precedes the climate solve. When the default ZEPHYRUS dispatcher uses a converged column, that column comes from an earlier step. Updates element inventories by debiting the escaped mass. Only active after the initialisation stage.
 
-   After a Zalmoxis update, escape reads the new radius, the planet mass from before the update and the interior flux on the Aragog mesh.
-   In 246 stored steps with a change of radius, the flux times the new surface area differed from the mean interior power of the step by up to 1.008%.
-   None of these steps selected boil-off or overflow. The power difference does not measure a change in the escape rate.
-   In the 3 energy-limited steps, the updated mass at fixed radii changed the calculated rate by up to 0.051%.
+   In runs with Aragog and Zalmoxis, escape reads the new radius after a structure update but uses the mass and interior flux from before the update.
+   Across 246 stored steps with a change of radius, the relative change in power at fixed flux, $|(R_{\rm new}/R_{\rm old})^2-1|$, reached 1.008%.
+   None of these steps selected boil-off or overflow. This power difference does not measure a change in escape rate.
+   In the 3 energy-limited steps, the updated mass changed the calculated rate by up to 0.051% at fixed planetary and absorption radii, with the Hill radius and tidal factor recalculated.
 
 8. **Outgassing** (`run_outgassing_and_vapourisation`): Given the updated
    element inventories, mantle temperature, and melt fraction, computes the thermodynamic

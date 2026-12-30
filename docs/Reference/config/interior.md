@@ -406,7 +406,7 @@ Jacobians for robust convergence.
 | `separation_viscosity` | str | `"mixture"` | Drag viscosity for the gravitational-separation velocity v_rel = \|dRho\| g F(phi) / eta. 'melt' (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below the rheological transition in coupled caps-off runs, which collapses the CMB temperature; 'mixture' (rheological-transition-blended bulk viscosity) ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction instead, which is why the default here is 'mixture' while Aragog's own default stays 'melt' for SPIDER parity. The regime boundaries are the porosities where adjacent permeability laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers') takes the melt viscosity whatever this setting. Choices: `"melt"`, `"mixture"`. |
 | `separation_buoyancy` | str | `"mixture"` | Buoyancy of the gravitational-separation velocity. 'mixture' takes it against the mixture, (1 - phi) (rho_s - rho_l) g (McKenzie (1984)[^cite-mckenzie1984], Eq. 3.7), on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so 'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers') takes the same buoyancy. Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5; from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2. Choices: `"mixture"`, `"solid"`. |
 | `separation_subcell` | bool | `false` | Melt fractions that set the separation flux at a cell face. False takes the means of the 2 cells, so the error of the flux is proportional to the cell size. True takes the profile inside the cells, with the height of a freezing front in its cell. It needs an Aragog with this setting; the run stops at setup without it. |
-| `allow_resume_law_change` | bool | `false` | Allow a change of a recorded law on resume and log each change. False stops the resume if a law or viscosity parameter differs from its record in init_coupler.toml. This permission does not cover the mesh or an unreadable file. It applies to one resume because the run records false. The config reference lists the laws and the rules for missing values under "Which laws can change on resume?". |
+| `allow_resume_law_change` | bool | `false` | Allow changes to the recorded laws and six viscosity values listed under "Which laws can change on resume?". The log names each change. The permission covers only changes to known values. The run records false in init_coupler.toml. Remove the permission from your input file after the change or it applies again. |
 | `solver_method` | str | `"cvode"` | ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy). Choices: `"cvode"`, `"radau"`, `"bdf"`. |
 | `scalar_gravity_override` | bool | `false` | Scalar-gravity comparison setting. When True, the external mesh file that Zalmoxis writes has its gravity column overwritten with a uniform scalar (the surface value from ``hf_row['gravity']``) before Aragog reads it, so Aragog's per-node gravity path interpolates to that scalar everywhere. False by default; set True only when running a paired scalar-gravity comparison. |
 | `phi_step_cap` | float | `0.0` | Per-call melt-fraction step cap. When > 0 and any staggered cell is in or near the two-phase window at solve() entry, a CVODE root function (and the equivalent scipy event) returns control at the exact time the larger of the global mass-weighted \|ΔΦ\| and the maximum single-cell \|Δφ\| reaches this cap. Off by default: the schema default 0.0 resolves to no cap, because on a benign freezing-front crossing the root function slices the coupled step into many small ones and drives the reported CMB heat flux briefly negative where the uncapped run stays positive, so the cap is a debugging control, not a production setting. Set a positive value to enable it; -1.0 is the explicit off spelling. An explicit 0.0 is rejected at load, since it cannot be told apart from the unset default; any other negative, NaN, or infinity is rejected too. |
@@ -425,21 +425,21 @@ Jacobians for robust convergence.
 
 ### Which laws can change on resume?
 
-A resume compares the config with the interior table of `init_coupler.toml` in the run directory. It compares these settings of `[interior_energetics]`:
+A change in viscosity can alter heat transport from the first resumed step. To detect a change, PROTEUS compares these settings in `[interior_energetics]` with the values in the run's `init_coupler.toml`.
 
 | Setting | Compared for |
 |---|---|
 | `melt_viscosity` | each interior module |
+| `solid_log10visc`, `melt_log10visc`, `const_log10visc`, `rfront_loc`, `rfront_wid`, `spider.matprop_smooth_width` | each interior module |
 | `mixing_length`, `const_properties` | Aragog and SPIDER |
 | `aragog.core_module.adiabat_mode`, and with `"power_law"` its exponent and pressure shift | each interior module with the Zalmoxis structure |
 | `aragog.separation_viscosity`, `aragog.separation_buoyancy`, `aragog.separation_subcell`, `aragog.rheology.enabled`, `aragog.lid_mush_base` | Aragog |
 | `aragog.rheology.mlt_bottom_slope`, `aragog.rheology.g_homologous`, `aragog.rheology.t_sol_0`, `aragog.rheology.arrhenius_t_ref` | Aragog with the rheology on in both parts of the run |
 | `aragog.core_module.ra_crit_cmb` | Aragog with `core_bc = "core_module"` in both parts of the run |
 
-Every interior module compares the three log viscosities (`solid_log10visc`, `melt_log10visc`, `const_log10visc`), the rheological front parameters (`rfront_loc`, `rfront_wid`) and `spider.matprop_smooth_width`.
-A change to any of these six values or to a law in the table stops the resume unless `allow_resume_law_change = true`.
+A change to a recorded setting in this table stops the resume. The six viscosity values in the second row count even when the selected law does not use them. The check excludes `phase_transition_width` and the viscosity settings in `[interior_energetics.boundary]`.
 
-That option permits a change of a known law and records a warning for each change. It does not permit a change of the mesh. The following rules apply to missing settings.
+To accept a change, set `interior_energetics.aragog.allow_resume_law_change = true` in the input file for any interior module. The log gives one warning per change. Remove the permission after the resume. PROTEUS saves `false` in the run record but leaves a separate input file unchanged. The permission does not cover the mesh, an unreadable record or a required value missing from both files.
 
 | Record | Rule for a resume |
 |---|---|
@@ -448,9 +448,10 @@ That option permits a change of a known law and records a warning for each chang
 | Absent file, absent or empty interior table, or only empty module tables | The melt viscosity is unknown. The log names the requested law. |
 | Unreadable file or invalid TOML, or a `spider` entry that is not a table | Stop even if a change of law is allowed. |
 | No recorded mixing length for Aragog or SPIDER | Set `mixing_length` explicitly in the config. |
-| Aragog record without `separation_viscosity` | Compare with `melt`. Set an unrecorded `separation_buoyancy` explicitly. |
-| A module name or an Aragog table, with no rheology, lid or `separation_subcell` setting | Compare each absent setting with `false`. With neither a module name nor an Aragog table these settings are unknown. |
-| Zalmoxis structure, with a module name or an Aragog table but no core temperature law | Compare with `exact`. With neither a module name nor an Aragog table the core law is unknown. |
+| Record that names Aragog but lacks `separation_viscosity` | Compare with `melt`. |
+| Other missing separation laws for an Aragog resume | Set each missing law in the config. A record of another module supplies neither law. |
+| A module name or a nonempty Aragog table, with no rheology, lid or `separation_subcell` setting | Compare each absent setting with `false`. With neither a module name nor any Aragog settings these settings are unknown. |
+| Zalmoxis structure, with a module name or a nonempty Aragog table but no core temperature law | Compare with `exact`. With neither a module name nor any Aragog settings the core law is unknown. |
 | Rheology on, no `mlt_bottom_slope`, `g_homologous`, `t_sol_0` or `arrhenius_t_ref` | Compare with 1.0, 25, 1400 K and 1600 K. |
 | `core_bc = "core_module"`, no `ra_crit_cmb` | Compare with 450. |
 

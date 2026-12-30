@@ -714,11 +714,10 @@ class Aragog:
     profile inside the cells, with the height of a freezing front in its cell. It needs an
     Aragog with this setting; the run stops at setup without it."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Allow a change of a recorded law on resume and log each change. False stops
-    the resume if a law or viscosity parameter differs from its record in init_coupler.toml.
-    This permission does not cover the mesh or an unreadable file. It applies
-    to one resume because the run records false. The config reference lists
-    the laws and the rules for missing values under "Which laws can change on resume?"."""
+    """Allow changes to the recorded laws and six viscosity values listed under
+    "Which laws can change on resume?". The log names each change. The permission
+    covers only changes to known values. The run records false in init_coupler.toml.
+    Remove the permission from your input file after the change or it applies again."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),

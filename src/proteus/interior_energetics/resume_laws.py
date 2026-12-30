@@ -56,7 +56,6 @@ SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
-SMOOTH_WIDTH = 'spider.matprop_smooth_width'  # Aragog reads it from the SPIDER table too
 MESH_FIELDS = ('cmb_cell_thickness', 'surface_cell_thickness')
 RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
 # The critical Rayleigh number a core_module record without the setting ran under.
@@ -69,7 +68,7 @@ UNRECORDED_RHEOLOGY = {
     't_sol_0': 1400.0,
     'arrhenius_t_ref': 1600.0,
 }
-# The permission to switch a separation law holds for one resume, so the record keeps it off.
+# A resume reads the permission from its input file. The saved record never grants it.
 RECORD_OVERRIDES = {'interior_energetics.aragog.allow_resume_law_change': False}
 
 
@@ -173,23 +172,18 @@ def _check_mesh(aragog, stored, stored_path, config_path, refusals, notes) -> No
         )
 
 
-def _viscosity_settings(table, module, stored_path):
-    """Read the recorded viscosity parameters for a resume.
+def _has_settings(table: dict) -> bool:
+    """Return whether a TOML table contains a value at any depth."""
+    return any(not isinstance(value, dict) or _has_settings(value) for value in table.values())
 
-    Parameters
-    ----------
-    table : dict
-        Saved interior settings.
-    module : str
-        Interior module of the resume.
-    stored_path : str
-        Path of the saved settings.
 
-    Returns
-    -------
-    dict
-        Log10 viscosities in Pa s, dimensionless front and smoothing parameters,
-        and the constant property switch for Aragog and SPIDER. Missing values are None.
+def _viscosity_settings(table, resume_module, stored_path):
+    """Return recorded viscosity settings, with None for each absent value.
+
+    Notes
+    -----
+    Viscosities are log10 of the value in Pa s. Front and smoothing parameters are
+    dimensionless. Aragog and SPIDER also compare the constant property switch.
 
     Raises
     ------
@@ -201,18 +195,11 @@ def _viscosity_settings(table, module, stored_path):
         raise ResumeSeparationLawError(
             f'Invalid interior_energetics.spider table in {stored_path}'
         )
-    values = {
-        field: table.get(field)
-        for field in (
-            'const_log10visc',
-            'solid_log10visc',
-            'melt_log10visc',
-            'rfront_loc',
-            'rfront_wid',
-        )
-    }
-    values[SMOOTH_WIDTH] = spider.get('matprop_smooth_width')
-    if module in MLT_MODULES:
+    keys = ('const_log10visc', 'solid_log10visc', 'melt_log10visc', 'rfront_loc', 'rfront_wid')
+    values = {field: table.get(field) for field in keys}
+    # Aragog also reads the smoothing width from the SPIDER table.
+    values['spider.matprop_smooth_width'] = spider.get('matprop_smooth_width')
+    if resume_module in MLT_MODULES:
         values['const_properties'] = table.get('const_properties')
     return values
 
@@ -248,7 +235,7 @@ def check_resume_separation_laws(
     stored_path = os.path.join(output_dir, 'init_coupler.toml')
     table = _interior_table(stored_path)
     module, stored = _aragog_table(table)
-    blank_record = module is None and not stored  # missing, or no module and no Aragog table
+    blank_record = module is None and not _has_settings(stored)
     # Kept for a record of any module, because a Zalmoxis structure reads it for each of them.
     core = stored.get('core_module')
     recorded_core = core if isinstance(core, dict) else {}
@@ -291,7 +278,8 @@ def check_resume_separation_laws(
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
     ie = config.interior_energetics
     new = ie.melt_viscosity
-    if all(value == {} for value in table.values()):
+    # Any interior setting can identify an older record. An explicit law always counts.
+    if 'melt_viscosity' not in table and not _has_settings(table):
         note_unrecorded(MELT_VISCOSITY_KEY, new)
     elif (old := table.get('melt_viscosity', 'constant')) != new:
         switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')

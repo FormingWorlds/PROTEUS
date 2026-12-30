@@ -122,7 +122,8 @@ class Zephyrus:
         Split a hydrodynamic wind by multi-species diffusion. With this setting off,
         the share of each element is proportional to its atmospheric mass. If the
         atmosphere has no recorded element mass, the wind uses the mass fractions
-        at its base. Boil-off and nozzle flow always use this proportional split.
+        at its base. Boil-off and flow through the L1 nozzle always split the loss
+        in proportion to mass.
         Hydrostatic escape has its own rate for each element.
     nozzle_temperature: str
         Temperature of the L1 overflow rate: "photospheric" or "wind".
