@@ -2697,10 +2697,7 @@ class AragogRunner:
             or hf_row.get('lid_slope_source') == LID_PREVIOUS
             or not lid_response_absent(hf_row)
             or not T_end - T_held >= LID_SLOPE_DT_MIN
-            or (
-                hf_row.get('Time') is not None
-                and getattr(interior_o, '_lid_restart_age', None) == hf_row['Time']
-            )
+            or getattr(interior_o, '_lid_restart_age', np.nan) == hf_row.get('Time')
         ):
             return out
         tangent = float(bc.lid_surface_flux_slope or 0.0)
