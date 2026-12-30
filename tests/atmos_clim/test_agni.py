@@ -847,10 +847,10 @@ def test_gas_data_line_without_s2(caplog, tmp_path):
 @pytest.mark.parametrize(
     ('chemistry', 'requested', 'continua', 'helium_table'),
     [
-        (None, True, False, False),
+        (None, True, False, True),
         (None, False, True, False),
         ('eq', False, True, True),
-        ('eq', True, False, True),
+        ('eq', True, False, False),
     ],
     ids=[
         'all_gases_by_default',
