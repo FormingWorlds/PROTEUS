@@ -20,7 +20,7 @@ import pytest
 import tomlkit
 
 pytest.importorskip('hypothesis')
-from hypothesis import HealthCheck, given, settings  # noqa: E402
+from hypothesis import HealthCheck, example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config import read_config_object  # noqa: E402
@@ -1263,7 +1263,7 @@ def test_every_interior_checks_each_viscosity_value(tmp_path, caplog, module, fi
     before = record.read_bytes()
     with pytest.raises(ResumeSeparationLawError, match=key) as error:
         check_resume_separation_laws(config, path, tmp_path)
-    assert f'written with {old!r}' in str(error.value)
+    assert f'written with {old!r} ({record})' in str(error.value)
     assert record.read_bytes() == before
     ie.aragog.allow_resume_law_change = True
     with caplog.at_level(logging.WARNING, logger=LOGGER):
@@ -1290,13 +1290,22 @@ def test_only_mantle_modules_compare_the_constant_property_switch(tmp_path, modu
         st.booleans(), st.floats(), st.sampled_from([0, 1, 'false', float('nan'), float('inf')])
     )
 )
-def test_resume_distinguishes_the_constant_property_switch_from_numbers(tmp_path, old):
-    """Only the boolean false matches the default, even though zero compares equal to false."""
+@example(old=0)
+@example(old=0.0)
+@example(old=1)
+@example(old=1.0)
+@example(old=True)
+@example(old=False)
+@pytest.mark.parametrize('requested', [False, True])
+def test_resume_distinguishes_the_constant_property_switch_from_numbers(
+    tmp_path, requested, old
+):
+    """A number cannot stand for a boolean even if the two compare equal."""
     config, path = _user_config(tmp_path)
+    config.interior_energetics.const_properties = requested
     key = 'interior_energetics.const_properties'
     config.write(tmp_path / 'init_coupler.toml', {key: old})
-    assert config.interior_energetics.const_properties is False
-    if old is False:
+    if old is requested:
         assert check_resume_separation_laws(config, path, tmp_path) == []
     else:
         with pytest.raises(ResumeSeparationLawError, match=key):
@@ -1308,7 +1317,6 @@ def test_a_damaged_spider_record_cannot_hide_the_blend_width(tmp_path, module):
     """Every module checks the smoothing width from the SPIDER table even if changes are allowed."""
     config, path = _user_config(tmp_path, allow_resume_law_change=True)
     config.interior_energetics.module = module
-    config.interior_energetics.const_properties = True
     record = tmp_path / 'init_coupler.toml'
     config.write(record)
     doc = tomlkit.parse(record.read_text())
@@ -1372,7 +1380,7 @@ def test_resume_cannot_enable_constant_properties_silently(tmp_path, module):
     assert 'written with False' in str(err.value)
 
 
-@pytest.mark.parametrize('empty', ['aragog', 'spider'])
+@pytest.mark.parametrize('empty', ['aragog', 'spider', 'aragog.rheology', 'aragog.core_module'])
 def test_empty_module_sections_do_not_imply_constant_melt(tmp_path, caplog, empty):
     """An empty module table cannot identify the melt law of an old record."""
     config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
@@ -1381,6 +1389,32 @@ def test_empty_module_sections_do_not_imply_constant_melt(tmp_path, caplog, empt
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
     assert caplog.text.count('melt_viscosity is not recorded') == 1
+
+
+def test_an_empty_table_cannot_hide_a_malformed_melt_law(tmp_path):
+    """An explicit value in the record must take part in the comparison."""
+    config, path, out = _melt_case(tmp_path, None, 'constant', module='dummy')
+    record = out / 'init_coupler.toml'
+    record.write_text('[interior_energetics]\nmelt_viscosity = {}\n')
+    assert tomlkit.parse(record.read_text())['interior_energetics']['melt_viscosity'] == {}
+    with pytest.raises(ResumeSeparationLawError, match='melt_viscosity') as err:
+        check_resume_separation_laws(config, path, out)
+    assert str(record) in str(err.value)
+
+
+def test_empty_rheology_table_records_no_aragog_switches(tmp_path, caplog):
+    """Without a module or any Aragog values the subcell switch is unknown."""
+    config, path = _user_config(
+        tmp_path,
+        mixing_length='constant',
+        separation_buoyancy='solid',
+        separation_viscosity='mixture',
+        separation_subcell=True,
+    )
+    (tmp_path / 'init_coupler.toml').write_text('[interior_energetics.aragog.rheology]\n')
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    assert 'separation_subcell is not recorded' in caplog.text
 
 
 def test_a_spider_record_with_aragog_rheology_keeps_its_viscosity(tmp_path):

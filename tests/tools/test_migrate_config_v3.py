@@ -611,11 +611,12 @@ def test_grid_leaves_the_lid_choice_to_the_reference_config(tmp_path, capsys):
     src = _write(
         tmp_path,
         'config_version = "3.3"\nref_config = "planet.toml"\n'
-        '[outgas.lid_seal]\nenabled = true\n',
+        '["outgas.lid_seal.enabled"]\nmethod = "direct"\nvalues = [true, false]\n',
     )
     dst = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(dst)]) == 0
     assert 'melt_oxygen' not in capsys.readouterr().out
+    assert tomlkit.parse(dst.read_text())['outgas.lid_seal.enabled']['values'] == [True, False]
     assert tomlkit.parse(dst.read_text())['ref_config'] == 'planet.toml'
 
 
