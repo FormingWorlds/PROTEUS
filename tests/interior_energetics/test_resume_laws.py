@@ -230,7 +230,7 @@ def test_a_change_from_a_record_that_names_no_module_is_refused(tmp_path):
 def test_the_recorded_laws_of_a_record_that_names_no_module_resume_quietly(tmp_path, caplog):
     """The same record and the laws it holds resume with no switch; its Aragog table holds no
     cell fields, so the only warnings are one per cell field that the snapshot radii decide.
-    The record holds no viscosity value either: the log names the 6 values of the phase tables."""
+    The log names the missing viscosity parameters and the constant property switch."""
     out = _record_without_module(tmp_path)
     config, path = _user_config(
         tmp_path,
@@ -245,7 +245,9 @@ def test_the_recorded_laws_of_a_record_that_names_no_module_resume_quietly(tmp_p
     warned = [r.getMessage() for r in records if r.levelno == logging.WARNING]
     assert len(warned) == 2 and all('radii of the interior snapshot' in m for m in warned)
     noted = [r.getMessage() for r in records if r.levelno == logging.INFO]
-    assert len(noted) == len(records) - 2 == 6
+    fields = {*VISCOSITY_CHANGES, 'const_properties'}
+    assert len(noted) == len(records) - 2 == len(fields)
+    assert {m.split()[0] for m in noted} == {f'interior_energetics.{f}' for f in fields}
     assert all('is not recorded for this run' in m for m in noted)
 
 
@@ -1225,108 +1227,59 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     assert record.read_text() == content
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('module', ['aragog', 'spider'])
-@pytest.mark.parametrize('constant', [False, True])
-def test_resume_compares_the_viscosities_of_the_mantle(tmp_path, caplog, module, constant):
-    """A change to the phase blend matters only when the mantle uses the phase tables."""
-    config, path = _user_config(tmp_path)
+VISCOSITY_CHANGES = {
+    'solid_log10visc': 18.0,
+    'melt_log10visc': -1.0,
+    'const_log10visc': 4.0,
+    'rfront_loc': 0.3,
+    'rfront_wid': 0.1,
+    'spider.matprop_smooth_width': 0.02,
+}
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'boundary', 'dummy'])
+@pytest.mark.parametrize('field, old', VISCOSITY_CHANGES.items())
+def test_every_interior_checks_each_viscosity_value(tmp_path, caplog, module, field, old):
+    """Refuse one changed value or report exactly that change with permission."""
+    doc = tomlkit.parse(MINIMAL.read_text())
+    doc['interior_energetics'] = {'module': module, 'mixing_length': 'constant'}
+    if module == 'boundary':
+        doc['atmos_clim'] = {'surf_state': 'fixed'}
+        doc['interior_energetics']['boundary'] = {'viscosity_model': 2}
+    if module == 'dummy':
+        doc['orbit'].update(module='obliqua', perturber='star')
+        doc['interior_energetics']['heat_tidal'] = True
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(doc))
+    config = read_config_object(path)
     ie = config.interior_energetics
-    ie.module = module
-    ie.const_properties = constant
+    new = attrgetter(field)(ie)
+    assert ie.module == module and new != old
     record = tmp_path / 'init_coupler.toml'
-    phase = {
-        'solid_log10visc': 18.0,
-        'melt_log10visc': -1.0,
-        'rfront_loc': 0.3,
-        'rfront_wid': 0.1,
-        'spider.matprop_smooth_width': 0.02,
-    }
-    uniform = {'const_log10visc': 3.0}
-    active, inactive = (uniform, phase) if constant else (phase, uniform)
-    prefix = 'interior_energetics.'
-    config.write(record, {prefix + k: v for k, v in inactive.items()})
-    with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path) == []
-    for field in inactive:
-        assert prefix + field in caplog.text
-
-    config.write(record, {prefix + k: v for k, v in active.items()})
-    with pytest.raises(ResumeSeparationLawError) as err:
+    config.write(record)
+    assert check_resume_separation_laws(config, path, tmp_path) == []
+    key = f'interior_energetics.{field}'
+    config.write(record, {key: old})
+    before = record.read_bytes()
+    with pytest.raises(ResumeSeparationLawError, match=key) as error:
         check_resume_separation_laws(config, path, tmp_path)
-    for field, old in active.items():
-        new = attrgetter(field)(ie)
-        assert f'{prefix}{field} is {new!r}' in str(err.value)
-        assert f'written with {old!r}' in str(err.value)
-
-
-@pytest.mark.physics_invariant
-def test_constant_properties_with_solid_rheology_keeps_the_solid_reference(tmp_path, caplog):
-    """The solid law uses its reference even at constant density and heat capacity."""
-    config, path = _user_config(tmp_path)
-    ie = config.interior_energetics
-    ie.const_properties = True
-    ie.aragog.rheology.enabled = True
-    config.write(tmp_path / 'init_coupler.toml')
-    ie.solid_log10visc = 18.0
-    ie.const_log10visc = 4.0
-    with pytest.raises(ResumeSeparationLawError, match='solid_log10visc') as err:
-        check_resume_separation_laws(config, path, tmp_path)
-    assert 'const_log10visc' not in str(err.value)
+    assert f'written with {old!r}' in str(error.value)
+    assert record.read_bytes() == before
     ie.aragog.allow_resume_law_change = True
-    with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path) == [
-            ('solid_log10visc', 22.0, 18.0)
-        ]
-    assert 'solid_log10visc from 22.0 to 18.0' in caplog.text
-    assert 'const_log10visc' in caplog.text
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, tmp_path) == [(field, old, new)]
+    assert caplog.text.count(f'Resume switches {key} from {old!r} to {new!r}') == 1
+    assert record.read_bytes() == before
 
 
-@pytest.mark.parametrize('module', ['aragog', 'dummy'])
-def test_resume_compares_the_constant_melt_used_by_the_surface(tmp_path, caplog, module):
-    """A convective skin reads the constant melt viscosity even above a dummy mantle."""
+@pytest.mark.parametrize('module', ['dummy', 'boundary'])
+def test_only_mantle_modules_compare_the_constant_property_switch(tmp_path, module):
+    """The selector belongs to Aragog and SPIDER."""
     config, path = _user_config(tmp_path)
-    ie = config.interior_energetics
-    ie.module = module
-    config.atmos_clim.surf_state = 'skin'
-    config.atmos_clim.surface_d = 'convection'
-    record = tmp_path / 'init_coupler.toml'
-    for law in ('constant', 'mgsio3'):
-        ie.melt_viscosity = law
-        config.write(record, {'interior_energetics.melt_log10visc': -2.0})
-        if law == 'constant':
-            with pytest.raises(ResumeSeparationLawError, match='melt_log10visc') as err:
-                check_resume_separation_laws(config, path, tmp_path)
-            assert 'written with -2.0' in str(err.value)
-        else:
-            with caplog.at_level(logging.INFO, logger=LOGGER):
-                assert check_resume_separation_laws(config, path, tmp_path) == []
-            assert 'melt_log10visc' in caplog.text
-
-
-@pytest.mark.parametrize('constant', [False, True])
-@pytest.mark.parametrize('module', ['boundary', 'dummy'])
-def test_other_mantles_do_not_acquire_a_phase_law_on_resume(tmp_path, caplog, module, constant):
-    """The dummy interior logs unused values. The boundary module has a separate law."""
-    config, path = _user_config(tmp_path)
-    ie = config.interior_energetics
-    ie.module = module
-    config.write(
-        tmp_path / 'init_coupler.toml', {'interior_energetics.const_properties': not constant}
-    )
-    ie.const_properties = constant
-    ie.const_log10visc = 4.0
-    ie.solid_log10visc = 17.0
-    ie.melt_log10visc = -1.0
-    with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path) == []
-    for field in ('const_properties', 'const_log10visc', 'solid_log10visc', 'melt_log10visc'):
-        notes = [r for r in caplog.records if f'interior_energetics.{field} ' in r.getMessage()]
-        if module == 'boundary':
-            assert not notes
-        else:
-            assert len(notes) == 1 and notes[0].levelno == logging.INFO
-            assert 'surface laws of the resume do not use it' in notes[0].getMessage()
+    config.interior_energetics.module = module
+    config.write(tmp_path / 'init_coupler.toml', {'interior_energetics.const_properties': True})
+    assert config.interior_energetics.const_properties is False
+    assert check_resume_separation_laws(config, path, tmp_path) == []
 
 
 @settings(
@@ -1350,9 +1303,12 @@ def test_resume_distinguishes_the_constant_property_switch_from_numbers(tmp_path
             check_resume_separation_laws(config, path, tmp_path)
 
 
-def test_a_damaged_spider_record_cannot_hide_the_blend_width(tmp_path):
-    """Aragog needs the smoothing width from the SPIDER table even if changes are allowed."""
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'boundary', 'dummy'])
+def test_a_damaged_spider_record_cannot_hide_the_blend_width(tmp_path, module):
+    """Every module checks the smoothing width from the SPIDER table even if changes are allowed."""
     config, path = _user_config(tmp_path, allow_resume_law_change=True)
+    config.interior_energetics.module = module
+    config.interior_energetics.const_properties = True
     record = tmp_path / 'init_coupler.toml'
     config.write(record)
     doc = tomlkit.parse(record.read_text())
@@ -1382,24 +1338,25 @@ def test_constant_melt_compares_numbers_without_coercion(tmp_path, old):
         assert f'written with {old!r}' in str(err.value)
 
 
-def test_resume_notes_only_unrecorded_parameters_of_the_active_law(tmp_path, caplog):
-    """Missing values cannot establish a change, so the log names the values in use."""
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'dummy', 'boundary'])
+def test_resume_names_each_missing_viscosity_once(tmp_path, caplog, module):
+    """A literal dotted key cannot supply the width of the nested table."""
     config, path = _user_config(tmp_path)
+    config.interior_energetics.module = module
     record = tmp_path / 'init_coupler.toml'
     config.write(record)
     doc = tomlkit.parse(record.read_text())
     table = doc['interior_energetics']
-    for field in ('const_log10visc', 'solid_log10visc', 'const_properties'):
-        del table[field]
+    for field in VISCOSITY_CHANGES:
+        if '.' not in field:
+            del table[field]
     del table['spider']['matprop_smooth_width']
+    table['spider.matprop_smooth_width'] = 1.0
     record.write_text(tomlkit.dumps(doc))
-    config.interior_energetics.solid_log10visc = 17.0
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, tmp_path) == []
-    for field in ('solid_log10visc', 'const_properties', 'spider.matprop_smooth_width'):
-        assert f'interior_energetics.{field} is not recorded' in caplog.text
-    assert '17.0' in caplog.text
-    assert 'const_log10visc' not in caplog.text
+    for field in VISCOSITY_CHANGES:
+        assert caplog.text.count(f'interior_energetics.{field} is not recorded') == 1
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
@@ -1415,142 +1372,30 @@ def test_resume_cannot_enable_constant_properties_silently(tmp_path, module):
     assert 'written with False' in str(err.value)
 
 
-@pytest.mark.parametrize('stored_module', ['dummy', 'boundary'])
-def test_resume_cannot_infer_a_mantle_law_from_another_model(tmp_path, caplog, stored_module):
-    """A record without a mixing-length mantle gives no reference for the phase tables."""
-    config, path = _user_config(
-        tmp_path,
-        mixing_length='constant',
-        separation_viscosity='mixture',
-        separation_buoyancy='mixture',
-    )
+@pytest.mark.parametrize('empty', ['aragog', 'spider'])
+def test_empty_module_sections_do_not_imply_constant_melt(tmp_path, caplog, empty):
+    """An empty module table cannot identify the melt law of an old record."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
+    record = out / 'init_coupler.toml'
+    record.write_text(f'[interior_energetics.{empty}]\n')
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    assert caplog.text.count('melt_viscosity is not recorded') == 1
+
+
+def test_a_spider_record_with_aragog_rheology_keeps_its_viscosity(tmp_path):
+    """The stored Aragog table cannot hide a constant viscosity change in SPIDER."""
+    config, path = _user_config(tmp_path)
+    ie = config.interior_energetics
+    ie.module = 'spider'
+    ie.const_properties = True
     config.write(
         tmp_path / 'init_coupler.toml',
         {
-            'interior_energetics.module': stored_module,
-            'interior_energetics.solid_log10visc': 18.0,
-            'interior_energetics.melt_log10visc': -2.0,
+            'interior_energetics.aragog.rheology.enabled': True,
+            'interior_energetics.const_log10visc': 5.0,
         },
     )
-    with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path) == []
-    assert caplog.text.count('the mantle and surface laws of the run did not use it') == 2
-
-
-@pytest.mark.parametrize('stored_module, refused', [('dummy', True), ('boundary', False)])
-def test_resume_compares_the_melt_only_with_a_surface_that_used_it(
-    tmp_path, caplog, stored_module, refused
-):
-    """A dummy interior can carry a convective surface layer. The boundary module cannot."""
-    config, path = _user_config(tmp_path)
-    config.interior_energetics.module = 'dummy'
-    config.atmos_clim.surf_state = 'skin'
-    config.atmos_clim.surface_d = 'convection'
-    config.write(
-        tmp_path / 'init_coupler.toml',
-        {
-            'interior_energetics.module': stored_module,
-            'interior_energetics.melt_log10visc': -2.0,
-        },
-    )
-    if refused:
-        with pytest.raises(ResumeSeparationLawError, match='written with -2.0'):
-            check_resume_separation_laws(config, path, tmp_path)
-    else:
-        with caplog.at_level(logging.INFO, logger=LOGGER):
-            assert check_resume_separation_laws(config, path, tmp_path) == []
-        assert 'the mantle and surface laws of the run did not use it' in caplog.text
-
-
-@pytest.mark.parametrize('stored_constant', [False, True])
-@pytest.mark.parametrize('constant', [False, True])
-def test_a_damaged_spider_table_stops_only_a_law_that_reads_it(
-    tmp_path, constant, stored_constant
-):
-    """Constant properties need no smoothing width, so the damaged entry does not matter."""
-    config, path = _user_config(tmp_path)
-    config.interior_energetics.const_properties = constant
-    record = tmp_path / 'init_coupler.toml'
-    config.write(record, {'interior_energetics.const_properties': stored_constant})
-    doc = tomlkit.parse(record.read_text())
-    doc['interior_energetics']['spider'] = 1
-    record.write_text(tomlkit.dumps(doc))
-    if constant and stored_constant:
-        assert check_resume_separation_laws(config, path, tmp_path) == []
-        return
-    with pytest.raises(ResumeSeparationLawError) as err:
+    with pytest.raises(ResumeSeparationLawError, match='const_log10visc') as err:
         check_resume_separation_laws(config, path, tmp_path)
-    damaged = f'Invalid interior_energetics.spider table in {record}'
-    assert (damaged in str(err.value)) is not constant
-    assert ('const_properties is True' in str(err.value)) is constant
-
-
-@pytest.mark.parametrize(
-    'selector, old, new, field, unused_by',
-    [
-        ('melt_viscosity', 'mgsio3', 'constant', 'melt_log10visc', 'run did'),
-        ('melt_viscosity', 'constant', 'mgsio3', 'melt_log10visc', 'resume do'),
-        ('const_properties', True, False, 'solid_log10visc', 'run did'),
-        ('const_properties', False, True, 'const_log10visc', 'run did'),
-        ('const_properties', False, True, 'rfront_loc', 'resume do'),
-        ('aragog.rheology.enabled', False, True, 'solid_log10visc', 'run did'),
-    ],
-)
-def test_a_refusal_names_no_value_that_only_one_law_reads(
-    tmp_path, caplog, selector, old, new, field, unused_by
-):
-    """A change of the law stops the resume. The refusal does not ask for a value back that
-    only the old or only the new law reads, and the allowed switch logs it."""
-    config, path = _user_config(tmp_path)
-    ie = config.interior_energetics
-    if selector == 'aragog.rheology.enabled':
-        ie.const_properties = True
-        ie.aragog.rheology.enabled = new
-    else:
-        setattr(ie, selector, new)
-    prefix = 'interior_energetics.'
-    config.write(tmp_path / 'init_coupler.toml', {prefix + selector: old, prefix + field: 0.5})
-    with pytest.raises(ResumeSeparationLawError) as err:
-        check_resume_separation_laws(config, path, tmp_path)
-    assert f'{prefix}{selector} is {new!r}' in str(err.value)
-    assert field not in str(err.value)
-    ie.aragog.allow_resume_law_change = True
-    with caplog.at_level(logging.INFO, logger=LOGGER):
-        changes = check_resume_separation_laws(config, path, tmp_path)
-    assert changes == [(selector.removeprefix('aragog.'), old, new)]
-    notes = [r for r in caplog.records if f'{prefix}{field} changes from 0.5' in r.getMessage()]
-    assert len(notes) == 1 and notes[0].levelno == logging.INFO
-    assert f'laws of the {unused_by} not use it' in notes[0].getMessage()
-
-
-@pytest.mark.parametrize(
-    'record, constant, rheology, field, refused',
-    [
-        ('', False, False, 'solid_log10visc', True),
-        ('', False, False, 'melt_log10visc', True),
-        ('', True, False, 'const_log10visc', True),
-        ('', True, True, 'solid_log10visc', True),
-        ('module = "aragog"', True, True, 'solid_log10visc', False),
-        ('[interior_energetics.aragog]', True, True, 'solid_log10visc', True),
-        ('aragog = {lid_mush_base = false}', True, True, 'solid_log10visc', False),
-        ('[interior_energetics.aragog.rheology]', True, True, 'solid_log10visc', False),
-    ],
-)
-def test_an_incomplete_record_still_shows_which_values_the_run_used(
-    tmp_path, record, constant, rheology, field, refused
-):
-    """An unknown module or property switch counts as that of the resume, an absent melt law
-    as the constant. A record that names a module or an Aragog law ran without the rheology
-    unless it holds the switch."""
-    config, path = _user_config(tmp_path)
-    ie = config.interior_energetics
-    ie.const_properties = constant
-    ie.aragog.rheology.enabled = rheology
-    (tmp_path / 'init_coupler.toml').write_text(
-        f'[interior_energetics]\nmixing_length = "constant"\n{field} = 0.5\n{record}\n'
-    )
-    with pytest.raises(ResumeSeparationLawError) as err:
-        check_resume_separation_laws(config, path, tmp_path)
-    asked = f'{field} is {getattr(ie, field)!r}'
-    assert (asked in str(err.value) and 'written with 0.5' in str(err.value)) is refused
-    assert ('rheology.enabled is True' in str(err.value)) is not refused
+    assert 'written with 5.0' in str(err.value)
