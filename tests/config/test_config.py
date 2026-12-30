@@ -1132,9 +1132,12 @@ def test_start_leaves_step_caps_raw_when_energetics_module_is_not_aragog(tmp_pat
     cfg.interior_energetics.module = 'dummy'
     assert cfg.interior_struct.module == 'zalmoxis'
 
-    written = _run_start_and_read_written_config(cfg, tmp_path)
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+    with patch('proteus.interior_energetics.aragog._EnergyParameters', object):
+        written = _run_start_and_read_written_config(cfg, tmp_path)
 
     aragog = written.interior_energetics.aragog
+    assert aragog.phase_boundary_max_step_yr == pytest.approx(1000)
     assert aragog.phi_step_cap == 0.0
     assert aragog.temperature_step_cap == 0.0
     assert aragog.entropy_step_cap == 0.0
