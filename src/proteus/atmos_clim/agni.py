@@ -891,6 +891,7 @@ def init_agni_atmos(
         fastchem_xtol_elem=config.atmos_clim.agni.fastchem_xtol_elem,
         # thermodynamics
         real_gas=config.atmos_clim.agni.real_gas,
+        helium_table=config.atmos_clim.agni.helium_table,
         thermo_functions=config.atmos_clim.agni.thermo_functions,
         check_integrity=False,  # don't check thermo files every time
         # convection

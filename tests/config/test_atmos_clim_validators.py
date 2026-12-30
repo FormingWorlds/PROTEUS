@@ -50,6 +50,8 @@ def _make_agni_instance(**kwargs):
         'spectral_file': None,
         'chemistry': 'none',
         'load_all_opacities': True,
+        'real_gas': False,
+        'helium_table': False,
     }
     parent_overrides = {k: kwargs.pop(k) for k in list(kwargs) if k in parent_defaults}
     parent_defaults.update(parent_overrides)
@@ -870,3 +872,23 @@ def test_only_agni_refuses_a_zero_transparent_limit(module):
     else:
         atm = AtmosClim(module=module, rayleigh=False, agni=agni)
         assert atm.agni.psurf_thresh == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('real_gas', [True, False])
+@pytest.mark.parametrize('helium_table', [True, False])
+def test_valid_agni_helium_table_needs_real_gas(real_gas, helium_table):
+    """The helium table acts only on real gases, so asking for it with ideal gases is refused."""
+    inst = _make_agni_instance(real_gas=real_gas, helium_table=helium_table)
+    if helium_table and not real_gas:
+        with pytest.raises(ValueError, match='real_gas=true.*helium_table=true'):
+            valid_agni(inst, None, None)
+    else:
+        assert valid_agni(inst, None, None) is None
+
+
+@pytest.mark.unit
+def test_helium_table_is_off_by_default():
+    """A config that does not name the table keeps the Van der Waals density of helium."""
+    assert Agni().helium_table is False
+    assert Agni(helium_table=True).helium_table is True

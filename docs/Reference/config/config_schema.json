@@ -10008,7 +10008,7 @@
       "description": "Atmospheric chemistry treatment. Choices: 'none', 'eq' (FastChem).",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 9,
+      "group_position": 10,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -10271,6 +10271,22 @@
       "group_qualifier": null
     },
     {
+      "path": "atmos_clim.agni.helium_table",
+      "toml_section": "atmos_clim.agni",
+      "class": "Agni",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Take the density of helium from the table of Chabrier et al. (2019) instead of the Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 8,
+      "group": "Physics",
+      "group_qualifier": null
+    },
+    {
       "path": "atmos_clim.agni.thermo_functions",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
@@ -10282,7 +10298,7 @@
       "description": "Use temperature-dependent thermodynamic properties.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 8,
+      "group_position": 9,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -10401,7 +10417,7 @@
       "description": "Convection criterion. Options: (l)edoux, (s)chwarzschild.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 10,
+      "group_position": 11,
       "group": "Physics",
       "group_qualifier": null
     },
@@ -14424,10 +14440,12 @@
       ],
       "touches": [
         "agni.chemistry",
+        "agni.helium_table",
         "agni.latent_heat",
         "agni.load_all_opacities",
         "agni.psurf_thresh",
         "agni.rainout",
+        "agni.real_gas",
         "agni.solve_energy",
         "agni.spectral_file.lower",
         "module",

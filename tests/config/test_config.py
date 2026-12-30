@@ -2217,6 +2217,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
             psurf_thresh=0.1,  # Less than p_top - INVALID
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2252,6 +2253,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
             psurf_thresh=5.0,  # Valid: > p_top
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2285,6 +2287,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
             psurf_thresh=0.1,
             solve_energy=False,  # INVALID for skin surf_state
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2316,6 +2319,7 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
         p_top=1e-5,
         p_obs=0.02,
         agni=SimpleNamespace(
+            helium_table=False,
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=True,  # Requires rainout=True
@@ -2354,6 +2358,7 @@ def test_atmos_clim_agni_spectral_group_required():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,
@@ -2387,6 +2392,7 @@ def test_atmos_clim_agni_spectral_bands_required():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,
@@ -2419,6 +2425,7 @@ def test_atmos_clim_agni_valid_complete_config():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,

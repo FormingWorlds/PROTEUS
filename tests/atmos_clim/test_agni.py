@@ -696,6 +696,7 @@ def _build_greygas_config():
                 fastchem_xtol_chem=1e-6,
                 fastchem_xtol_elem=1e-6,
                 real_gas=False,
+                helium_table=False,
                 mlt_criterion='a',
                 ini_profile='isothermal',
                 grey_opacity_lw=0.1,
@@ -858,10 +859,10 @@ def test_gas_data_line_without_s2(caplog, tmp_path):
         'eq_chemistry_with_all_gases',
     ],
 )
-def test_init_agni_atmos_forwards_load_all_opacities(
+def test_init_agni_atmos_forwards_switches(
     monkeypatch, tmp_path, chemistry, requested, continua
 ):
-    """`agni.load_all_opacities` and `continua` reach AGNI's setup! unchanged, as bools.
+    """The opacity, continuum and helium switches reach AGNI's setup! unchanged, as bools.
 
     With `chemistry = "eq"` AGNI loads every opacity itself, because
     `use_all_gases` is true, so the configured value is passed as it is. The
@@ -877,6 +878,7 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     config = _build_greygas_config()
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
+    config.atmos_clim.agni.helium_table = requested
     config.atmos_clim.continua = continua
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
@@ -903,6 +905,7 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
+    assert kwargs['helium_table'] is requested
     assert kwargs['flag_gcontinuum'] is continua
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 

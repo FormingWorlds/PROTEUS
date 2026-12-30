@@ -197,6 +197,11 @@ def valid_agni(instance, attribute, value):
             '`atmos_clim.agni`: Must set `rainout=true` if setting `latent_heat=true`'
         )
 
+    if instance.agni.helium_table and not instance.agni.real_gas:
+        raise ValueError(
+            '`atmos_clim.agni`: Must set `real_gas=true` if setting `helium_table=true`'
+        )
+
     # set spectral files?
     if instance.agni.spectral_file is not None:
         if instance.agni.spectral_file.lower() == 'greygas':
@@ -275,6 +280,9 @@ class Agni:
         Include sensible heat flux at surface
     real_gas: bool
         Use real gas equations of state in atmosphere, where possible.
+    helium_table: bool
+        Take the density of helium from the table of Chabrier et al. (2019) instead of the
+        Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table.
     thermo_functions: bool
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float
@@ -377,6 +385,7 @@ class Agni:
     conduction: bool = field(default=True)
     sens_heat: bool = field(default=True)
     real_gas: bool = field(default=False)
+    helium_table: bool = field(default=False)
     thermo_functions: bool = field(default=True)
     psurf_thresh: float = field(
         default=1e-4, converter=_number_as_float, validator=[_finite_nonnegative, ge(0)]
@@ -672,6 +681,7 @@ DOC_GROUPS = {
                 'oceans',
                 'latent_heat',
                 'real_gas',
+                'helium_table',
                 'thermo_functions',
                 'chemistry',
                 'mlt_criterion',
