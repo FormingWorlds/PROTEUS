@@ -181,7 +181,7 @@ Give targets in the [units of the output columns](../Reference/output.md). The r
 Both objectives without `[sigma]` use the same [target limits](#zero-values-and-refused-targets), including the lower bound of 1e-20 for element ratios.
 
 !!! warning "A valid score can fall below the failure threshold"
-    The Gaussian process uses only scores above -20. For example, a pressure of 11 bar against a target of 1 bar gives `J = -20.04`. The fit excludes this simulation even if it succeeded. A failed simulation scores -20 and can rank above it in the final selection. If no score exceeds -20, the Gaussian process has no data and the fit stops.
+    The Gaussian process uses only scores above -20. For example, with `objective = "nicholls2026"` a pressure of 11 bar against a target of 1 bar gives `J = -20.04`, and the fit excludes this simulation even if it succeeded. The default objective gives `J = -0.76` for the same pressures. A failed simulation scores -20 and can rank above it in the final selection. If no score exceeds -20, the Gaussian process has no data and the fit stops.
 
 For example, take only the atmospheric C/O mass ratio, with a target of 1 and a simulated value of 1/35. The default gives `r = ln(1/35)` and `J = -1.101764`. The published score uses the linear ratio, so `r` is about 0.9714 and `J = 0.025178`. The [validation example](../Validation/inference/loss.md#the-published-runs-scored-again) shows how the choice changes the rank of the simulations.
 

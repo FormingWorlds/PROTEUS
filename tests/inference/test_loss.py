@@ -762,6 +762,20 @@ def test_nicholls2026_regularises_the_transformed_target_away_from_zero():
     assert clipped.item() == pytest.approx(10.0, abs=1e-12)
 
 
+def test_nicholls2026_keeps_the_sign_of_a_linear_observable():
+    """A net flux can be negative, so the lower bound of the logarithms must not apply to it.
+
+    By hand from r = 1 - sim/true in W m-2: r = 1 - 150/200 = 0.25 for -150 against -200, and
+    r = 1 + 50/200 = 1.25 for +50. The offset of 1e-10 on the target changes J by about 1e-12.
+    """
+    loss = validate_objective('nicholls2026', {}, None)
+    target = {'F_atm': -200.0}
+    same_sign = loss_mod.eval_obj({'F_atm': -150.0}, target, loss=loss).item()
+    other_sign = loss_mod.eval_obj({'F_atm': 50.0}, target, loss=loss).item()
+    assert same_sign == pytest.approx(-math.log10(0.25**2 + 1e-10), abs=1e-10)
+    assert other_sign == pytest.approx(-math.log10(1.25**2 + 1e-10), abs=1e-10)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_the_published_runs_scored_again(validation_plot):
@@ -868,6 +882,19 @@ def test_targets_without_sigma_must_allow_a_relative_difference(name):
         with pytest.raises(ValueError, match=f"'{name}'.*sigma"):
             loss_mod.validate_sigma({name: -1e-25}, None)
     assert loss_mod.validate_sigma({name: 0.5}, None) is None
+
+
+@pytest.mark.parametrize(
+    ('name', 'message'),
+    [('P_surf', 'be positive and at least 1e-20'), ('R_obs', 'have magnitude at least 1e-20')],
+    ids=['logarithmic', 'linear'],
+)
+def test_the_smallest_target_without_sigma_is_1e_20(name, message):
+    """A target of exactly 1e-20 is accepted and 9e-21 is refused. The message tells the two
+    checks apart: the one on the magnitude alone would also refuse 9e-21 bar."""
+    assert loss_mod.validate_sigma({name: 1e-20}, None) is None
+    with pytest.raises(ValueError, match=f"'{name}' must {message}.*got 9e-21"):
+        loss_mod.validate_sigma({name: 9e-21}, None)
 
 
 @pytest.mark.parametrize('sigma', [None, {'P_surf': 0.1}], ids=['relative', 'chi2'])
