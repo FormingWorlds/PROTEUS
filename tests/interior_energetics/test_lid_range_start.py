@@ -1,0 +1,306 @@
+"""An interior step whose lid surface starts outside the temperature range of its column."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+import pytest
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from proteus.atmos_clim.common import LID_SURFACE_RANGE
+from proteus.config._interior import Aragog, Interior
+from proteus.interior_energetics import wrapper
+from proteus.interior_energetics.aragog import AragogRunner
+from proteus.utils.constants import secs_per_year
+from proteus.utils.coupler import GetHelpfileKeys
+from tests.interior_energetics.test_aragog_lid_surface import _lid_out_row
+from tests.interior_energetics.test_wrapper import (
+    _make_run_interior_config,
+    _make_run_interior_state,
+)
+
+entropy_solver = pytest.importorskip('aragog.solver.entropy_solver')
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+AGE = 1.0e7  # yr
+SHORTEST = 200.0  # yr, 100 yr + 1e-5 of the age
+AREA = 4.0 * np.pi * 6.4e6**2  # m2, radius of the state in _lid_out_row
+
+
+class _Lid:
+    """A solver whose lid surface starts at ``surface`` [K] and loses 900 W/m2, with the range
+    check of the real one."""
+
+    def __init__(self, surface, step=1000.0):
+        self.surface, self.solves = surface, []
+        self._S0, self._last_compression_J, self._lid_init = np.arange(3.0), 5.0, 'lid'
+        self.parameters = SimpleNamespace(
+            solver=SimpleNamespace(
+                start_time=AGE, end_time=AGE + step, rtol=1.0e-6, max_steps=1000
+            ),
+            boundary_conditions=SimpleNamespace(
+                surface_temperature=1500.0, open_surface_range=LID_SURFACE_RANGE
+            ),
+        )
+
+    def solve(self):
+        """Refuse a start outside the range; a solve uses up the lid that was set."""
+        from aragog.solver.lid_events import surface_range_margin
+
+        controls, bc = self.parameters.solver, self.parameters.boundary_conditions
+        years, limits = controls.end_time - controls.start_time, bc.open_surface_range
+        self.solves.append((years, limits, self._lid_init, self._last_compression_J))
+        self._lid_init, self._last_compression_J = None, 0.0
+        if limits and surface_range_margin(self.surface, bc.surface_temperature, limits) <= 0.0:
+            raise entropy_solver.LidRangeError('The lid surface starts outside')
+        self.out = _lid_out_row(lid_weight=0.9, F_step=900.0, dt=years)
+        self.out.status, self.out.lid_T_surface = 0, self.surface
+
+    def get_state(self):
+        """State at the end of the last solve."""
+        return self.out
+
+    def set_initial_dSdr_cmb(self, value):
+        """The core law of this state has no gradient to set."""
+
+
+def _step(surface, step=1000.0):
+    """A runner with a shortest step of 200 yr, its interior and a row at 1000 W/m2."""
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._use_jax = False
+    dt = SimpleNamespace(minimum=100.0, minimum_rel=1.0e-5)
+    runner._config = SimpleNamespace(
+        interior_energetics=Interior(aragog=Aragog(core_bc='bower2018')),
+        planet=SimpleNamespace(mass_tot=1.0),
+        params=SimpleNamespace(dt=dt),
+    )
+    solver = runner.aragog_solver = _Lid(surface, step)
+    interior = SimpleNamespace(
+        aragog_solver=solver, aragog_step_progress=[], lid_started_outside=False
+    )
+    row = {'Time': AGE, 'F_atm': 1000.0, 'boundary_layer_thickness': 0.01, 'T_cmb': 3800.0}
+    return runner, interior, row
+
+
+def _warnings(caplog):
+    return [r.getMessage() for r in caplog.records if 'temperature range' in r.getMessage()]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('surface', [1481.0, 1509.1], ids=['colder', 'warmer'])
+def test_a_start_outside_the_range_runs_the_shortest_step_without_the_range(surface, caplog):
+    """1.27 percent below or 0.61 percent above the column of 1500 K: 1 step of 200 yr from the
+    same start, and the row has its heat loss minus the loss at the flux of the column."""
+    runner, interior, row = _step(surface)
+    before = dict(row)
+    time, got = runner.run_solver(row, interior, {}, write_data=False)
+    assert time == pytest.approx(AGE + SHORTEST, rel=1e-14) and row == before
+    solves = interior.aragog_solver.solves
+    assert solves == [
+        (1000.0, LID_SURFACE_RANGE, 'lid', 5.0),
+        (pytest.approx(SHORTEST, rel=1e-12), None, 'lid', 5.0),
+    ]
+    error = -100.0 * AREA * SHORTEST * secs_per_year
+    assert got['lid_range_heat'] == pytest.approx(error, rel=1e-9)
+    assert abs(got['lid_range_heat']) < abs(got['step_dE_F_int_J']) / 8.0
+    assert interior.lid_started_outside
+    assert interior.aragog_step_progress == [(pytest.approx(200.0), pytest.approx(200.0))]
+    assert len(_warnings(caplog)) == 1
+
+
+@pytest.mark.parametrize('surface', [1482.0, 1500.0, 1508.9])
+def test_a_start_inside_the_range_runs_the_whole_step(surface, caplog):
+    """Within 1.25 percent colder and 0.6 percent warmer nothing changes and no heat is booked."""
+    runner, interior, row = _step(surface)
+    interior.lid_started_outside = True  # the step before started outside
+    time, got = runner.run_solver(row, interior, {}, write_data=False)
+    assert time == pytest.approx(AGE + 1000.0, rel=1e-14)
+    assert interior.aragog_solver.solves == [(1000.0, LID_SURFACE_RANGE, 'lid', 5.0)]
+    assert got['lid_range_heat'] == 0.0 and got['lid_F_diff'] == pytest.approx(-100.0)
+    assert not interior.lid_started_outside and _warnings(caplog) == []
+
+
+def test_a_step_below_the_shortest_one_keeps_its_length():
+    """A step of 20 yr, for example up to an impact, does not grow to the shortest of 200 yr."""
+    runner, interior, row = _step(1481.0, step=20.0)
+    time, got = runner.run_solver(row, interior, {}, write_data=False)
+    assert time == pytest.approx(AGE + 20.0, rel=1e-14)
+    assert [s[0] for s in interior.aragog_solver.solves] == [20.0, 20.0]
+    assert got['lid_range_heat'] == pytest.approx(-100.0 * AREA * 20.0 * secs_per_year)
+
+
+def test_the_short_step_is_not_repeated_with_a_secant():
+    """The repeat for the cap of the lid goes back to the length of the first solve, so the short
+    step has none."""
+    runner, interior, row = _step(1481.0)
+    with patch.object(AragogRunner, '_correct_lid_cap') as correct:
+        time, _ = runner.run_solver(row, interior, {}, write_data=False)
+    assert not correct.called
+    assert time == pytest.approx(AGE + SHORTEST, rel=1e-14)
+
+
+def test_a_repeat_with_a_secant_that_starts_outside_also_gives_the_short_step():
+    """Another slope moves the start of the surface, so the repeat can start outside."""
+    runner, interior, row = _step(1500.0)
+    error = entropy_solver.LidRangeError('The lid surface starts outside')
+    with patch.object(AragogRunner, '_correct_lid_cap', side_effect=error):
+        time, got = runner.run_solver(row, interior, {}, write_data=False)
+    assert time == pytest.approx(AGE + SHORTEST, rel=1e-14)
+    assert got['lid_range_heat'] < 0.0 and interior.lid_started_outside
+    assert interior.aragog_step_progress == [(pytest.approx(200.0), pytest.approx(200.0))]
+
+
+def test_a_refused_lid_of_another_kind_gets_no_short_step():
+    """Only a start outside the range runs again: a lid without a stable cover goes up at once."""
+    from aragog.lid_balance import LidFluxError
+
+    runner, interior, row = _step(1500.0)
+    with patch.object(_Lid, 'solve', side_effect=LidFluxError('No stable lid cover')) as solve:
+        with pytest.raises(LidFluxError, match='No stable lid cover'):
+            runner.run_solver(row, interior, {}, write_data=False)
+    assert solve.call_count == 1 and not interior.lid_started_outside
+
+
+def test_starts_outside_in_a_row_count_under_the_rule_of_3_failures(tmp_path):
+    """The first runs the short step. The second to the fourth fail, and the fourth stops the run.
+    A step that starts inside ends the row: the next start outside is a first one again."""
+    runner, interior, row = _step(1481.0)
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    history, start = _make_run_interior_state()
+    start.update(row, lid_range_heat=0.0)
+    interior.aragog_fail_count, solver = 0, interior.aragog_solver
+
+    def call():
+        """One interior step from the same row with the range set again."""
+        solver.parameters.solver.end_time = AGE + 1000.0
+        solver.parameters.boundary_conditions.open_surface_range = LID_SURFACE_RANGE
+        solver._S0, solver._lid_init = np.arange(3.0), 'lid'
+        now = dict(start)
+        wrapper.run_interior(
+            {'output': str(tmp_path)}, config, history, now, interior, write_data=False
+        )
+        return now
+
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+        patch.object(wrapper, 'lid_flux_provider', return_value=None),
+    ):
+        assert call()['lid_range_heat'] < 0.0 and interior.aragog_fail_count == 0
+        for failures in (1, 2):
+            now = call()
+            assert interior.aragog_fail_count == failures
+            assert now['lid_range_heat'] == 0.0 and now['interior_converged'] == -1.0
+        solver.surface = 1500.0
+        assert call()['lid_range_heat'] == 0.0 and interior.aragog_fail_count == 0
+        solver.surface = 1481.0
+        assert call()['lid_range_heat'] < 0.0
+        call(), call()
+        with pytest.raises(entropy_solver.LidRangeError):
+            call()
+    assert interior.aragog_fail_count == 3
+    assert len(solver.solves) == 2 + 1 + 1 + 1 + 2 + 1 + 1 + 1
+
+
+@pytest.mark.parametrize('surface', [1481.0, 1509.1], ids=['colder', 'warmer'])
+def test_the_column_after_the_short_step_puts_the_surface_back_inside(surface):
+    """The next atmosphere is solved at the surface of the short step, so the step after it takes
+    the range around that surface and its whole length."""
+    runner, interior, row = _step(surface)
+    solver = interior.aragog_solver
+    time, got = runner.run_solver(row, interior, {}, write_data=False)
+    bc = solver.parameters.boundary_conditions
+    for name, value in dict(
+        outer_boundary_condition=4,
+        subgrid_lid=True,
+        lid_mush_base=True,
+        equilibrium_temperature=None,
+    ).items():
+        setattr(bc, name, value)
+    solver.parameters.energy = SimpleNamespace(tidal_array=None)
+    solver.solution, interior.tides = None, np.zeros(3)
+    row.update(
+        got,
+        Time=time,
+        T_surf=got['lid_T_surface'],
+        T_eqm=255.0,
+        atm_converged=1.0,
+        atm_fluxes_carried=0.0,
+        F_atm_slope=0.02,
+        lid_surface_share=0.8,
+        lid_F_open=0.0,
+    )
+    AragogRunner.update_solver(1000.0, row, interior, atmosphere='agni')
+    assert bc.surface_temperature == surface
+    assert bc.open_surface_range == LID_SURFACE_RANGE
+    solver._S0, solver.solves = np.arange(3.0), []
+    end, got = runner.run_solver(row, interior, {}, write_data=False)
+    assert end - time == pytest.approx(1000.0, rel=1e-9)
+    assert len(solver.solves) == 1 and got['lid_range_heat'] == 0.0
+    assert not interior.lid_started_outside
+
+
+def _history(heat, flow):
+    """Rows with the heat error [J] of short steps and the surface heat [J], into the mantle."""
+    return pd.DataFrame({'lid_range_heat': heat, 'step_dE_F_int_J': flow})
+
+
+@pytest.mark.physics_invariant
+@settings(deadline=None)
+@given(errors=st.lists(st.floats(-1.0e28, 1.0e28), min_size=1, max_size=5))
+def test_the_run_reports_the_sum_of_the_sizes_in_percent_of_the_heat_lost(errors):
+    """Errors of both signs do not cancel; the planet lost 2e30 J net of 1e30 J that it gained."""
+    n = len(errors)
+    rows = _history([0.0, *errors], [1.0e30, *([-3.0e30 / n] * n)])
+    count = sum(e != 0.0 for e in errors)
+    with patch.object(wrapper.log, 'warning') as warning:
+        wrapper.summarise_lid_range(rows)
+    assert warning.call_count == (count > 0)
+    if count:
+        text, *values = warning.call_args.args
+        assert values[0] == count
+        assert values[1] == pytest.approx(sum(map(abs, errors)), rel=1e-12)
+        assert values[2] == pytest.approx(sum(map(abs, errors)) / 2.0e28, rel=1e-9)
+        assert '%' in text % tuple(values)
+
+
+@pytest.mark.parametrize('flow', [1.0e30, 0.0, float('nan')], ids=['gain', 'none', 'unknown'])
+def test_a_planet_without_a_known_heat_loss_reports_no_percentage(flow, caplog):
+    """A net gain, no exchange or an unknown one has no share; the heat in J is still named."""
+    with caplog.at_level(logging.WARNING):
+        wrapper.summarise_lid_range(_history([-2.0e26], [flow]))
+    (text,) = [r.getMessage() for r in caplog.records]
+    assert '2e+26 J' in text and 'nan %' in text
+
+
+@pytest.mark.parametrize(
+    'rows', [_history([0.0, 0.0], [-1.0, -1.0]), pd.DataFrame({'Time': [1.0]}), None]
+)
+def test_a_run_without_such_a_step_reports_nothing(rows, caplog):
+    """Also a run of another interior module or without a row gives no line."""
+    wrapper.summarise_lid_range(rows)
+    assert caplog.records == []
+
+
+def test_the_row_has_the_heat_error_and_a_resume_reads_a_missing_one_as_zero():
+    """A run written without the column had no such step, and a skipped call books none."""
+    from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS
+
+    assert 'lid_range_heat' in GetHelpfileKeys()
+    assert 'lid_range_heat' in RESUMABLE_ZERO_FILL_KEYS
+    row = {'lid_range_heat': -1.0e25}
+    wrapper._skip_aragog_call(row)
+    assert row['lid_range_heat'] == 0.0
+
+
+def test_a_new_run_has_no_earlier_start_outside():
+    """The interior state of a fresh run allows the short step."""
+    from proteus.interior_energetics.common import Interior_t
+
+    assert Interior_t(nlev_b=5).lid_started_outside is False

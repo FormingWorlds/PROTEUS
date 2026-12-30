@@ -4096,7 +4096,7 @@ _SETUP_CALLS = """
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
-    _save_orbit WriteHelpfileToCSV summarise_trace_oxygen warn_continuum_off
+    _save_orbit WriteHelpfileToCSV summarise_trace_oxygen summarise_lid_range warn_continuum_off
     write_atmosphere_snapshot exit_if_stopped _postprocess_chemistry run_observe UpdatePlots
     remove_excess_files update print_stoptime print_citation
 """.split()
@@ -4158,6 +4158,7 @@ _FRESH_TARGETS = _COMMON_TARGETS + [
     'proteus.atmos_clim.surface_skin.update_surface_skin',
     'proteus.atmos_clim.wrapper.write_atmosphere_snapshot',
     'proteus.interior_energetics.rheology_prf.warn_tidal_rheology',
+    'proteus.interior_energetics.wrapper.summarise_lid_range',
     'proteus.interior_energetics.wrapper.update_structure_from_interior',
     'proteus.outgas.fo2_warnings.check_fo2_warnings',
     'proteus.outgas.fo2_warnings.summarise_trace_oxygen',
