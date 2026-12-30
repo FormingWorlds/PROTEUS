@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import os
@@ -67,6 +68,9 @@ class _LidSolver:
 
         self._n_lid, self._S0, self._n_stag = n_lid, None, 6
         self._r_basic_flat = np.linspace(3.5e6, 6.371e6, 7)  # the mesh of the snapshot
+        self._lid_rho, self._lid_area = _top_cell(self._r_basic_flat)
+        self._lid_delta_lo = 0.01
+        self._lid_from_cell = functools.partial(EntropySolver._lid_from_cell, self)
         self._lid_init = self._lid_handover_time = None
         self._real = EntropySolver.set_initial_lid
         self.seen, self.calls = [], []
@@ -88,6 +92,11 @@ class _LidSolver:
 
     def set_initial_entropy(self, S):
         self.calls.append('entropy')
+
+
+def _top_cell(r_b, mass=1.0e23):
+    """Density [kg/m3] and surface area [m2] of the top cell of a mesh with the radii r_b [m]."""
+    return mass / (4.0 / 3.0 * np.pi * (r_b[-1] ** 3 - r_b[-2] ** 3)), 4.0 * np.pi * r_b[-1] ** 2
 
 
 def _same(a, b):
@@ -282,3 +291,44 @@ def test_a_resume_on_another_mesh_stops_before_the_restore(tmp_path):
             config, {'Time': T_SNAP}, interior_o, 100.0, {'output': out}, hf_all=object()
         )
     assert solver.calls == []
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('kind', ['live', 'handed-over'])
+@pytest.mark.parametrize('shift', [0.0, -32.754, 250.0])
+def test_a_lid_of_an_older_structure_keeps_its_mass_and_heat(tmp_path, kind, shift):
+    """The snapshot is older than the structure of the row, whose surface lies ``shift`` [m]
+    higher. The lid keeps its total mass and heat, not its thickness and heat per area. On the
+    structure of the snapshot the stored values return bit for bit."""
+    from proteus.interior_energetics.aragog import restore_lid_start
+
+    out = _snapshot(tmp_path, LIDS[kind])
+    delta, E, _ = LIDS[kind]
+    solver = _LidSolver()
+    old_rho, old_area = solver._lid_rho, solver._lid_area
+    r_b = solver._r_basic_flat
+    r_b[-1] += shift
+    solver._lid_rho, solver._lid_area = rho, area = _top_cell(r_b)
+    restore_lid_start(solver, out, T_SNAP, cover=0.97 if kind == 'live' else 0.0)
+    got = solver._lid_init
+    if shift == 0.0 or kind == 'handed-over':
+        assert got == (delta, E)
+        return
+    assert got[0] * rho * area == pytest.approx(delta * old_rho * old_area, rel=1e-12)
+    assert got[1] * area == pytest.approx(E * old_area, rel=1e-12)
+    assert abs(E * area / (E * old_area) - 1.0) > 1.0e-5  # the stored values miss the heat
+
+
+def test_a_lid_of_a_snapshot_without_cell_masses_keeps_its_thickness(tmp_path, caplog):
+    """Without the masses the old cell is not known: the stored lid stays, with a warning."""
+    from proteus.interior_energetics.aragog import restore_lid_start
+    from proteus.utils.helper import snapshot_path_for_time
+
+    out = _snapshot(tmp_path, LIDS['live'])
+    with nc.Dataset(snapshot_path_for_time(out + '/data', T_SNAP, '_int.nc'), mode='a') as ds:
+        ds.renameVariable('mass_s', 'other')
+    solver = _LidSolver()
+    with caplog.at_level(logging.WARNING):
+        restore_lid_start(solver, out, T_SNAP, cover=0.97)
+    assert solver._lid_init == LIDS['live'][:2]
+    assert 'mass of the top cell' in caplog.text
