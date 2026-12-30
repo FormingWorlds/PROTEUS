@@ -61,7 +61,7 @@ The lid and the exposed melt use the same derivative $F'$ of the net atmosphere 
 
 A secant must be finite and positive, and the absolute change in `T_surf` must reach 1 K (`LID_SLOPE_DT_MIN`). The log warns once per row for sources 3 and 4. A derivative that exists but is not usable, for example a negative one, always holds the flux.
 
-**Temperature range.** Aragog ends the step where the surface temperature is 1.25 % below or 0.6 % above that of the atmosphere solve (`LID_SURFACE_COOLING` and `LID_SURFACE_WARMING` in `aragog.solver.lid_events`). The same range limits source 4. In 2 columns with 60 % steam at 971 bar and a surface at 1552 K, the line stays within 0.05 W m$^{-2}$ or 5 % of the AGNI flux in this range, whichever is larger. It leaves that limit at 2.5 % below and at 1.25 % above.
+**Temperature range.** Aragog ends the step where the surface temperature is 1.25 % below or 0.6 % above that of the atmosphere solve (`LID_SURFACE_RANGE` in `atmos_clim/common.py`, passed as the Aragog setting `open_surface_range`). The same range limits source 4. In 2 columns with 60 % steam at 971 bar and a surface at 1552 K, the line stays within 0.05 W m$^{-2}$ or 5 % of the AGNI flux in this range, whichever is larger. It leaves that limit at 2.5 % below and at 1.25 % above.
 
 **Check of the prediction.** After the next converged atmosphere solve, `lid_F_error` holds the predicted flux `lid_F_predicted` minus the new flux, both in W m$^{-2}$, and `lid_F_compared` is 1. The log warns above 0.05 W m$^{-2}$ and 5 % of the new flux, whichever is larger. The error also contains the change of the gas and the starlight between the two solves.
 

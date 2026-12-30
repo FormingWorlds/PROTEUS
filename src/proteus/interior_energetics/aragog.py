@@ -40,6 +40,7 @@ from proteus.atmos_clim.common import (
     LID_PREVIOUS,
     LID_SECANT,
     LID_SLOPE_DT_MIN,
+    LID_SURFACE_RANGE,
     lid_response,
     lid_response_absent,
     lid_open_fields,
@@ -2434,6 +2435,7 @@ class AragogRunner:
                     )
         for name in OPEN_PART_FIELDS:
             setattr(bc, name, fields.get(name))
+        bc.open_surface_range = LID_SURFACE_RANGE if fields else None
         _set_lid_surface(bc, hf_row, slope)
         hf_row['lid_slope_guard'] = code
         hf_row['lid_slope_source'] = source

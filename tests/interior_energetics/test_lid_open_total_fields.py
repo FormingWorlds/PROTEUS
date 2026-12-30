@@ -26,7 +26,7 @@ def _update(w, lid=True, T=(1150.0, 1160.0, 1170.0), F=(14000.0, 14400.0, 14900.
     hf_all = pd.DataFrame({'Time': [10.0, 20.0, 30.0], 'T_surf': T, 'F_atm': F})
     row = _row(w, G=G, T_b=1440.0, T_surf=T[-1], F_atm=F[-1], lid_F_open=165000.0)
     row.update(Time=30.0, T_eqm=255.0)
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     return bc, row
 
 

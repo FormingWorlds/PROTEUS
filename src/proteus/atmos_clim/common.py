@@ -615,6 +615,9 @@ def lid_column_slope(hf_row: dict) -> float | None:
     return value if math.isfinite(value) else None
 
 
+# Largest cooling and warming of the surface relative to its column [1]. In 2 columns of 60 %
+# steam at 971 bar and 1552 K the tangent to the flux is then good to 0.05 W m-2 or 5 %.
+LID_SURFACE_RANGE = (0.0125, 0.006)
 LID_COLUMN = 1
 LID_SECANT = 2
 LID_HELD = 3
@@ -645,7 +648,7 @@ def _previous_lid_slope(row, history):
         temperature = old['T_surf']
         if not (
             0.0 < temperature < math.inf
-            and surface_range_margin(row['T_surf'], temperature) >= 0.0
+            and surface_range_margin(row['T_surf'], temperature, LID_SURFACE_RANGE) >= 0.0
         ):
             return None
         if not lid_response_absent(old):

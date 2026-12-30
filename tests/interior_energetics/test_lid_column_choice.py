@@ -258,3 +258,14 @@ def test_an_earlier_derivative_reaches_less_far_to_a_warmer_surface(change, used
     assert other is None
     assert source == (LID_PREVIOUS if used else LID_HELD)
     assert slope == pytest.approx(0.025 if used else 0.0, rel=1e-12)
+
+
+def test_the_interior_gets_the_range_with_the_open_part():
+    """A step with the shared surface limits its temperature change; a step without it has none."""
+    bc, interior, row, hist = _case(0.02, 0.8)
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert bc.open_surface_slope == pytest.approx(0.025, rel=1e-12)
+    assert bc.open_surface_range == (0.0125, 0.006)
+    row['T_surf'] = 0.0  # no surface: no open part
+    aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
+    assert bc.open_surface_slope is None and bc.open_surface_range is None
