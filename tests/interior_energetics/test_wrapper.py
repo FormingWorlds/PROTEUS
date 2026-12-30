@@ -819,7 +819,9 @@ def test_handoff_callable_anchors_cmb_for_aragog_ascending_profile():
     r_probe = 0.5 * (r_stag[20] + r_stag[21])
     T_expected = 0.5 * (temp[20] + temp[21])
     assert tf(float(r_probe), 0.0) == pytest.approx(float(T_expected), rel=1e-12)
-    assert tf(float(r_probe), 7.0e10) == pytest.approx(float(T_expected), rel=1e-12)
+    for pressure in (1.0e11, 1.0e14):
+        assert tf(r_probe, pressure) == pytest.approx(T_expected, rel=1e-12)
+        assert tf(0.0, pressure) == pytest.approx(7740.0, rel=1e-12)
 
     # Above-surface limit input: np.interp clamps to the outermost value.
     assert tf(1.0e8, 0.0) == pytest.approx(2500.0, rel=1e-12)

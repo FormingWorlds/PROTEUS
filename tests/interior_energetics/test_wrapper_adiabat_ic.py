@@ -297,6 +297,7 @@ def test_adiabat_resolve_relaxes_radius_outward_and_passes_temperature_function(
         assert temperature_function.axis == 'pressure'
         for r in (3.0e6, 6.0e6):
             assert temperature_function(r, 1.0e5) == pytest.approx(4000.0)
+            assert temperature_function(r, 0.5 * (1.0e5 + 1.4e12)) == pytest.approx(5250.0)
             assert temperature_function(r, 1.4e12) == pytest.approx(6500.0)
         row['R_int'] = 1.2746e7  # relaxed molten radius
         row['M_int'] = row['M_int_target']  # mass-anchored
