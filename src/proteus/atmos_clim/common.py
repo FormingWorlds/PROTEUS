@@ -634,7 +634,7 @@ def _previous_lid_slope(row, history):
     earlier = _earlier_rows(history, row)
     if earlier is None or 'lid_surface_share' not in earlier:
         return None
-    from aragog.solver.lid_events import LID_SURFACE_FRACTION
+    from aragog.solver.lid_events import surface_range_margin
 
     for i in range(len(earlier) - 1, -1, -1):
         old = earlier.iloc[i]
@@ -645,7 +645,7 @@ def _previous_lid_slope(row, history):
         temperature = old['T_surf']
         if not (
             0.0 < temperature < math.inf
-            and abs(row['T_surf'] - temperature) <= LID_SURFACE_FRACTION * temperature
+            and surface_range_margin(row['T_surf'], temperature) >= 0.0
         ):
             return None
         if not lid_response_absent(old):
