@@ -282,7 +282,8 @@ def test_a_planet_without_a_known_heat_loss_reports_no_percentage(flow, caplog):
     with caplog.at_level(logging.WARNING):
         wrapper.summarise_lid_range(_history([-2.0e26], [flow]))
     (text,) = [r.getMessage() for r in caplog.records]
-    assert '2e+26 J' in text and 'nan %' in text
+    assert '2e+26 J' in text
+    assert 'nan %' in text
 
 
 @pytest.mark.parametrize(
@@ -292,6 +293,8 @@ def test_a_run_without_such_a_step_reports_nothing(rows, caplog):
     """Also a run of another interior module or without a row gives no line."""
     wrapper.summarise_lid_range(rows)
     assert caplog.records == []
+    wrapper.summarise_lid_range(_history([0.0, -3.0], [-1.0, -1.0]))
+    assert len(caplog.records) == 1
 
 
 def test_the_row_has_the_heat_error_and_a_resume_reads_a_missing_one_as_zero():
@@ -309,4 +312,7 @@ def test_a_new_run_has_no_earlier_start_outside():
     """The interior state of a fresh run allows the short step."""
     from proteus.interior_energetics.common import Interior_t
 
-    assert Interior_t(nlev_b=5).lid_started_outside is False
+    first, second = Interior_t(nlev_b=5), Interior_t(nlev_b=5)
+    first.lid_started_outside = True  # each run has its own state
+    assert second.lid_started_outside is False
+    assert second.aragog_fail_count == 0

@@ -243,7 +243,8 @@ def test_unrecognised_source_cannot_trigger_a_comparison(source):
         lid_slope_source=source,
     )
     wrapper._check_lid_prediction(SimpleNamespace(), row)
-    assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
+    assert row['lid_F_compared'] == 0.0
+    assert row['lid_F_error'] == 0.0
 
 
 @pytest.mark.physics_invariant

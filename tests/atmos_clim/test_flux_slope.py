@@ -67,7 +67,7 @@ def test_only_finite_derivatives_reach_the_lid(share, slope):
     if (
         0 < share <= 1
         and 0 <= slope < math.inf
-        and (slope or share == 1.0)
+        and (slope or not share < 1)
         and math.isfinite(slope / share)
     ):
         assert result == slope / share
