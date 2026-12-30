@@ -25,7 +25,7 @@
 
 Cite [Lichtenberg et al. (2026) in the Journal of Open Source Software](https://doi.org/10.21105/joss.09917) and report the version you used (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists your version, cite its DOI too. The link opens the latest archived release.
 
-[Download the BibTeX file](proteus.bib) for the papers on this page. The [public SciX library](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ) collects papers on the development and use of PROTEUS.
+The [public SciX library](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ) collects papers on the development and use of PROTEUS.
 
 ??? example "BibTeX for the PROTEUS paper"
 
@@ -41,6 +41,16 @@ Cite [Lichtenberg et al. (2026) in the Journal of Open Source Software](https://
       doi = {10.21105/joss.09917}
     }
     ```
+
+??? example "BibTeX for all papers on this page"
+
+    [Download the BibTeX file](proteus.bib), which has one entry for each paper in these sections:
+
+    1. PROTEUS
+    2. Papers for each module
+    3. Data and methods selected by settings
+    4. Works that describe or further develop PROTEUS
+    5. Works that use PROTEUS
 
 ## Papers to cite for each module
 
