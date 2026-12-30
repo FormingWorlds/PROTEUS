@@ -182,8 +182,9 @@ def test_a_row_without_lid_columns_counts_the_clip():
         ((), 3.1e8, True),
         ((4.0e8, 4.0e8), 0.9e8, False),
         ((4.0e8, 4.0e8), 1.1e8, True),
-        ((9.0e8,), 0.0, True),
-        ((9.0e8,), math.nan, True),
+        ((9.0e8,), 0.0, False),
+        ((9.0e8,), math.nan, False),
+        ((math.nan, 8.0e8), 2.0e8, True),
     ],
 )
 def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, now, stops):

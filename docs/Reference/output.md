@@ -221,6 +221,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `lid_F_resid` | `W m-2` | residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `lid_F_diff` | `W m-2` | F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `lid_weight_max` | `1` | largest weight of the Aragog sub-grid lid over the accepted states of the step | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
+| `lid_remnant_time` | `yr` | time in the step with a cold lid remnant below open melt that no heat profile describes, 0 without one | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `lid_remnant_heat` | `J m-2` | largest heat of that remnant outside its profile over the accepted states of the step; the sum over the run stays below 0.1 % of the heat lost, else the run stops | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | interior_energetics |
 | `lid_slope_guard` | `1` | surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `lid_surface_share` | `1` | change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/wrapper.py` | always |   |
@@ -1347,6 +1349,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
+- `src/proteus/interior_energetics/wrapper.py::total` (2 sites): `dynamic key key`
 - `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/orbit/resume.py::_coordinate_error`: `dynamic key key`

@@ -78,6 +78,8 @@ lid_F_open	series	906173.7969101097	906173.7969101097	906173.7969101097	906173.7
 lid_F_resid	const	0.0
 lid_F_diff	const	0.0
 lid_weight_max	const	0.0
+lid_remnant_time	const	0.0
+lid_remnant_heat	const	0.0
 lid_slope_guard	const	0.0
 lid_surface_share	const	0.0
 T_magma_clipped	const	0.0

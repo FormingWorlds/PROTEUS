@@ -3249,6 +3249,8 @@ class AragogRunner:
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
             'lid_weight_max': _lid_out(out, 'lid_weight_max'),
+            'lid_remnant_time': _lid_out(out, 'lid_remnant_time'),
+            'lid_remnant_heat': _lid_out(out, 'lid_remnant_heat'),
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,

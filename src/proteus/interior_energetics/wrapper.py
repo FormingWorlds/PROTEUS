@@ -2172,6 +2172,50 @@ def guard_t_magma_clip(
     hf_row['T_magma_clipped'] = 1
 
 
+# Largest heat of the lid remnants over a run, relative to the heat that the planet lost.
+LID_REMNANT_SHARE = 1.0e-3
+
+
+def guard_lid_remnant(dirs: dict, hf_all: pd.DataFrame, hf_row: dict) -> None:
+    """Stop a run whose cold lid remnants hold a relevant part of the heat that the planet lost.
+
+    A lid that opens can leave a remnant below open melt that no heat profile of Aragog
+    describes. Its heat stays in the lid energy, but its surface flux is not known. A step
+    without a remnant passes.
+
+    Parameters
+    ----------
+    dirs : dict
+        Run directories; the stop writes status 21.
+    hf_all : pandas.DataFrame
+        Rows of the steps before, with ``lid_remnant_heat`` [J m-2] and ``step_dE_F_int_J`` [J].
+    hf_row : dict
+        Current row, with ``R_int`` [m] too.
+
+    Raises
+    ------
+    RuntimeError
+        Where the sum of the heat over all rows exceeds ``LID_REMNANT_SHARE`` of the net loss.
+    """
+
+    def total(key):
+        """Sum of a column over the run, this step included."""
+        before = np.asarray(hf_all.get(key, 0.0), dtype=float)
+        return float(np.nansum(before) + np.nan_to_num(hf_row.get(key, 0.0)))
+
+    if not np.nan_to_num(hf_row.get('lid_remnant_heat', 0.0)):
+        return
+    held = 4.0 * np.pi * float(hf_row['R_int']) ** 2 * total('lid_remnant_heat')
+    lost = abs(total('step_dE_F_int_J'))
+    if held > LID_REMNANT_SHARE * lost:
+        UpdateStatusfile(dirs, 21)
+        raise RuntimeError(
+            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J at '
+            f't = {float(hf_row["Time"]):.6e} yr, above {LID_REMNANT_SHARE:g} of the '
+            f'{lost:.4g} J that the planet lost'
+        )
+
+
 # Lid columns of the helpfile that a re-melt takes from the re-melted state.
 LID_COLUMNS = (
     'lid_weight',
@@ -2904,6 +2948,8 @@ def run_interior(
     if not (0 < hf_row['T_magma'] < 1e6):
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
+
+    guard_lid_remnant(dirs, hf_all, hf_row)
 
     # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']

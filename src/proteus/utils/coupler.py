@@ -1068,6 +1068,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_F_diff',
         'lid_F_open',
         'lid_F_resid',
+        'lid_remnant_heat',
+        'lid_remnant_time',
         'lid_slope_guard',
         'lid_surface_share',
         'lid_T_base',
@@ -1219,6 +1221,8 @@ def GetHelpfileKeys():
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
+        'lid_remnant_time',  # time in the step with a cold lid remnant below open melt that no heat profile describes, 0 without one [yr]
+        'lid_remnant_heat',  # largest heat of that remnant outside its profile over the accepted states of the step; the sum over the run stays below 0.1 % of the heat lost, else the run stops [J m-2]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
