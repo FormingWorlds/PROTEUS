@@ -1,3 +1,5 @@
+If you do not know any of the PROTEUS maintainers or current developers in person, please [introduce yourself](https://github.com/orgs/FormingWorlds/discussions/1295), wait for a maintainer to agree to the change and link your introduction below.
+
 ## Motivation
 Why is this change needed? One line is enough, for example:
 - closes #xxx
