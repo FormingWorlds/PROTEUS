@@ -114,8 +114,8 @@ _SPIDER_MAX_CONSECUTIVE_FAILS = 3
 _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 
 # Aragog errors that stop a run at once, with the accepted rows saved: too many solver steps in
-# a call, and a lost lid with too much cold heat.
-_ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError')
+# a call, a lost lid with too much cold heat, and a cold lid that opens only in part.
+_ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError', 'PartialLidError')
 
 # Per-call energy, lid and clip columns that a skipped Aragog step sets to 0.
 _ARAGOG_CALL_KEYS = (

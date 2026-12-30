@@ -104,7 +104,7 @@ A run with a lid can also stop, or warn, after it has started. The status file g
 
 | Stop | Status |
 |---|---|
-| [Clipped magma temperature](#clipped-magma-temperature), [cold remnant](#cold-remnant-below-open-melt), [lost lid](#lost-lid) | 21 |
+| [Clipped magma temperature](#clipped-magma-temperature), [cold remnant](#cold-remnant-below-open-melt), [lost lid](#lost-lid), [partly open cold lid](#partly-open-cold-lid) | 21 |
 | [Zero skin](#zero-skin-with-the-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
 | [Lid columns that are not finite](#the-open-part-diagnostic) | 22 |
 | [A lid without a surface](#structure-update-under-a-lid) after a structure update | 20 |
@@ -132,6 +132,12 @@ Every step compares the sum of all rows. The run can therefore stop in a step wi
 ### Lost lid
 
 A lid is lost when it becomes such a remnant, whatever its cover was before. At every accepted state of the solver Aragog compares the heat of the remnant with the heat capacity of the top cell, which falls as the cell freezes. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row, or from an earlier one if the last row has no snapshots. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids in the step where they are lost, and the log names the age and the cover before each loss. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
+
+### Partly open cold lid
+
+A lid with a cold surface can open while the top cell is close to its solidus, less than 6 J kg$^{-1}$ K$^{-1}$ above it. The lid then opens only in part, and no heat profile of Aragog describes the cold part that is left. The run stops at once, without a second try of the step, and the error gives the heat and the cover of the lid. The last saved row still has the lid as it was before the step. No setting changes this stop. See [the limits of the open part](https://proteus-framework.org/aragog/Explanations/surface_lid.html#limits-of-the-open-part) on the Aragog page.
+
+Any other lid without a heat profile fails only its own step, since the next atmosphere can give it one. Such a step keeps the interior of the row before, and the run stops at the third one in a row.
 
 ### Structure update under a lid
 
