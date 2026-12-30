@@ -97,9 +97,9 @@ Large files should **not** be committed to the repository. This means that model
 
 You can make files/folders invisible to Git by prepending `nogit_` to their names. For example, anything in a folder called `nogit_analysis/` will be ignored by Git. Large files could then be safely placed in this folder. Model outputs are generated in the `output/` folder, which is also ignored by Git.
 
-PROTEUS relies on input data files that can be potentially large. These are stored outside the Git repository in [Zenodo](https://zenodo.org/communities/proteus_framework/), and mirrored on [DataverseNL](https://dataverse.nl/dataverse/Proteus_Fr). When running PROTEUS, it will automatically download the necessary input data and store it locally inside your FWL data folder defined by the `FWL_DATA` environment variable in your shell. Placing large files in this folder allows them to be kept on 'storage' file systems on clusters to avoid reaching your allocation limits.
+PROTEUS relies on input data files that can be potentially large. These are stored outside the Git repository in [Zenodo](https://zenodo.org/communities/proteus_framework/) and, where available, mirrored on [DataverseNL](https://dataverse.nl/dataverse/Proteus_Fr). When running PROTEUS, it will automatically download the necessary input data and store it locally inside your FWL data folder defined by the `FWL_DATA` environment variable in your shell. Placing large files in this folder allows them to be kept on 'storage' file systems on clusters to avoid reaching your allocation limits.
 
-A dataset is provisioned through [fwl-io](https://github.com/FormingWorlds/fwl-io), which pins it to a Zenodo version DOI and its DataverseNL mirror and verifies it against a committed checksum registry. fwl-io downloads files from Zenodo and tries the DataverseNL mirror if Zenodo does not serve a file. [Reference data](../Reference/data.md) lists the datasets.
+[fwl-io](https://github.com/FormingWorlds/fwl-io) pins each dataset to a Zenodo version DOI and verifies it against a committed checksum registry. If a download from Zenodo fails, fwl-io can try the DataverseNL mirror for datasets that have one. [Reference data](../Reference/data.md) lists the datasets.
 
 If you want to add new input data you can either update a Zenodo record or create a new one.
 
