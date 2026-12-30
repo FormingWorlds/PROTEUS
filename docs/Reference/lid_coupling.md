@@ -185,7 +185,7 @@ $$
 q = \frac{dT_\mathrm{surf}}{dT_\mathrm{magma,call}} = G(J^{-1})_{nn}.
 $$
 
-The Jacobian comes from central differences. Their temperature step is half the distance between two entries of the Planck table that AGNI prepares, 3.4 K at 1490 K. SOCRATES interpolates this table linearly, and at this step the interpolation errors at the two ends of each difference cancel. A much smaller step can make the slope wrong by a factor of 2, if an entry of the table lies inside it.
+The Jacobian comes from central differences. SOCRATES takes the Planck function from a table in the spectral file and interpolates linearly in temperature between its entries. The entries of AGNI are evenly spaced in $\log T$, 6.8 K apart at 1490 K. The step of the difference is half this distance to each side, so its two ends lie at the same relative place in neighbouring intervals, and the leading interpolation errors cancel. A small error remains, because the width of the intervals and the curvature of the Planck function change with temperature. With a much smaller step near an entry of the table, the slope can be too large by a factor of 2. PROTEUS reads the distance at the surface temperature from the spectral file in use.
 
 The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
 

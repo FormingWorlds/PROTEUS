@@ -12,16 +12,22 @@ module ProteusFluxSlope
 import AGNI, LinearAlgebra
 const S = AGNI.solver.solve_energy
 
+"Half the distance between 2 nodes of the Planck table at `T` [K], relative to the temperature."
+function half_node(planck, T)
+    planck.l_planck_tbl || return 2.3e-3  # a polynomial has no nodes; as in the table of AGNI
+    nodes = planck.t_ref_planck .* planck.theta_planck_tbl[0:planck.n_deg_fit]
+    k = clamp(searchsortedlast(nodes, T), 1, length(nodes) - 1)
+    return tanh(log(nodes[k+1] / nodes[k]) / 2)
+end
+
 "Change of the surface temperature per kelvin of magma temperature, NaN without a usable matrix."
 function surface_share(atmos; latent, convect, sens, cond)
     # AGNI takes these by position; with sol_type 2 the unknowns end with T_surf
     central, order, sol_type, deep = true, 2, 2, true
     oceans, chem, rainout = false, false, false  # AGNI reads them only with compose_jac
     easy_sf, compose_jac = 1.0, false
-    # half a node spacing of the Planck table in log T; tmp_pad only caps the step
-    low, high = AGNI.spectrum.THERMAL_MIN, AGNI.spectrum.THERMAL_MAX
-    spacing = log(high / low) / floor((high - low) / AGNI.spectrum.THERMAL_STP)
-    fd_rel, fd_abs, tmp_pad = tanh(spacing / 2), 0.0, Inf
+    fd_rel, fd_abs = half_node(atmos.spectrum.Planck, atmos.tmp_surf), 0.0
+    tmp_pad = Inf  # it only caps the step
     n = atmos.nlev_c + 1
     x = Float64[atmos.tmp[1:n-1]; atmos.tmp_surf]
     J, r = zeros(n, n), zeros(n)
@@ -75,11 +81,13 @@ def lid_column_tangent(atmos, agni, output: dict) -> tuple[float, float]:
     Only the last residual F - G (T_melt - T_surf) contains T_melt. Its Jacobian
     gives the surface share q = G [J^-1]_nn and the slope G (1 - q).
     SOCRATES interpolates the Planck function linearly between temperatures that AGNI spaces
-    evenly in log T (6.8 K apart at 1490 K). A temperature step of half this spacing puts both
-    ends of the central difference at the same place between 2 nodes, where the interpolation
-    errors cancel. A small step near a node makes the slope of the surface wrong by up to a
-    factor of 2, because the ground and the lowest cell exchange about 1e5 times more heat per
-    kelvin than the column loses.
+    evenly in log T (6.8 K apart at 1490 K). A step of half this spacing puts the 2 ends of the
+    central difference at the same relative place in neighbouring intervals, where the leading
+    interpolation errors cancel. What remains comes from the change of the interval width and of
+    the curvature with temperature. A small step near a node can make the slope of the surface
+    too large by a factor of 2, because the ground and the lowest cell exchange about 1e5 times
+    more heat per kelvin than the column loses. The spacing is read at the surface temperature
+    from the spectral file in use, whose nodes can differ from those of AGNI.
     A transparent column has the black body slope in series with G.
     A share of zero marks an unavailable derivative. A share of one gives a
     measured slope of zero.
