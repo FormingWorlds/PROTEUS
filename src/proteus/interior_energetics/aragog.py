@@ -871,6 +871,7 @@ class AragogRunner:
         dirs: dict,
         hf_all: pd.DataFrame | None = None,
     ):
+        hf_row['lid_struct_dP'] = hf_row['lid_struct_dF'] = 0.0
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
@@ -1057,6 +1058,8 @@ class AragogRunner:
         finally:
             if remelted:
                 solver._solution = None
+        if config.interior_energetics.aragog.lid_mush_base:
+            hf_row['lid_struct_dP'], hf_row['lid_struct_dF'] = solver.lid_structure_change
         interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
@@ -3251,6 +3254,8 @@ class AragogRunner:
             'lid_weight_max': _lid_out(out, 'lid_weight_max'),
             'lid_remnant_time': _lid_out(out, 'lid_remnant_time'),
             'lid_remnant_heat': _lid_out(out, 'lid_remnant_heat'),
+            'lid_lost': _lid_out(out, 'lid_lost'),
+            'lid_lost_heat': _lid_out(out, 'lid_lost_heat'),
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,

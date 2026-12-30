@@ -1068,9 +1068,13 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_F_diff',
         'lid_F_open',
         'lid_F_resid',
+        'lid_lost',
+        'lid_lost_heat',
         'lid_remnant_heat',
         'lid_remnant_time',
         'lid_slope_guard',
+        'lid_struct_dF',
+        'lid_struct_dP',
         'lid_surface_share',
         'lid_T_base',
         'lid_T_node',
@@ -1223,6 +1227,10 @@ def GetHelpfileKeys():
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_remnant_time',  # time in the step with a cold lid remnant below open melt that no heat profile describes, 0 without one [yr]
         'lid_remnant_heat',  # largest heat of that remnant outside its profile over the accepted states of the step; the sum over the run stays below 0.1 % of the heat lost, else the run stops [J m-2]
+        'lid_lost',  # closed lids that the step lost to such a remnant, each with at most 5 K of the top cell in its heat, else the run stops [1]
+        'lid_lost_heat',  # sum of the heat outside the profile of these lids at their loss [J m-2]
+        'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid [1]
+        'lid_struct_dF',  # relative change of the surface flux of the lid by that update at an equal atmosphere [1]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]

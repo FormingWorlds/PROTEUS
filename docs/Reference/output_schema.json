@@ -1444,6 +1444,66 @@
       "consumers_possible": []
     },
     {
+      "name": "lid_lost",
+      "unit": "1",
+      "description": "closed lids that the step lost to such a remnant, each with at most 5 K of the top cell in its heat, else the run stops",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_lost_heat",
+      "unit": "J m-2",
+      "description": "sum of the heat outside the profile of these lids at their loss",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_struct_dP",
+      "unit": "1",
+      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_struct_dF",
+      "unit": "1",
+      "description": "relative change of the surface flux of the lid by that update at an equal atmosphere",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "lid_slope_guard",
       "unit": "1",
       "description": "surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope)",

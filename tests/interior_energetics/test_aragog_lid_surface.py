@@ -921,6 +921,7 @@ def test_the_structure_update_hands_the_run_table_to_update_solver():
     rows, got = object(), []
     interior_o = SimpleNamespace(ic=2, aragog_solver=MagicMock(), _last_entropy=None)
     config = MagicMock()
+    config.interior_energetics.aragog.lid_mush_base = False
     config.interior_energetics.aragog.core_bc = 'quasi_steady'
     with (
         patch.object(AragogRunner, 'update_structure'),
