@@ -47,6 +47,7 @@ def _g_eff(row, slope, T_other=None):
     f, code = lid_open_fields(row, slope, T_other)
     w, G = float(row['lid_weight']), f['open_skin_conductance']
     Fp, G_l = f['open_surface_slope'], f['open_lid_conductance']
+    # d[G (T - T_s)]/dT for F(T_s) = [w G_l + (1 - w) G] (T - T_s) with T = T_base = T_node
     return G * Fp / (Fp + w * G_l + (1.0 - w) * G) if Fp else 0.0, code
 
 

@@ -113,6 +113,10 @@ _SPIDER_MAX_CONSECUTIVE_FAILS = 3
 # each successful Aragog call.
 _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 
+# Aragog errors that stop a run at once, with the accepted rows saved: too many solver steps in
+# a call, and a lost closed lid with too much cold heat.
+_ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError')
+
 # Per-call energy columns that a skipped Aragog step sets to 0.
 _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_F_int_J',
@@ -127,6 +131,9 @@ _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_core_J',
     'step_dE_struct_core_J',
 )
+
+# Per-call counters of cold lid remnants, also 0 on a skipped Aragog step.
+_ARAGOG_CALL_LID_KEYS = ('lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat')
 
 # Physical band for retained impact kinetic energy in giant-impact re-melts.
 # Values outside this range indicate initial conditions dominate collision energy.
@@ -2176,45 +2183,60 @@ def guard_t_magma_clip(
 LID_REMNANT_SHARE = 1.0e-3
 
 
-def guard_lid_remnant(dirs: dict, hf_all: pd.DataFrame, hf_row: dict) -> None:
+def _stop_with_history(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
+    """Write status 21 with ``reason`` and, with ``save_history``, the accepted rows ``hf_all``."""
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    UpdateStatusfile(dirs, 21, reason=reason)
+    if save_history and hf_all is not None and not hf_all.empty:
+        WriteHelpfileToCSV(dirs['output'], hf_all)
+
+
+def guard_lid_remnant(
+    dirs: dict, hf_all: pd.DataFrame | None, hf_row: dict, save_history: bool = True
+) -> None:
     """Stop a run whose cold lid remnants hold a relevant part of the heat that the planet lost.
 
     A lid that opens can leave a remnant below open melt that no heat profile of Aragog
-    describes. Its heat stays in the lid energy, but its surface flux is not known. A step
-    without a remnant passes.
+    describes. Its heat stays in the lid energy, but its surface flux is not known. A run
+    without a remnant passes. A remnant that lives over several steps counts in each of them on
+    purpose, so the sum is an upper bound.
 
     Parameters
     ----------
     dirs : dict
         Run directories; the stop writes status 21.
-    hf_all : pandas.DataFrame
-        Rows of the steps before, with ``lid_remnant_heat`` [J m-2] and ``step_dE_F_int_J`` [J].
+    hf_all : pandas.DataFrame or None
+        Rows of the steps before, with ``lid_remnant_heat`` [J m-2], ``R_int`` [m] and
+        ``step_dE_F_int_J`` [J], the surface heat of the step, positive into the mantle.
     hf_row : dict
-        Current row, with ``R_int`` [m] too.
+        Current row, with the same columns.
+    save_history : bool
+        Save ``hf_all`` at the stop.
 
     Raises
     ------
     RuntimeError
-        Where the sum of the heat over all rows exceeds ``LID_REMNANT_SHARE`` of the net loss.
+        Where the sum of the heat over all rows, each at its own surface area, exceeds
+        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none.
     """
+    past = pd.DataFrame() if hf_all is None else hf_all
 
-    def total(before, now):
-        """Sum of a column over the run, this step included."""
-        return float(np.nansum(np.asarray(before, dtype=float)) + np.nan_to_num(now))
+    def column(key):
+        """A column of the run with this step at its end; a missing or NaN value counts as 0."""
+        before = past.get(key, np.zeros(len(past)))
+        return np.nan_to_num(np.append(before, hf_row.get(key, 0.0)).astype(float))
 
-    heat = hf_row.get('lid_remnant_heat', 0.0)
-    if not np.nan_to_num(heat):
-        return
-    area = 4.0 * np.pi * float(hf_row['R_int']) ** 2
-    held = area * total(hf_all.get('lid_remnant_heat', 0.0), heat)
-    lost = abs(total(hf_all.get('step_dE_F_int_J', 0.0), hf_row.get('step_dE_F_int_J', 0.0)))
+    held = float(np.sum(4.0 * np.pi * column('R_int') ** 2 * column('lid_remnant_heat')))
+    lost = max(-float(np.sum(column('step_dE_F_int_J'))), 0.0)
     if held > LID_REMNANT_SHARE * lost:
-        UpdateStatusfile(dirs, 21)
-        raise RuntimeError(
-            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J at '
-            f't = {float(hf_row["Time"]):.6e} yr, above {LID_REMNANT_SHARE:g} of the '
-            f'{lost:.4g} J that the planet lost'
+        reason = (
+            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J in '
+            f'the step from t = {float(hf_row["Time"]):.6e} yr, above {LID_REMNANT_SHARE:g} of '
+            f'the {lost:.4g} J that the planet lost'
         )
+        _stop_with_history(dirs, hf_all, reason, save_history)
+        raise RuntimeError(reason)
 
 
 # Lid columns of the helpfile that a re-melt takes from the re-melted state.
@@ -2450,12 +2472,12 @@ def _aragog_failure_cause(error: RuntimeError) -> str:
 
 
 def _skip_aragog_call_energy(hf_row: dict) -> None:
-    """Set the per-call energy columns of a skipped Aragog step to 0, in place.
+    """Set the per-call energy and lid remnant columns of a skipped Aragog step to 0, in place.
 
-    A skipped call integrates nothing, so the energy ledgers must not count the
-    previous call's values again.
+    A skipped call integrates nothing, so the energy ledgers and the heat limit of the lid
+    remnants must not count the previous call's values again.
     """
-    for key in _ARAGOG_CALL_ENERGY_KEYS:
+    for key in (*_ARAGOG_CALL_ENERGY_KEYS, *_ARAGOG_CALL_LID_KEYS):
         hf_row[key] = 0.0
 
 
@@ -2745,8 +2767,9 @@ def run_interior(
             early evolution. SPIDER JSON writes are unaffected (managed by
             the C binary).
         save_history_on_error : bool
-            Save accepted rows on an Aragog step bound. On the first resumed
-            step the selected snapshot can precede the last row on disk.
+            Save accepted rows on an Aragog error that stops the run (``_ARAGOG_STOPS``) and at
+            the heat limit of the lid remnants. On the first resumed step the selected snapshot
+            can precede the last row on disk.
     """
 
     interior_o.trap_snapshot = None
@@ -2846,12 +2869,12 @@ def run_interior(
                     write_data=write_data,
                 )
             interior_o.aragog_fail_count = 0
-        except getattr(entropy_solver, 'AragogStepBoundError', ()) as exc:
-            from proteus.utils.coupler import WriteHelpfileToCSV
-
-            UpdateStatusfile(dirs, 21, reason=str(exc))
-            if save_history_on_error and hf_all is not None and not hf_all.empty:
-                WriteHelpfileToCSV(dirs['output'], hf_all)
+        except tuple(
+            getattr(entropy_solver, name)
+            for name in _ARAGOG_STOPS
+            if hasattr(entropy_solver, name)
+        ) as exc:
+            _stop_with_history(dirs, hf_all, str(exc), save_history_on_error)
             raise
         except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
             # Zero progress across successful steps, or an accepted state outside the EOS tables
@@ -2950,7 +2973,7 @@ def run_interior(
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
-    guard_lid_remnant(dirs, hf_all, hf_row)
+    guard_lid_remnant(dirs, hf_all, hf_row, save_history_on_error)
 
     # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
