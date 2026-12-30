@@ -23,6 +23,21 @@ from proteus.utils.coupler import ZeroHelpfileRow, set_directories
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 
 
+# Keep each `every`-th node of the loaded Planck table. SOCRATES reads the table at its full size,
+# so the places left over continue it above its last temperature with the last value.
+_COARSER = """
+function (planck, every)
+    table, flux = planck.theta_planck_tbl, planck.thermal_coeff
+    last = div(planck.n_deg_fit, every)
+    for k in 0:planck.n_deg_fit
+        from = min(k, last) * every
+        table[k] = k > last ? table[k-1] * 1.001 : table[from]
+        flux[k, :] = k > last ? flux[last, :] : flux[from, :]
+    end
+end
+"""
+
+
 def _column(tmp):
     """Set up a 100 bar nitrogen atmosphere under a 3000 K star."""
     from proteus.atmos_clim import agni
@@ -128,8 +143,12 @@ def test_lid_derivative_at_fixed_composition_and_starlight():
     os.environ.get('PROTEUS_CI_NIGHTLY') != '1', reason='Requires AGNI and SOCRATES'
 )
 @pytest.mark.physics_invariant
-def test_lid_derivative_near_a_node_of_the_planck_table():
-    """The slope of the surface does not depend on the place between 2 table temperatures."""
+@pytest.mark.parametrize(('every', 'reach', 'tol'), [(1, 20.0, 0.003), (5, 60.0, 0.02)])
+def test_lid_derivative_near_a_node_of_the_planck_table(every, reach, tol):
+    """The slope of the surface does not depend on the place between 2 table temperatures, for the
+    table of AGNI and for a spectral file with a fifth of its nodes."""
+    from juliacall import Main as jl
+
     from proteus.atmos_clim import agni
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -141,7 +160,8 @@ def test_lid_derivative_near_a_node_of_the_planck_table():
             cfg.atmos_clim.agni.solution_rtol = 1e-6
             cfg.atmos_clim.surf_state = 'fixed'
             # AGNI tabulates the Planck function at 1196 temperatures from 25 to 6000 K
-            nodes = np.geomspace(25.0, 6000.0, 1196)
+            nodes = np.geomspace(25.0, 6000.0, 1196)[::every]
+            jl.seval(_COARSER)(atmos.spectrum.Planck, every)
             i = int(np.searchsorted(nodes, first['T_surf']))
             place = {'node': nodes[i], 'middle': math.sqrt(nodes[i] * nodes[i + 1])}
             ratio = {}
@@ -150,10 +170,10 @@ def test_lid_derivative_near_a_node_of_the_planck_table():
                 slope, q = lid_column_tangent(atmos, cfg.atmos_clim.agni, out)
                 flux = [
                     _solve(atmos, cfg, dirs, row, temperature + d)[0]['F_atm']
-                    for d in (-20.0, 20.0)
+                    for d in (-reach, reach)
                 ]
-                ratio[name] = slope / q / ((flux[1] - flux[0]) / 40.0)
+                ratio[name] = slope / q / ((flux[1] - flux[0]) / (2.0 * reach))
             print('Slope of the matrix over the slope between 2 columns', ratio)
-            assert ratio == pytest.approx({'node': 1.0, 'middle': 1.0}, abs=0.003)
+            assert ratio == pytest.approx({'node': 1.0, 'middle': 1.0}, abs=tol)
         finally:
             agni.deallocate_atmos(atmos)
