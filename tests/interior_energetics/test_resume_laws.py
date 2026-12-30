@@ -1096,21 +1096,28 @@ def test_a_resume_without_a_core_table_or_budget_ignores_the_core_temperature_la
         check_resume_separation_laws(config, path, out)
 
 
-def test_a_missing_record_leaves_the_core_temperature_law_unchecked(tmp_path, caplog):
+@pytest.mark.parametrize('empty_core_table', [True, False])
+def test_a_missing_record_leaves_the_core_temperature_law_unchecked(
+    tmp_path, caplog, empty_core_table
+):
     """Without a record the law of the run is unknown, so the resume names the law it uses."""
     config, path = _user_config(
         tmp_path, 'constant', separation_viscosity='melt', separation_buoyancy='mixture'
     )
+    if empty_core_table:
+        (tmp_path / 'init_coupler.toml').write_text(
+            '[interior_energetics.aragog.core_module]\n'
+        )
     config.interior_energetics.aragog.core_module.adiabat_mode = 'power_law'
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path / 'none') == []
+        assert check_resume_separation_laws(config, path, tmp_path) == []
     assert "adiabat_mode is not recorded for this run; it resumes under 'power_law'" in (
         caplog.text
     )
     caplog.clear()
     config.interior_struct.module = 'dummy'  # no core table, so the law has no reader
     with caplog.at_level(logging.INFO, logger=LOGGER):
-        assert check_resume_separation_laws(config, path, tmp_path / 'none') == []
+        assert check_resume_separation_laws(config, path, tmp_path) == []
     assert 'separation_viscosity is not recorded' in caplog.text
     assert 'adiabat_mode' not in caplog.text
 
@@ -1347,9 +1354,10 @@ def test_constant_melt_compares_numbers_without_coercion(tmp_path, old):
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider', 'dummy', 'boundary'])
-def test_resume_names_each_missing_viscosity_once(tmp_path, caplog, module):
+@pytest.mark.parametrize('allow', [False, True])
+def test_resume_names_each_missing_viscosity_once(tmp_path, caplog, module, allow):
     """A literal dotted key cannot supply the width of the nested table."""
-    config, path = _user_config(tmp_path)
+    config, path = _user_config(tmp_path, allow_resume_law_change=allow)
     config.interior_energetics.module = module
     record = tmp_path / 'init_coupler.toml'
     config.write(record)
@@ -1363,6 +1371,7 @@ def test_resume_names_each_missing_viscosity_once(tmp_path, caplog, module):
     record.write_text(tomlkit.dumps(doc))
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, tmp_path) == []
+    assert 'Resume switches' not in caplog.text
     for field in VISCOSITY_CHANGES:
         assert caplog.text.count(f'interior_energetics.{field} is not recorded') == 1
 
@@ -1391,15 +1400,55 @@ def test_empty_module_sections_do_not_imply_constant_melt(tmp_path, caplog, empt
     assert caplog.text.count('melt_viscosity is not recorded') == 1
 
 
-def test_an_empty_table_cannot_hide_a_malformed_melt_law(tmp_path):
-    """An explicit value in the record must take part in the comparison."""
-    config, path, out = _melt_case(tmp_path, None, 'constant', module='dummy')
-    record = out / 'init_coupler.toml'
-    record.write_text('[interior_energetics]\nmelt_viscosity = {}\n')
-    assert tomlkit.parse(record.read_text())['interior_energetics']['melt_viscosity'] == {}
+@pytest.mark.parametrize('allow', [False, True])
+@pytest.mark.parametrize(
+    'key, value',
+    [
+        ('melt_viscosity', '{}'),
+        ('melt_viscosity', '"unknown"'),
+        ('melt_viscosity', '7'),
+        ('solid_log10visc', '"22"'),
+        ('melt_log10visc', 'false'),
+        ('const_log10visc', '{}'),
+        ('rfront_loc', '[]'),
+        ('rfront_wid', 'true'),
+        ('spider.matprop_smooth_width', '"1"'),
+        ('const_properties', '0'),
+        ('aragog', 'false'),
+        ('aragog.core_module.adiabat_mode', '{}'),
+        ('aragog.rheology.enabled', '{}'),
+        ('aragog.lid_mush_base', '{}'),
+        ('aragog.separation_subcell', '{}'),
+    ],
+)
+def test_malformed_record_is_not_a_law_change(tmp_path, caplog, key, value, allow):
+    """Permission cannot turn a malformed setting into a known law."""
+    config, path = _user_config(
+        tmp_path,
+        'constant',
+        separation_buoyancy='solid',
+        separation_viscosity='mixture',
+        allow_resume_law_change=allow,
+    )
+    record = tmp_path / 'init_coupler.toml'
+    full = f'interior_energetics.{key}'
+    record.write_text(f'{full} = {value}\n')
+    before = record.read_bytes()
+    with pytest.raises(ResumeSeparationLawError, match=f'Invalid {full}') as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert str(record) in str(err.value)
+    assert record.read_bytes() == before and 'Resume switches' not in caplog.text
+
+
+def test_nested_setting_identifies_an_older_melt_record(tmp_path):
+    """A single nested setting distinguishes an older record from an empty one."""
+    config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
+    (out / 'init_coupler.toml').write_text(
+        '[interior_energetics.aragog]\nseparation_buoyancy = "solid"\n'
+    )
     with pytest.raises(ResumeSeparationLawError, match='melt_viscosity') as err:
         check_resume_separation_laws(config, path, out)
-    assert str(record) in str(err.value)
+    assert "written with 'constant'" in str(err.value)
 
 
 def test_empty_rheology_table_records_no_aragog_switches(tmp_path, caplog):

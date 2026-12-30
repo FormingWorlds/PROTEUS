@@ -606,6 +606,19 @@ def test_migration_reports_the_oxygen_choice_for_a_sealed_lid(
         assert read_config_object(dst).outgas.lid_seal.enabled is seal
 
 
+def test_migration_skips_run_checks_for_a_mixed_grid_file(tmp_path, capsys):
+    """Even a misplaced run section cannot override the grid reference file."""
+    src = _write(
+        tmp_path,
+        'config_version = "3.3"\nref_config = "planet.toml"\n'
+        '[outgas.lid_seal]\nenabled = true\n',
+    )
+    dst = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(dst)]) == 0
+    assert 'melt_oxygen' not in capsys.readouterr().out
+    assert tomlkit.parse(dst.read_text())['outgas']['lid_seal']['enabled'] is True
+
+
 def test_grid_leaves_the_lid_choice_to_the_reference_config(tmp_path, capsys):
     """A grid can refer to a file that sets the melt oxygen choice."""
     src = _write(
