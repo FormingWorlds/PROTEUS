@@ -649,6 +649,46 @@ def _set_lid_surface(bc, hf_row: dict, slope: float | None = None) -> None:
     bc.lid_surface_flux_slope = slope if bc.lid_surface_flux_cap is not None else None
 
 
+def _set_lid_response(bc, hf_row: dict, interior_o, hf_all, atmosphere: str | None) -> None:
+    """Choose how the lid flux follows the surface in the next step, and set it on ``bc``.
+
+    The row records the slope [W m-2 K-1], its source and its guard code. A held flux and a slope
+    of an earlier column are logged once per age.
+    """
+    # A lid can close during a step that starts with bare melt.
+    open_part = (
+        getattr(bc, 'subgrid_lid', False)
+        and bc.outer_boundary_condition == 4
+        and bc.lid_mush_base
+        and bc.surface_temperature is not None
+    )
+    fields, code, source, slope, limits = {}, 0, 0, None, None
+    age = hf_row['Time']
+    if open_part:
+        restart = getattr(interior_o, '_lid_restart_age', None) == age
+        slope, other, source, limits = lid_response(hf_row, hf_all, atmosphere, restart)
+        fields, code = lid_open_fields(hf_row, slope, other)
+        slope = fields['open_surface_slope']
+        if source == LID_HELD:
+            code = LID_SLOPE_GUARD_CONSTANT
+        warned = getattr(interior_o, '_lid_warning_age', None) == age
+        if source in (LID_HELD, LID_PREVIOUS) and not warned:
+            interior_o._lid_warning_age = age
+            log.warning(
+                'Lid slope unavailable or invalid at %.9g yr, no usable secant. Hold the flux constant.'
+                if source == LID_HELD
+                else 'Lid slope unavailable at %.9g yr. Use the last valid column derivative.',
+                age,
+            )
+    for name in OPEN_PART_FIELDS:
+        setattr(bc, name, fields.get(name))
+    bc.open_surface_range = limits
+    _set_lid_surface(bc, hf_row, slope)
+    hf_row['lid_slope_guard'] = code
+    hf_row['lid_slope_source'] = source
+    hf_row['lid_slope_applied'] = slope or 0.0
+
+
 # relative difference of secant and tangent below which a re-solve changes nothing
 LID_RESOLVE_RTOL = 1.0e-3
 
@@ -2399,46 +2439,9 @@ class AragogRunner:
         bc = solver.parameters.boundary_conditions
         bc.outer_boundary_value = hf_row['F_atm']
         bc.surface_temperature = _surface_temperature_of_row(hf_row)
-        # A lid can close during a step that starts with bare melt.
-        open_part = (
-            getattr(bc, 'subgrid_lid', False)
-            and bc.outer_boundary_condition == 4
-            and bc.lid_mush_base
-            and bc.surface_temperature is not None
-        )
-        fields, code, source, slope, limits = {}, 0, 0, None, None
-        age = hf_row['Time']
         if output_dir is not None:
-            interior_o._lid_restart_age = age
-        if open_part:
-            restart = getattr(interior_o, '_lid_restart_age', None) == age
-            slope, other, source, limits = lid_response(hf_row, hf_all, atmosphere, restart)
-            fields, code = lid_open_fields(hf_row, slope, other)
-            slope = fields['open_surface_slope']
-            if source == LID_HELD:
-                code = LID_SLOPE_GUARD_CONSTANT
-            if (
-                source in (LID_HELD, LID_PREVIOUS)
-                and getattr(interior_o, '_lid_warning_age', None) != age
-            ):
-                interior_o._lid_warning_age = age
-                if source == LID_HELD:
-                    log.warning(
-                        'Lid slope unavailable or invalid at %.9g yr, no usable secant. Hold the flux constant.',
-                        age,
-                    )
-                else:
-                    log.warning(
-                        'Lid slope unavailable at %.9g yr. Use the last valid column derivative.',
-                        age,
-                    )
-        for name in OPEN_PART_FIELDS:
-            setattr(bc, name, fields.get(name))
-        bc.open_surface_range = limits if fields else None
-        _set_lid_surface(bc, hf_row, slope)
-        hf_row['lid_slope_guard'] = code
-        hf_row['lid_slope_source'] = source
-        hf_row['lid_slope_applied'] = slope or 0.0
+            interior_o._lid_restart_age = hf_row['Time']
+        _set_lid_response(bc, hf_row, interior_o, hf_all, atmosphere)
 
         # Update equilibrium temperature (tracks stellar luminosity evolution).
         # SPIDER receives fresh T_eqm at every call via -teqm (spider.py:748).
