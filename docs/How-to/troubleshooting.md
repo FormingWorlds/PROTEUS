@@ -28,7 +28,7 @@ step-by-step guide or the advice below,
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
-| `LostLidError` / `sub-grid lid: a closed lid of ... is lost` | [Lost lid](../Reference/lid_coupling.md#lost-lid) |
+| `LostLidError` / `sub-grid lid: a cold lid of ... is lost` | [Lost lid](../Reference/lid_coupling.md#lost-lid) |
 | `The heat of a cold lid below open melt, summed over the run` | [Cold remnant below open melt](../Reference/lid_coupling.md#cold-remnant-below-open-melt) |
 | `a live Aragog lid needs a skin with a thickness and k` | [Zero skin](../Reference/lid_coupling.md#zero-skin-with-the-lid) |
 | `T_magma clip from ... in a step with a live lid` | [Clipped magma temperature](../Reference/lid_coupling.md#clipped-magma-temperature) |

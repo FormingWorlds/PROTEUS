@@ -130,7 +130,7 @@ Every step compares the sum of all rows. The run can therefore stop in a step wi
 
 ### Lost lid
 
-A closed lid, one that covers more than half of the surface, can become such a remnant. Aragog then compares the heat of the remnant with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row with its snapshots, which is an earlier one when `params.out.write_mod` is above 1. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids and `lid_lost_heat` gives the sum of their heat in J m$^{-2}$. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
+A lid is lost when it becomes such a remnant, whatever its cover was before. Aragog compares the largest heat of the remnant, until it is gone, with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row with its snapshots, which is an earlier one when `params.out.write_mod` is above 1. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids in the step where they are lost, `lid_lost_heat` gives the sum of their largest heats in J m$^{-2}$, and the log names the age and the cover before each loss. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
 
 ### Structure update under a lid
 

@@ -9529,7 +9529,7 @@ def test_run_interior_hands_the_config_to_the_rheology():
     ('name', 'args'),
     [
         ('AragogStepBoundError', (90, 100, 95, 500001, 500000)),
-        ('LostLidError', ('sub-grid lid: a closed lid of 9990 m is lost',)),
+        ('LostLidError', ('sub-grid lid: a cold lid of 9990 m is lost',)),
     ],
 )
 def test_a_fatal_aragog_error_saves_only_accepted_rows(
