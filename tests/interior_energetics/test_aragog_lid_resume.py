@@ -148,6 +148,7 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
 
     cover = 0.97 if kind == 'live' else 0.0
     row = {'Time': T_SNAP, 'lid_weight': cover, 'lid_weight_max': 1.0}
+    row['lid_remnant_heat'] = 3.0e7
     rows = object()
     got_rows = []
 
@@ -171,7 +172,7 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
             config, row, interior_o, 100.0, {'output': out}, hf_all=rows
         )
     assert got_rows == [rows]
-    assert solver._lid_start_cover == cover
+    assert (solver._lid_start_cover, solver._lid_start_remnant) == (cover, 3.0e7)
     delta, E, t_ho = LIDS[kind]
     assert len(solver.seen) == 1
     assert solver.seen[0][0] == (delta, E)
@@ -335,16 +336,50 @@ def test_a_lid_of_a_snapshot_without_cell_masses_keeps_its_thickness(tmp_path, c
     assert 'mass of the top cell' in caplog.text
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('cover', 'want'), [(None, 1.0), (0.0, 0.0), (0.94, 0.94)])
 def test_a_resume_hands_the_cover_of_the_row_to_the_solver(tmp_path, cover, want):
-    """The cover selects the branch of the surface and the check of a lost lid. A live lid whose
-    cover is not known counts as closed."""
+    """The cover selects the branch of the surface. A live lid whose cover is not known counts as
+    closed."""
     from proteus.interior_energetics.aragog import restore_lid_start
 
     solver = _LidSolver()
     restore_lid_start(solver, _snapshot(tmp_path, LIDS['live']), T_SNAP, cover=cover)
     assert solver._lid_start_cover == pytest.approx(want, abs=1e-15)
     assert solver._lid_init == LIDS['live'][:2]
+
+
+@pytest.mark.physics_invariant
+def test_a_resume_hands_the_remnant_heat_of_the_row_to_the_solver(tmp_path):
+    """The solver goes on from the heat of the remnant, so a resumed run counts it once, as the
+    uninterrupted run. A row without the column gives 0, and a heat that is negative or not
+    finite is refused with the time of the snapshot."""
+    from proteus.interior_energetics.aragog import restore_lid_start
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    out = _snapshot(tmp_path, LIDS['live'])
+    solver = _LidSolver()
+    restore_lid_start(solver, out, T_SNAP, cover=5.0e-4)
+    assert solver._lid_start_remnant == 0.0
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=60)
+    @hypothesis.given(st.floats())
+    @hypothesis.example(3.0e7)
+    @hypothesis.example(-0.0)
+    def check(heat):
+        solver = _LidSolver()
+        if 0.0 <= heat < math.inf:
+            restore_lid_start(solver, out, T_SNAP, cover=5.0e-4, remnant=heat)
+            assert solver._lid_start_remnant == heat
+        else:
+            with pytest.raises(
+                ValueError, match='Resume: the lid of the snapshot at t = .*remn'
+            ):
+                restore_lid_start(solver, out, T_SNAP, cover=5.0e-4, remnant=heat)
+            assert solver._lid_init is None
+
+    check()
 
 
 @pytest.mark.physics_invariant

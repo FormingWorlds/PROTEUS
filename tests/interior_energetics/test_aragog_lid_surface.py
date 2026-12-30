@@ -461,6 +461,37 @@ def test_the_row_gives_the_remnants_and_the_lost_lids():
     assert [got[k] for k in names] == [12.5, 3.0e7, 2.0, 4.0e7]
 
 
+@pytest.mark.parametrize('name', ['lid_weight', 'lid_conductance', 'lid_T_base'])
+@pytest.mark.parametrize('depth', [1.0e3, 0.0, float('nan')])
+def test_a_value_of_a_live_lid_that_is_not_known_reaches_the_row(name, depth):
+    """The atmosphere step stops at a lid column that is not finite, so the row of a live lid
+    keeps a NaN. Without a lid the columns are 0."""
+    from proteus.atmos_clim.common import LidOpenFluxError, check_lid_inputs
+
+    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': 0.0, 'R_int': 6.4e6}
+    out = _lid_out_row(lid_weight=0.3, F_step=900.0)
+    out.lid_delta = depth
+    setattr(out, name, float('nan'))
+    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
+    if depth > 0.0:
+        assert np.isnan(got[name])
+        with pytest.raises(LidOpenFluxError, match=f'{name} nan'):
+            check_lid_inputs(got)
+    else:
+        assert got[name] == 0.0
+        check_lid_inputs(got | {'lid_weight': 0.0})
+
+
+def test_a_step_without_an_energy_replay_has_no_largest_cover():
+    """Aragog gives NaN for the largest cover of such a step, also under a live lid; the row
+    stores 0."""
+    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': 0.0, 'R_int': 6.4e6}
+    out = _lid_out_row(lid_weight=0.3, F_step=900.0)
+    out.lid_weight_max = float('nan')
+    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
+    assert (got['lid_weight'], got['lid_weight_max']) == (0.3, 0.0)
+
+
 @pytest.mark.parametrize('lid', [True, False])
 def test_the_row_gives_the_change_of_the_lid_surface_at_a_structure_update(lid):
     """The change of the reset goes to the row of its step. A later reset, as in a retry, does

@@ -4998,6 +4998,7 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     saved_Phi = hf_row['Phi_global']
     # A row from a helpfile whose gravity column lags its interior mass
     hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 + 6.7e-4))
+    hf_row['T_magma_clipped'] = 1  # the step before was clipped
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -5021,6 +5022,7 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
 
     # Counter incremented.
     assert interior_o.spider_fail_count == 1
+    assert hf_row['T_magma_clipped'] == 0  # this step solved nothing that a clip could change
     # hf_row left at prior values (stale interior).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(saved_Phi, rel=1e-12)
@@ -5336,6 +5338,7 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     carried = {key: 1.0e27 * (i + 1) for i, key in enumerate(_ARAGOG_CALL_KEYS)}
     hf_row.update(carried, step_dE_Q_tidal_cons_J=np.nan, E_state_cons_J=-3.0e31)
+    hf_row['lid_remnant_heat'] = 2.0e7
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
     interior_o.dt = 0.0
@@ -5358,7 +5361,8 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     for key, value in previous.items():
         assert hf_row[key] == pytest.approx(value, rel=1e-15)
     assert hf_row['E_residual_cons_J'] == pytest.approx(-1.0e29, rel=1e-12)
-    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 18
+    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 17
+    assert hf_row['lid_remnant_heat'] == 2.0e7  # the solver keeps the remnant of the row before
     assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_KEYS)
 
 
@@ -5373,7 +5377,7 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     from proteus.utils.coupler import GetHelpfileKeys
 
     reset_per_row = {'step_dE_impact_J', 'step_dE_impact_core_J', 'step_dE_impact_core_refit_J'}
-    lid = {'lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat'}
+    lid = {'lid_remnant_time', 'lid_lost', 'lid_lost_heat'}
     lid |= {'lid_weight_max', 'lid_F_diff', 'T_magma_clipped'}
     row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_') or k in lid}
     assert lid < set(row)
@@ -8478,6 +8482,7 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
         lid_T_surface=727.0,
         lid_T_base=1440.0,
         lid_T_node=1500.0,
+        lid_remnant_heat=2.0e7,
     )
 
     # 1. evaluate_molten_state direct evaluation
@@ -8511,6 +8516,7 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
         lid_T_base=1440.4,
         lid_T_node=3860.0,
         lid_weight_max=0.0,
+        lid_remnant_heat=0.0,
     )
     monkeypatch.setattr(
         'proteus.interior_energetics.aragog.AragogRunner._build_helpfile_output',
@@ -9610,7 +9616,7 @@ def test_run_interior_stops_at_too_much_heat_in_a_cold_remnant(tmp_path, share):
     output = {
         'T_magma': 2995.0,
         'step_dE_F_int_J': -3.0e11 * area,
-        'lid_remnant_heat': share * 3.0e8,
+        'lid_lost_heat': share * 3.0e8,
     }
     interior = _mock_interior_o()
     interior.aragog_fail_count = 0
@@ -9622,7 +9628,7 @@ def test_run_interior_stops_at_too_much_heat_in_a_cold_remnant(tmp_path, share):
         call = {'output': str(tmp_path)}, config, accepted, row, interior
         if share < 1.0:
             run_interior(*call)
-            assert not (tmp_path / 'status').exists() and row['lid_remnant_heat'] > 0.0
+            assert not (tmp_path / 'status').exists() and row['lid_lost_heat'] > 0.0
             return
         with pytest.raises(RuntimeError, match='cold lid below open melt'):
             run_interior(*call)

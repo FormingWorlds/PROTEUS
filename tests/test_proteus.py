@@ -1382,7 +1382,7 @@ def _lid_stop(site, then_exit, dirs):
             else:
                 from proteus.interior_energetics.wrapper import guard_t_magma_clip
 
-                guard_t_magma_clip(dirs, {'Time': 1e5, 'lid_weight': 0.2}, 0.0, 1500.0)
+                guard_t_magma_clip(dirs, None, {'Time': 1e5, 'lid_weight': 0.2}, 1500.0)
         except Exception:
             if then_exit:
                 raise SystemExit(143)

@@ -18,6 +18,7 @@ from proteus.atmos_clim.common import (
 from proteus.interior_energetics.aragog import AragogRunner
 from proteus.interior_energetics.wrapper import guard_lid_remnant, guard_t_magma_clip
 from proteus.utils.constants import const_sigma
+from proteus.utils.coupler import ZeroHelpfileRow
 from tests.atmos_clim.test_common import _row
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -153,30 +154,46 @@ def test_a_t_magma_clip_stops_only_with_a_live_lid_in_the_step(prev_w, w, w_max,
     """A clip in a step where a lid acts (weight above 0 at the start, the end or an accepted
     state) stops the run with the clipped value; elsewhere it is counted."""
     row = {'Time': 9.7e6, 'T_magma': 1600.0, 'lid_weight': w, 'lid_weight_max': w_max}
+    before = pd.DataFrame({'lid_weight': [0.9 - prev_w, prev_w]})  # the last row counts
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         if stops:
-            with pytest.raises(RuntimeError, match=r'T_magma clip from 4709\.61 K'):
-                guard_t_magma_clip({}, row, prev_w, 4709.61)
-            assert [c.args[1] for c in status.call_args_list] == [21]
+            with pytest.raises(RuntimeError, match=r'T_magma clip from 4709\.61 K') as err:
+                guard_t_magma_clip({}, before, row, 4709.61, save_history=False)
+            status.assert_called_once_with({}, 21, reason=str(err.value))
         else:
-            guard_t_magma_clip({}, row, prev_w, 4709.61)
+            guard_t_magma_clip({}, before, row, 4709.61)
             assert row['T_magma_clipped'] == 1
             status.assert_not_called()
+
+
+@pytest.mark.parametrize('save', [True, False])
+def test_a_stop_at_a_clip_keeps_the_rows_and_the_reason(tmp_path, save):
+    """The rows before the clipped step and the reason are on disk for the diagnosis, except where
+    the caller keeps the file of an impact that is not recorded."""
+    before = pd.DataFrame([ZeroHelpfileRow() | {'Time': 90.0, 'lid_weight': 0.94}])
+    row = {'Time': 100.0, 'T_magma': 1600.0, 'lid_weight': 0.0}
+    with pytest.raises(RuntimeError, match='T_magma clip') as err:
+        guard_t_magma_clip({'output': str(tmp_path)}, before, row, 4709.61, save)
+    assert (tmp_path / 'status').read_text().splitlines() == ['21', str(err.value)]
+    table = tmp_path / 'runtime_helpfile.csv'
+    assert table.exists() == save
+    if save:
+        assert pd.read_csv(table, sep='\t').lid_weight.tolist() == [0.94]
 
 
 def test_a_row_without_lid_columns_counts_the_clip():
     """A row without lid columns flags the clip and does not stop."""
     row = {'Time': 1.0, 'T_magma': 3000.0}
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
-        guard_t_magma_clip({}, row, float('nan'), 3100.0)
+        guard_t_magma_clip({}, pd.DataFrame({'Time': [0.5]}), row, 3100.0)
     assert row['T_magma_clipped'] == 1
     assert status.call_count == 0
 
 
 def _steps(heat, loss, radius=6.4e6):
-    """Rows with a remnant heat [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m].
+    """Rows with the heat that remnants gained [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m].
     A row stores the radius after its structure update; its step ran on that of the row before."""
-    rows = pd.DataFrame({'lid_remnant_heat': heat, 'R_int': radius}, dtype=float)
+    rows = pd.DataFrame({'lid_lost_heat': heat, 'R_int': radius}, dtype=float)
     ran = rows.R_int.shift().fillna(rows.R_int)
     return rows.assign(step_dE_F_int_J=4.0 * np.pi * ran**2 * np.array(loss, dtype=float))
 
@@ -191,13 +208,16 @@ def _steps(heat, loss, radius=6.4e6):
         ((4.0e8, 4.0e8), 0.9e8, False),
         ((4.0e8, 4.0e8), 1.1e8, True),
         ((5.0e8,), 0.0, False),
-        ((5.0e8,), math.nan, False),
-        ((math.nan, 8.0e8), 2.0e8, True),
+        ((0.0,), math.nan, True),
+        ((0.0, math.inf), 0.0, True),
+        ((math.nan, 0.0), 0.0, True),
+        ((4.0e8,), 1.9e8, False),
     ],
 )
 def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, now, stops):
     """Each step loses 3e11 J/m2, so the limit is 3e8 J/m2 of remnant heat per step of the run.
-    The heat of every row counts, not that of the last one alone."""
+    The heat of every row counts, not that of the last one alone, and a heat that is not known
+    stops the run."""
     steps, row = _steps(before, [-3.0e11] * len(before)), _steps([now], [-3.0e11])
     row = row.iloc[0].to_dict() | {'Time': 9.7e6}
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
@@ -221,7 +241,11 @@ def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, n
         ((0.0, 2.9e8, 0.0), (0.0, -3.0e11, -0.05e11), (5.0e6, 6.4e6, 6.4e6), False),
         ((0.0, 0.0, 7.0e8), (-3.0e11,) * 3, (5.0e6, 6.4e6, 6.4e6), True),
         ((1.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), True),
+        ((1.0, 0.0), (-3.0e11,) * 2, (0.0, 6.4e6), True),
         ((0.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), False),
+        ((1.0, 0.0), (-3.0e11, math.nan), 6.4e6, True),
+        ((1.0, 0.0), (-3.0e11, -math.inf), 6.4e6, True),
+        ((0.0, 0.0), (-3.0e11, math.nan), 6.4e6, False),
     ],
     ids=[
         'warming after a remnant',
@@ -231,7 +255,11 @@ def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, n
         'remnant before an impact',
         'remnant after an impact',
         'remnant without a radius',
+        'remnant at a radius of 0',
         'no remnant and no radius',
+        'loss not known',
+        'loss without a limit',
+        'no remnant and a loss not known',
     ],
 )
 def test_the_remnant_limit_counts_each_step_at_its_own_area_and_only_a_net_loss(
@@ -240,7 +268,7 @@ def test_the_remnant_limit_counts_each_step_at_its_own_area_and_only_a_net_loss(
     """A step that warms the planet lowers the loss of the run, and a planet that gained heat lost
     none. The heat of a step belongs to the surface it ran on, not to the present or the first
     one: an impact that grows the planet from 5000 to 6400 km adds nothing to an older remnant. A
-    remnant whose area is not known stops the run."""
+    remnant stops the run where its area or the loss of the run is not known."""
     steps = _steps(heat, loss, radius)
     row = steps.iloc[-1].to_dict() | {'Time': 9.7e6}
     before = steps.iloc[:-1] if len(steps) > 1 else None  # no rows before the first step
@@ -261,6 +289,35 @@ def test_a_run_without_a_remnant_passes_the_heat_limit(row):
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         guard_lid_remnant({}, pd.DataFrame(), dict(row, Time=0.0))
     assert status.call_count == 0
+
+
+@pytest.mark.physics_invariant
+def test_the_remnant_limit_does_not_depend_on_the_number_of_rows():
+    """A step that is cut in parts gains and loses the same heat in sum, so the decision is the
+    same. A remnant that only lives on gains nothing: rows of it with their heat so far do not
+    add to the sum."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=100)
+    @hypothesis.given(
+        share=st.one_of(st.floats(1.0e-6, 0.99), st.floats(1.01, 100.0)),
+        loss=st.floats(1.0e6, 1.0e14),
+        parts=st.lists(st.floats(0.01, 1.0), min_size=1, max_size=6),
+    )
+    def check(share, loss, parts):
+        part = np.array(parts) / sum(parts)
+        steps = _steps(share * 1.0e-3 * loss * part, -loss * part[::-1])
+        steps['lid_remnant_heat'] = share * 1.0e-3 * loss
+        row = steps.iloc[-1].to_dict() | {'Time': 1.0e4}
+        with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+            try:
+                guard_lid_remnant({}, steps.iloc[:-1], row, save_history=False)
+            except RuntimeError:
+                pass
+        assert status.call_count == (share > 1.0)
+
+    check()
 
 
 def test_an_accepted_state_out_of_the_tables_ends_the_run():
@@ -488,6 +545,6 @@ def test_a_lid_step_needs_a_skin_even_when_it_starts_bare(covered):
     """The skin supplies heat to the open part at every interior evaluation."""
     _, interior = _runner_bc()
     row = _row(float(covered), d=0.0, Time=1.0, T_surf=1200.0, F_atm=2.0, T_eqm=255.0)
-    with pytest.raises(ValueError, match='needs a skin'):
+    with pytest.raises(ValueError, match='the Aragog lid model needs a skin'):
         AragogRunner.update_solver(1.0, row, interior, hf_all=None)
     assert 'lid_slope_guard' not in row
