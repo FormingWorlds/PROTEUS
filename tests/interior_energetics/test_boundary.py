@@ -2023,6 +2023,7 @@ def test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle(boundary_runner
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
 def test_default_heat_of_melting_in_the_linear_mantle(mock_config, request):
     """Freezing the mantle releases the mean heat of melting plus sensible heat.
 
