@@ -85,7 +85,7 @@ Under a lid the surface has two parts that share one surface temperature. The li
 
 $$T_m = \max(T_\mathrm{node}, T_b),$$
 
-with $T_\mathrm{node}$ the top basic node of the Aragog mesh (column `lid_T_node`). The coupling sets a lower limit on $T_m$ because the exposed melt must be at least as hot as the solidus. The mesh temperature can be lower. The two parts act in parallel:
+with $T_\mathrm{node}$ the temperature at the top basic node of the Aragog mesh (column `lid_T_node`). The coupling sets a lower limit on $T_m$ because the exposed melt must be at least as hot as the solidus. The mesh temperature can be lower. The two parts act in parallel:
 
 $$F = w\,G_\mathrm{lid}'\,(T_b - T_\mathrm{surf}) + (1 - w)\,G_\mathrm{skin}\,(T_m - T_\mathrm{surf}).$$
 
@@ -168,11 +168,11 @@ A resume that changes `lid_mush_base` from the value in the run's `init_coupler.
 
 ## Helpfile columns
 
-The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share`. The interior writes the other lid columns. With the lid off the columns read 0, except `lid_T_node` (the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
+The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share`. The interior writes the other lid columns. With the lid off the columns read 0, except `lid_T_node` (the temperature at the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
 
 ## Limits
 
-- **Settings and stops.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options. [Checks during a run](../Reference/lid_coupling.md#checks-during-a-run) lists what stops a run, such as a cold remnant that an opening lid leaves below the melt.
+- **Settings and stops.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options. [Checks during a run](../Reference/lid_coupling.md#checks-during-a-run) lists what stops a run. One example is too much heat in *remnants*, the cold crust that opening lids leave below the melt.
 - **One column.** The model gives a weight for the crust. It does not predict where the crust lies.
 - **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. See [What the atmosphere call sees](#what-the-atmosphere-call-sees).
 - **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere without `fixed_flux` can repeat the step with a new secant, and only with a positive lid flux cap. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).

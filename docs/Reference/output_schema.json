@@ -1325,7 +1325,7 @@
     {
       "name": "lid_T_node",
       "unit": "K",
-      "description": "top basic node of the Aragog mesh",
+      "description": "temperature at the top basic node of the Aragog mesh",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1385,6 +1385,10 @@
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
         }
       ],
       "consumers": [],
@@ -1404,6 +1408,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
         }
       ],
       "consumers": [
@@ -1454,7 +1462,7 @@
     {
       "name": "lid_lost",
       "unit": "1",
-      "description": "lids covering more than half of the surface that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K",
+      "description": "number of lids covering more than half of the surface that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1492,7 +1500,7 @@
     {
       "name": "lid_struct_dP",
       "unit": "1",
-      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the new structure refuses the lid",
+      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1507,7 +1515,7 @@
     {
       "name": "lid_struct_dF",
       "unit": "1",
-      "description": "relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the new structure refuses the lid",
+      "description": "relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1561,6 +1569,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
         }
       ],
       "consumers": [],

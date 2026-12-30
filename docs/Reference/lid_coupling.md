@@ -6,7 +6,7 @@ Symbols used here:
 
 - $w$: the lid weight, from 0 to 1;
 - $T_\mathrm{surf}$: the surface temperature of the last atmosphere call, in K; $T_b$: the lid base, in K;
-- $T_m=\max(T_\mathrm{node},T_b)$: the melt temperature under the open part, in K, with $T_\mathrm{node}$ the top basic node of the mesh;
+- $T_m=\max(T_\mathrm{node},T_b)$: the melt temperature under the open part, in K, with $T_\mathrm{node}$ the temperature at the top basic node of the mesh;
 - $G_\mathrm{skin} = k/d$: the skin conductance, and $G_\mathrm{lid}' = \min(G_\mathrm{lid}, G_\mathrm{skin})$: the capped lid conductance, both in W m$^{-2}$ K$^{-1}$;
 - $C$: the cap, in W m$^{-2}$; $F'$: the slope of `F_atm` with the surface temperature, in W m$^{-2}$ K$^{-1}$.
 
@@ -100,15 +100,22 @@ PROTEUS refuses these settings at load. [Checks during a run](#checks-during-a-r
 
 ## Checks during a run
 
-A run with a lid can also stop, or warn, after it has started. Each stop writes status 21.
+A run with a lid can also stop, or warn, after it has started. The status file gives one of these codes:
+
+| Stop | Status |
+|---|---|
+| [Clipped magma temperature](#clipped-magma-temperature), [cold remnant](#cold-remnant-below-open-melt), [lost lid](#lost-lid) | 21 |
+| [Zero skin](#zero-skin-with-the-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
+| [Lid columns that are not finite](#the-open-part-diagnostic) | 22 |
+| [A lid without a surface](#structure-update-under-a-lid) after a structure update | 20 |
 
 ### Clipped magma temperature
 
-The interior wrapper can clip a large increase of the row `T_magma` (`tmagma_atol`, `tmagma_rtol`). The clip does not act on the lid branch of the call, so a clipped lid step does not keep the energy rules. The run stops with an error that names the clipped value if a lid acts in that step: its weight is above 0 at the start, at the end or at an accepted state of the solver (column `lid_weight_max`). Without a lid the run goes on with the clipped value. The column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
+The interior wrapper can limit a large rise of the row `T_magma` (settings `tmagma_atol` and `tmagma_rtol`). Under a lid the atmosphere call reads the lid base and the top node instead of `T_magma`, so a clipped lid step does not keep the energy rules. The run stops with an error that names the clipped value if a lid acts in that step: its weight is above 0 at the start, at the end or at an accepted state of the solver (column `lid_weight_max`). Without a lid the run goes on with the clipped value. The column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
 
-### Live lid with a zero skin
+### Zero skin with the lid
 
-A live lid with a zero skin stops the run with an error, because the open part then has no conductance to blend. One example is a resume from a helpfile without `boundary_layer_conductivity`.
+A run with the lid model on stops with an error where the skin has no thickness or no conductivity, also over bare melt, because the open part then has no conductance. One example is a resume from a helpfile without `boundary_layer_conductivity`.
 
 ### Cold remnant below open melt
 
@@ -117,15 +124,17 @@ A lid that opens can leave a cold remnant below the open melt. No heat profile o
 - `lid_remnant_time`: the time of these states in the step, in years.
 - `lid_remnant_heat`: the largest heat outside the profile in the step, in J m$^{-2}$.
 
-PROTEUS multiplies the heat of each row by the surface area of that row and adds the rows. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound.
+PROTEUS multiplies the heat of each row by the surface area of that row and adds the rows. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound. A structure update can move the radius of a row by a small part after its check.
+
+Every step compares the sum of all rows. The run can therefore stop in a step without a remnant, when the planet gains heat and its net loss falls. A planet that gained heat over the run counts as having lost none, and any remnant then stops the run. No setting changes the limit.
 
 ### Lost lid
 
-A closed lid, one that covers more than half of the surface, can become such a remnant. Aragog then compares its cold heat with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. Below the limit the run goes on: `lid_lost` counts these lids and `lid_lost_heat` gives the sum of their heat in J m$^{-2}$. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
+A closed lid, one that covers more than half of the surface, can become such a remnant. Aragog then compares the heat of the remnant with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row with its snapshots, which is an earlier one when `params.out.write_mod` is above 1. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids and `lid_lost_heat` gives the sum of their heat in J m$^{-2}$. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
 
 ### Structure update under a lid
 
-A [structure update](../Explanations/coupling_loop.md) changes the pressure of the top Aragog cell, and with it the solidus at the base of the lid. `lid_struct_dP` gives the relative change of that pressure, and `lid_struct_dF` the relative change of the surface flux at an equal atmosphere. Both are NaN where the new structure refuses the lid; the next Aragog call then stops. No limit stops a run here. The log has a warning when one of the 2 changes is above 1 %, or when the surface temperature changes by more than 1 K. Compare these values with the change of `F_int` over the first rows under a closed lid. A resume that starts from a snapshot of an earlier structure moves the lid without these 2 columns.
+A [structure update](../Explanations/coupling_loop.md) changes the pressure of the top Aragog cell, and with it the solidus at the base of the lid. `lid_struct_dP` gives the relative change of that pressure, and `lid_struct_dF` the relative change of the surface flux at an equal atmosphere. Both are NaN where the old or the new structure has no surface for the lid. If it is the new one, the next Aragog calls fail, and the run stops at the third; the 2 rows between keep the interior of the row before. No limit on the 2 changes stops a run. The log has a warning when one of the 2 changes is above 1 %, or when the surface temperature changes by more than 1 K. Compare these values with the change of `F_int` over the first rows under a closed lid. On a resume, a structure update that is repeated (`core_bc = "energy_balance"`) writes the 2 columns too. A lid that moves from the snapshot of an earlier structure without that repeat leaves them at 0.
 
 ## The lid conductance at the onset
 
@@ -169,10 +178,10 @@ The lid stops growing at 0.8 of the top-cell width. The lid stays near 0.18 m in
 
 ### The slope with AGNI
 
-A change in temperature below the skin reaches the radiating surface only in part. Let $G$ denote the effective conductance of the mixed skin in W m$^{-2}$ K$^{-1}$. Let $T_m$ denote the temperature below that skin in K. At fixed gas composition, only the last energy residual, $F-G(T_m-T_\mathrm{surf})$, contains $T_m$. Here $F$ is the net atmosphere flux in W m$^{-2}$. The last unknown is $T_\mathrm{surf}$. For the Jacobian $J$ of these residuals, the last diagonal entry of its inverse gives the surface response
+A change in temperature below the skin reaches the radiating surface only in part. Let $G$ denote the effective conductance of the mixed skin in W m$^{-2}$ K$^{-1}$. Let $T_\mathrm{magma,call}$ denote the temperature below that skin in K. At fixed gas composition, only the last energy residual, $F-G(T_\mathrm{magma,call}-T_\mathrm{surf})$, contains $T_\mathrm{magma,call}$. Here $F$ is the net atmosphere flux in W m$^{-2}$. The last unknown is $T_\mathrm{surf}$. For the Jacobian $J$ of these residuals, the last diagonal entry of its inverse gives the surface response
 
 $$
-q = \frac{dT_\mathrm{surf}}{dT_m} = G(J^{-1})_{nn}.
+q = \frac{dT_\mathrm{surf}}{dT_\mathrm{magma,call}} = G(J^{-1})_{nn}.
 $$
 
 The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
