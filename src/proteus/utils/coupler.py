@@ -1231,8 +1231,8 @@ def GetHelpfileKeys():
         'lid_remnant_heat',  # largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all rows, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
         'lid_lost',  # lids covering more than half of the surface that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K [1]
         'lid_lost_heat',  # sum of the heat outside the lid profile of the lids counted in lid_lost, at their loss [J m-2]
-        'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid [1]
-        'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid [1]
+        'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the new structure refuses the lid [1]
+        'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the new structure refuses the lid [1]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
 

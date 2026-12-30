@@ -1492,7 +1492,7 @@
     {
       "name": "lid_struct_dP",
       "unit": "1",
-      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid",
+      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the new structure refuses the lid",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1507,7 +1507,7 @@
     {
       "name": "lid_struct_dF",
       "unit": "1",
-      "description": "relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid",
+      "description": "relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the new structure refuses the lid",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [

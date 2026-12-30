@@ -125,7 +125,7 @@ A closed lid, one that covers more than half of the surface, can become such a r
 
 ### Structure update under a lid
 
-A [structure update](../Explanations/coupling_loop.md) changes the pressure of the top Aragog cell, and with it the solidus at the base of the lid. `lid_struct_dP` gives the relative change of that pressure, and `lid_struct_dF` the relative change of the surface flux at an equal atmosphere. No limit stops a run here. The log has a warning when one of the 2 changes is above 1 %, or when the surface temperature changes by more than 1 K. Compare these values with the change of `F_int` over the first rows under a closed lid. A resume that starts from a snapshot of an earlier structure moves the lid without these 2 columns.
+A [structure update](../Explanations/coupling_loop.md) changes the pressure of the top Aragog cell, and with it the solidus at the base of the lid. `lid_struct_dP` gives the relative change of that pressure, and `lid_struct_dF` the relative change of the surface flux at an equal atmosphere. Both are NaN where the new structure refuses the lid; the next Aragog call then stops. No limit stops a run here. The log has a warning when one of the 2 changes is above 1 %, or when the surface temperature changes by more than 1 K. Compare these values with the change of `F_int` over the first rows under a closed lid. A resume that starts from a snapshot of an earlier structure moves the lid without these 2 columns.
 
 ## The lid conductance at the onset
 
