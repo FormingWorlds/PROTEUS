@@ -137,6 +137,7 @@ _ARAGOG_CALL_KEYS = (
     'lid_F_diff',
     'lid_F_predicted',
     'lid_slope_applied',
+    'lid_slope_guard',
     'lid_slope_source',
     'T_magma_clipped',
 )
@@ -2464,6 +2465,8 @@ def _remelt_aragog(
         for key in LID_COLUMNS:
             if key in output:
                 hf_row[key] = output[key]
+        hf_row['lid_F_predicted'] = hf_row['lid_slope_applied'] = 0.0
+        hf_row['lid_slope_source'] = 0
         # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
         if core_module:
             hf_row['core_T_top'] = output['T_cmb']

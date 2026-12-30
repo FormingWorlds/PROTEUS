@@ -1418,6 +1418,10 @@
         },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],
@@ -1439,6 +1443,10 @@
         },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],
@@ -1457,6 +1465,10 @@
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
         },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
@@ -1632,6 +1644,10 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],

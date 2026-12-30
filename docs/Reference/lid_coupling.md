@@ -49,11 +49,11 @@ The lid and the exposed melt use the same derivative $F'$ of the net atmosphere 
 | 2 | Above the grey limit | Grey limit |
 | 6 | No usable derivative or secant | Zero with a warning |
 
-`lid_slope_source` records where the slope comes from, and `lid_slope_applied` its value after the guard.
+`lid_slope_source` records where the slope comes from, and `lid_slope_applied` its value after the guard. Where the lid is handed over to the mesh within the step, `lid_slope_applied` keeps the slope that the step used until then.
 
 | Source | Slope from | Used when |
 |---|---|---|
-| 0 | None | No lid step in flux mode, a lid that was handed over to the mesh, or a skipped interior step |
+| 0 | None | No lid step in flux mode, a lid that was handed over to the mesh, a skipped interior step, or a re-melt by a giant impact |
 | 1 | The [AGNI column](#the-slope-with-agni) of the row | Its derivative is usable |
 | 2 | The secant of the last two rows (`lid_flux_secant`), or of one step with the dummy atmosphere | The dummy atmosphere, not in the first step after a restart |
 | 3 | None: the flux is held | Neither of the other sources is usable |
