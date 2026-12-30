@@ -1229,8 +1229,9 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     config, path, out = _melt_case(tmp_path, None, 'mgsio3', module='dummy')
     record = out / 'init_coupler.toml'
     record.write_text(content)
-    with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml'):
+    with pytest.raises(ResumeSeparationLawError, match='init_coupler.toml') as err:
         check_resume_separation_laws(config, path, out)
+    assert 'allow_resume_law_change' in str(err.value)
     assert record.read_text() == content
 
 
@@ -1440,6 +1441,7 @@ def test_malformed_record_is_not_a_law_change(tmp_path, caplog, key, value, allo
     with pytest.raises(ResumeSeparationLawError, match=f'Invalid {full}') as err:
         check_resume_separation_laws(config, path, tmp_path)
     assert str(record) in str(err.value)
+    assert 'Restore' in str(err.value) and 'allow_resume_law_change' in str(err.value)
     assert record.read_bytes() == before and 'Resume switches' not in caplog.text
 
 
