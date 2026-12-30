@@ -10288,7 +10288,7 @@
         4
       ],
       "bounds": null,
-      "description": "Numerical order of finite-difference for jacobian. 2 or 4. The difference spans 1e-4 of the temperature of a level, and 1e-6 on the fourth and last attempt at a solve that does not converge.",
+      "description": "Numerical order of finite-difference for jacobian. 2 or 4. Each difference changes the temperature of a level to both sides by h, which is 1e-4 of its value plus 1e-5 K, at most 2.5 K; order 4 also uses 2 h. On the fourth and last attempt at a solve the factor is 1e-6.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 10,

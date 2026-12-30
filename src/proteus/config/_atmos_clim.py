@@ -298,7 +298,7 @@ class Agni:
     broyden: bool
         Update the jacobian with Broyden's method between finite-difference evaluations, to reduce the number of radiative transfer calculations. Intended for use with `ls_default = 3`. Disabled when PROTEUS retries a failed solve.
     fdo: int
-        Numerical order of finite-difference for jacobian. 2 or 4. The difference spans 1e-4 of the temperature of a level, and 1e-6 on the fourth and last attempt at a solve that does not converge.
+        Numerical order of finite-difference for jacobian. 2 or 4. Each difference changes the temperature of a level to both sides by h, which is 1e-4 of its value plus 1e-5 K, at most 2.5 K; order 4 also uses 2 h. On the fourth and last attempt at a solve the factor is 1e-6.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
