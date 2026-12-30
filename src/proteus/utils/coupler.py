@@ -1065,6 +1065,11 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_conductance',
         'lid_delta',
         'lid_delta_on',
+        'lid_F_compared',
+        'lid_F_error',
+        'lid_F_predicted',
+        'lid_slope_applied',
+        'lid_slope_source',
         'lid_F_diff',
         'lid_F_open',
         'lid_F_resid',
@@ -1225,6 +1230,11 @@ def GetHelpfileKeys():
         'lid_T_node',       # temperature at the top basic node of the Aragog mesh [K]
         'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
+        'lid_F_compared',  # 1 for a prediction compared with a converged column [1]
+        'lid_F_error',  # predicted minus converged top flux, 0 without a comparison [W m-2]
+        'lid_F_predicted',  # predicted top flux at the final lid temperature [W m-2]
+        'lid_slope_applied',  # surface derivative used by the interior [W m-2 K-1]
+        'lid_slope_source',  # 0 inactive, 1 column, 2 secant, 3 held flux, 4 earlier column [1]
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_remnant_time',  # time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one [yr]

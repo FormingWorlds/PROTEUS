@@ -36,8 +36,12 @@ from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
     lid_flux_cap,
     LID_SLOPE_GUARD_CONSTANT,
-    lid_column_slope,
-    lid_flux_secant,
+    LID_HELD,
+    LID_PREVIOUS,
+    LID_SECANT,
+    LID_SLOPE_DT_MIN,
+    lid_response,
+    lid_response_absent,
     lid_open_fields,
     lid_open_slope,
 )
@@ -645,8 +649,6 @@ def _set_lid_surface(bc, hf_row: dict, slope: float | None = None) -> None:
     bc.lid_surface_flux_slope = slope if bc.lid_surface_flux_cap is not None else None
 
 
-# end surface above the held one [K] at which the cap counts as acting at the end of a call
-LID_CAP_DT_ACT = 1.0e-6
 # relative difference of secant and tangent below which a re-solve changes nothing
 LID_RESOLVE_RTOL = 1.0e-3
 
@@ -658,6 +660,18 @@ def lid_cap_secant(T_held: float, T_end: float, F_held: float, F_end: float) -> 
         return 0.0
     secant = (F_end - F_held) / (T_end - T_held)
     return secant if np.isfinite(secant) and secant > 0.0 else 0.0
+
+
+def _lid_prediction(row, temperature):
+    """Predict the top flux [W m-2] at the final lid surface temperature [K]."""
+    if not row.get('lid_slope_source'):
+        return 0.0
+    if not 0.0 < temperature < np.inf:
+        raise ValueError('The lid endpoint needs a finite positive surface temperature')
+    predicted = row['F_atm'] + row['lid_slope_applied'] * (temperature - row['T_surf'])
+    if not np.isfinite(predicted):
+        raise ValueError('Nonfinite atmosphere flux prediction')
+    return predicted
 
 
 def lid_resolve_skip(tangent: float, secant: float) -> bool:
@@ -893,7 +907,12 @@ class AragogRunner:
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt,
+                    hf_row,
+                    interior_o,
+                    output_dir=dirs['output'],
+                    hf_all=hf_all,
+                    atmosphere=config.atmos_clim.module,
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
@@ -1042,7 +1061,9 @@ class AragogRunner:
                 interior_o._last_entropy = S_last
         else:
             AragogRunner.update_structure(config, hf_row, interior_o)
-            AragogRunner.update_solver(dt, hf_row, interior_o, hf_all=hf_all)
+            AragogRunner.update_solver(
+                dt, hf_row, interior_o, hf_all=hf_all, atmosphere=config.atmos_clim.module
+            )
         # Refresh before reset() to evaluate new mesh pressures against
         # the updated table ceiling on impact steps.
         AragogRunner._refresh_entropy_eos(config, interior_o)
@@ -2313,12 +2334,13 @@ class AragogRunner:
         interior_o: Interior_t,
         output_dir: str = None,
         hf_all: pd.DataFrame | None = None,
+        *,
+        atmosphere: str | None = None,
     ):
         """Set the flux and its surface derivative for the next entropy step.
 
-        Without a derivative from the column, use the last two rows of ``hf_all``
-        if the surface changes by at least 1 K and the secant is positive.
-        Otherwise hold the flux constant.
+        AGNI supplies a column derivative. Other modules can use a positive
+        secant over at least 1 K after the first step of a restart.
         """
         solver = interior_o.aragog_solver
         solver.parameters.solver.start_time = hf_row['Time']
@@ -2384,22 +2406,38 @@ class AragogRunner:
             and bc.lid_mush_base
             and bc.surface_temperature is not None
         )
-        slope = lid_column_slope(hf_row) if open_part else None
-        T_other = None
-        constant = False
-        if slope is None:
-            slope, T_other = lid_flux_secant(hf_all, hf_row)
-            constant = open_part and slope == 0.0
-            if constant and getattr(interior_o, '_lid_warning_age', None) != hf_row['Time']:
-                interior_o._lid_warning_age = hf_row['Time']
-                log.warning(
-                    'Lid slope has no column derivative and no usable secant. Hold the atmosphere flux constant.'
-                )
-        fields, code = lid_open_fields(hf_row, slope, T_other) if open_part else ({}, 0)
+        fields, code, source, slope = {}, 0, 0, None
+        age = hf_row['Time']
+        if output_dir is not None:
+            interior_o._lid_restart_age = age
+        if open_part:
+            restart = getattr(interior_o, '_lid_restart_age', None) == age
+            slope, other, source = lid_response(hf_row, hf_all, atmosphere, restart)
+            fields, code = lid_open_fields(hf_row, slope, other)
+            slope = fields['open_surface_slope']
+            if source == LID_HELD:
+                code = LID_SLOPE_GUARD_CONSTANT
+            if (
+                source in (LID_HELD, LID_PREVIOUS)
+                and getattr(interior_o, '_lid_warning_age', None) != age
+            ):
+                interior_o._lid_warning_age = age
+                if source == LID_HELD:
+                    log.warning(
+                        'Lid slope unavailable or invalid at %.9g yr, no usable secant. Hold the flux constant.',
+                        age,
+                    )
+                else:
+                    log.warning(
+                        'Lid slope unavailable at %.9g yr. Use the last valid column derivative.',
+                        age,
+                    )
         for name in OPEN_PART_FIELDS:
             setattr(bc, name, fields.get(name))
-        _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))
-        hf_row['lid_slope_guard'] = LID_SLOPE_GUARD_CONSTANT if constant else code
+        _set_lid_surface(bc, hf_row, slope)
+        hf_row['lid_slope_guard'] = code
+        hf_row['lid_slope_source'] = source
+        hf_row['lid_slope_applied'] = slope or 0.0
 
         # Update equilibrium temperature (tracks stellar luminosity evolution).
         # SPIDER receives fresh T_eqm at every call via -teqm (spider.py:748).
@@ -2652,7 +2690,17 @@ class AragogRunner:
         cap = getattr(bc, 'lid_surface_flux_cap', None)
         T_held = getattr(bc, 'surface_temperature', None) if cap is not None else None
         T_end = float(getattr(out, 'lid_T_surface', float('nan')))
-        if T_held is None or cap is None or not T_end > T_held + LID_CAP_DT_ACT:
+        if (
+            T_held is None
+            or cap is None
+            or hf_row.get('lid_slope_source') == LID_PREVIOUS
+            or not lid_response_absent(hf_row)
+            or not T_end - T_held >= LID_SLOPE_DT_MIN
+            or (
+                hf_row.get('Time') is not None
+                and getattr(interior_o, '_lid_restart_age', None) == hf_row['Time']
+            )
+        ):
             return out
         tangent = float(bc.lid_surface_flux_slope or 0.0)
         secant = lid_cap_secant(T_held, T_end, float(hf_row['F_atm']), float(flux_at(T_end)))
@@ -2676,6 +2724,8 @@ class AragogRunner:
         bc.lid_surface_flux_slope = secant
         if code is not None:
             bc.open_surface_slope, hf_row['lid_slope_guard'] = secant, code
+            hf_row['lid_slope_source'] = LID_SECANT
+            hf_row['lid_slope_applied'] = secant
         out2 = self._solve_with_retry(hf_row, interior_o, S0_entry)
         wall = time.perf_counter() - t0
         interior_o.lid_cap_resolves = getattr(interior_o, 'lid_cap_resolves', 0) + 1
@@ -3262,6 +3312,9 @@ class AragogRunner:
             'lid_lost': _lid_out(out, 'lid_lost'),
             'lid_lost_heat': _lid_out(out, 'lid_lost_heat'),
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
+            'lid_F_predicted': _lid_prediction(hf_row, _lid_out(out, 'lid_T_surface'))
+            if lid_can_act
+            else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # The interior and atmosphere both count outward flux as positive [W/m²].

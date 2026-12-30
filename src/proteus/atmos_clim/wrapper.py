@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from proteus.atmos_clim.common import (
     LID_RESID_WARN,
+    LID_SOURCES,
     Atmos_t,
     LevelsSource,
     LidOpenFluxError,
@@ -423,6 +424,33 @@ def lid_or_stop(dirs: dict, fn, hf_row: dict):
         raise
 
 
+def _check_lid_prediction(atmos, row):
+    """Record predicted minus converged top flux [W m-2] once per interior step."""
+    row['lid_F_compared'] = row['lid_F_error'] = 0.0
+    if (
+        row.get('lid_slope_source') not in LID_SOURCES
+        or row['atm_converged'] != 1.0
+        or row['atm_fluxes_carried']
+    ):
+        return
+    flux = row['F_atm']
+    error = row['lid_F_predicted'] - flux
+    if not np.isfinite(error):
+        raise ValueError('Nonfinite lid flux difference')
+    row['lid_F_error'] = error
+    row['lid_F_compared'] = 1.0
+    if (
+        abs(error) > max(0.05, 0.05 * abs(flux))
+        and getattr(atmos, '_lid_error_age', None) != row['Time']
+    ):
+        atmos._lid_error_age = row['Time']
+        log.warning(
+            'Predicted lid flux minus converged top flux at %.9g yr is %+.6g W/m2',
+            row['Time'],
+            error,
+        )
+
+
 def run_atmosphere(
     atmos_o: Atmos_t,
     config: Config,
@@ -647,6 +675,7 @@ def run_atmosphere(
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
     hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
+    _check_lid_prediction(atmos_o, hf_row)
 
     # A rejected column cannot supply a tangent to a flux from another solve.
     hf_row['lid_surface_share'] = 0.0

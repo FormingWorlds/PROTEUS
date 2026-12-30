@@ -609,8 +609,71 @@ def lid_column_slope(hf_row: dict) -> float | None:
     slope = hf_row.get('F_atm_slope', math.nan)
     if not (0.0 < share <= 1.0 and 0.0 <= slope < math.inf):
         return None
+    if slope == 0.0 and share != 1.0:
+        return None
     value = float(slope) / float(share)
     return value if math.isfinite(value) else None
+
+
+LID_COLUMN = 1
+LID_SECANT = 2
+LID_HELD = 3
+LID_PREVIOUS = 4
+LID_SOURCES = (LID_COLUMN, LID_SECANT, LID_HELD, LID_PREVIOUS)
+
+
+def lid_response_absent(row):
+    """Return whether the derivative and surface share are both absent or zero."""
+    return row.get('lid_surface_share', 0.0) == 0.0 and row.get('F_atm_slope', 0.0) == 0.0
+
+
+def _previous_lid_slope(row, history):
+    """Return a recent valid column response [W m-2 K-1] within its surface range."""
+    if row.get('atm_converged') != 1.0 or row.get('atm_fluxes_carried', 0.0) != 0.0:
+        return None
+    earlier = _earlier_rows(history, row)
+    if earlier is None or 'lid_surface_share' not in earlier:
+        return None
+    from aragog.solver.lid_events import LID_SURFACE_FRACTION
+
+    for i in range(len(earlier) - 1, -1, -1):
+        old = earlier.iloc[i]
+        if old['Time'] >= row['Time']:
+            continue
+        if old.get('atm_converged') != 1.0 or old.get('atm_fluxes_carried', 0.0) != 0.0:
+            return None
+        temperature = old['T_surf']
+        if not (
+            0.0 < temperature < math.inf
+            and abs(row['T_surf'] - temperature) <= LID_SURFACE_FRACTION * temperature
+        ):
+            return None
+        if not lid_response_absent(old):
+            return lid_column_slope(old)
+    return None
+
+
+def lid_response(row, history, atmosphere, restart):
+    """Select the surface derivative [W m-2 K-1], secant endpoint [K] and source.
+
+    A pair of rows includes changes in gas composition and incident flux.
+    Only a model without a column derivative can use that pair. An invalid
+    measured response always holds the flux.
+    """
+    if atmosphere == 'agni':
+        slope = lid_column_slope(row)
+        if slope is not None:
+            return slope, None, LID_COLUMN
+        if lid_response_absent(row):
+            slope = _previous_lid_slope(row, history)
+            if slope is not None:
+                return slope, None, LID_PREVIOUS
+        return 0.0, None, LID_HELD
+    if not restart and lid_response_absent(row) and atmosphere in ('dummy', 'janus'):
+        slope, other = lid_flux_secant(history, row)
+        if slope > 0.0:
+            return slope, other, LID_SECANT
+    return 0.0, None, LID_HELD
 
 
 def lid_flux_cap(hf_row: dict) -> float | None:

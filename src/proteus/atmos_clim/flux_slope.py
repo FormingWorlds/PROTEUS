@@ -115,7 +115,8 @@ def lid_column_tangent(atmos, agni, output: dict) -> tuple[float, float]:
         )
     else:
         return 0.0, 0.0
-    if not 0.0 < share < math.inf:
+    if not math.isfinite(share) or share == 0.0:
         return 0.0, 0.0
-    share = min(share, 1.0)
+    if 1.0 < share <= 1.0 + 1.0e-9:
+        share = 1.0
     return g * (1.0 - share), share
