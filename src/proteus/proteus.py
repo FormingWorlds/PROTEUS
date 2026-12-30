@@ -93,8 +93,8 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_start_config(start):
+    """Check the oxygen law and Aragog support before the run can overwrite its status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
@@ -102,6 +102,10 @@ def _check_resume_oxygen(start):
             from proteus.outgas.fo2_start import check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+        if self.config.interior_energetics.module == 'aragog':
+            from proteus.interior_energetics.aragog import _check_energy_fields
+
+            _check_energy_fields(self.config)
         return start(self, **kwargs)
 
     return wrapper
@@ -762,7 +766,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_start_config
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -957,7 +961,7 @@ class Proteus:
             # An older Aragog drops the temperature/entropy caps before they
             # reach the solver; record the disabled sentinel for a dropped
             # cap so the snapshot does not claim a cap the run never used.
-            unsupported = _unsupported_energy_fields(self.config)
+            unsupported = _unsupported_energy_fields()
             for field, resolve in (
                 ('phi_step_cap', _effective_phi_step_cap),
                 ('temperature_step_cap', _effective_temperature_step_cap),

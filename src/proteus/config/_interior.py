@@ -758,20 +758,24 @@ class Aragog:
     )
     """Step policy near or inside the two-phase band. With 'fixed', the limit
     is 1 yr. With 'rate' (default), Aragog estimates the time to a phase boundary
-    at the start of each CVODE segment. With melt present, the limit is 10% of
-    that time, bounded below by 1 yr and above by phase_boundary_max_step_yr.
+    at the start of each CVODE segment. The limit is 10% of that time, with
+    a minimum of 1 yr. If any cell is above its solidus, phase_boundary_max_step_yr
+    also bounds the estimate from above.
     Without CVODE, or with core_bc = 'gradient', Aragog logs the fallback to 1 yr.
     The accuracy tests use rtol 1e-8 and the default upper bound. Aragog warns
     once per solver for rtol above 1e-7."""
 
     phase_boundary_max_step_yr: float = field(
         default=PHASE_BOUNDARY_MAX_STEP_YR,
+        converter=_number_as_float,
         validator=[_finite_number, ge(100), le(10000)],
     )
-    """Upper bound [yr] on the rate estimate while melt is present and on step
-    increases between events. A fully solid column can start a segment above
-    this bound. The fixed policy keeps its 1 yr limit. If the installed Aragog
-    lacks this option, only the default of 100 yr is valid."""
+    """Upper bound [yr] for the CVODE phase-boundary rate policy with melt present.
+    It also limits increases between events, which require an initial limit below
+    90 yr. A fully solid column can start a segment above this bound. Calls outside
+    the rate policy keep their own limits, including 1 yr for the fixed policy.
+    Only the default of 100 yr works with Aragog versions that lack this option.
+    The accuracy tests for the rate policy use the default."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute tolerance [m] on the change between successive radius estimates

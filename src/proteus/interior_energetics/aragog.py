@@ -328,7 +328,7 @@ _OPTIONAL_ENERGY_FIELDS = frozenset(
 )
 
 
-def _unsupported_energy_fields(config: Config) -> set[str]:
+def _unsupported_energy_fields() -> set[str]:
     """Return the optional energy fields the installed Aragog does not accept.
 
     The temperature/entropy step caps, the phase-boundary entropy margin and the
@@ -337,15 +337,22 @@ def _unsupported_energy_fields(config: Config) -> set[str]:
     to Aragog defaults. The config snapshot calls this too, so it records a
     not-applied marker for a dropped step cap and the fixed policy for a dropped
     phase-boundary cap. The margin has no such marker, so a dropped non-default
-    margin is reported through a setup warning instead. A requested change to the
-    upper step limit requires explicit support before setup or a config write.
+    margin is reported through a setup warning instead.
     """
     accepted = set(inspect.signature(_EnergyParameters).parameters)
-    unsupported = set(_OPTIONAL_ENERGY_FIELDS) - accepted
-    years = config.interior_energetics.aragog.phase_boundary_max_step_yr
-    if 'phase_boundary_max_step_yr' in unsupported and years != PHASE_BOUNDARY_MAX_STEP_YR:
+    return set(_OPTIONAL_ENERGY_FIELDS) - accepted
+
+
+def _check_energy_fields(config: Config) -> set[str]:
+    """Reject an unsupported rate limit before a run and return the fields to omit at setup."""
+    unsupported = _unsupported_energy_fields()
+    max_step_yr = config.interior_energetics.aragog.phase_boundary_max_step_yr
+    if (
+        'phase_boundary_max_step_yr' in unsupported
+        and max_step_yr != PHASE_BOUNDARY_MAX_STEP_YR
+    ):
         raise ValueError(
-            f'Installed Aragog does not support phase_boundary_max_step_yr = {years}. '
+            f'Installed Aragog does not support phase_boundary_max_step_yr = {max_step_yr}. '
             f'Update Aragog or use the default of {PHASE_BOUNDARY_MAX_STEP_YR:g} yr.'
         )
     return unsupported
@@ -1338,10 +1345,9 @@ class AragogRunner:
             phase_boundary_cap='fixed' if ar.phase_boundary_cap == 'fixed' else None,
             phase_boundary_max_step_yr=ar.phase_boundary_max_step_yr,
         )
-        # The optional stepping controls need a paired Aragog. An older Aragog drops them and
-        # falls back to its defaults (no caps, 200 J/kg/K margin, fixed cap); a warning names
-        # each dropped step cap or margin the config sets away from that default.
-        _unsupported = _unsupported_energy_fields(config)
+        # Reject an unsupported change to the rate limit. Warn about other active
+        # controls that the installed Aragog omits.
+        _unsupported = _check_energy_fields(config)
         _active = {
             'temperature_step_cap': temperature_step_cap > 0.0,
             'entropy_step_cap': entropy_step_cap > 0.0,

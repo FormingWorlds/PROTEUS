@@ -254,6 +254,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.lid_delta_on',
         'interior_energetics.aragog.phase_boundary_entropy_margin',
         'interior_energetics.aragog.phase_boundary_cap',
+        'interior_energetics.aragog.phase_boundary_max_step_yr',
         'interior_energetics.aragog.phase_smoothing',
         'interior_energetics.aragog.phi_step_cap',
         'interior_energetics.aragog.scalar_gravity_override',
