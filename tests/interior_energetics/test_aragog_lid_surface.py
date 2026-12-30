@@ -177,7 +177,7 @@ def test_a_run_stored_without_the_lid_columns_resumes_as_no_lid(tmp_path):
     from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS, GetHelpfileKeys
 
     lid_keys = [k for k in GetHelpfileKeys() if k.startswith('lid_')]
-    assert len(lid_keys) == 24
+    assert len(lid_keys) == 25
     assert {
         'lid_surface_share',
         'lid_slope_applied',
@@ -1033,6 +1033,7 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
         _build_helpfile_output=build,
         _config=SimpleNamespace(interior_energetics=SimpleNamespace(surface_bc_mode='flux')),
     )
+    runner._solve_in_lid_range = lambda *args: AragogRunner._solve_in_lid_range(runner, *args)
     io = SimpleNamespace(aragog_solver=solver, aragog_step_progress=list(start_window))
     with pytest.raises(_AfterSolve):
         AragogRunner.run_solver(

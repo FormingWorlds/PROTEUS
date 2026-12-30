@@ -136,6 +136,7 @@ _ARAGOG_CALL_KEYS = (
     'lid_weight_max',
     'lid_F_diff',
     'lid_F_predicted',
+    'lid_range_heat',
     'lid_slope_applied',
     'lid_slope_guard',
     'lid_slope_source',
@@ -2267,6 +2268,31 @@ def guard_lid_remnant(
         )
         _record_stop(dirs, hf_all, reason, save_history)
         raise RuntimeError(reason)
+
+
+def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
+    """Log the heat error of the steps that ran without the temperature range of the lid surface.
+
+    Parameters
+    ----------
+    hf_all : pandas.DataFrame or None
+        Rows of the run, with ``lid_range_heat`` [J] and ``step_dE_F_int_J`` [J], the surface heat
+        of the step, positive into the mantle. A run without such a step logs nothing. The
+        percentage is NaN for a planet without a known net loss.
+    """
+    if hf_all is None or 'lid_range_heat' not in hf_all:
+        return
+    size = hf_all['lid_range_heat'].abs()
+    if not (size != 0.0).any():
+        return
+    lost = -hf_all['step_dE_F_int_J'].sum(skipna=False)
+    log.warning(
+        '%d interior steps started outside the temperature range of the lid. Their heat errors '
+        'add up to %.4g J, %.3g %% of the heat that the planet lost',
+        (size != 0.0).sum(),
+        size.sum(skipna=False),
+        100.0 * size.sum(skipna=False) / lost if lost > 0.0 else np.nan,
+    )
 
 
 # Lid columns of the helpfile that a re-melt takes from the re-melted state.

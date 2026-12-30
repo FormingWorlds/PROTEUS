@@ -2610,8 +2610,7 @@ class AragogRunner:
         S0_entry, written = solver._S0.copy(), None
         snap = _call_start(solver, interior_o)
         try:
-            out = self._solve_with_retry(hf_row, interior_o, S0_entry)
-            out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            out, outside = self._solve_in_lid_range(hf_row, interior_o, S0_entry, snap)
 
             # The actual integration endpoint, not the requested end_time (dt_actual is
             # shorter when the solver exits early); a step aimed at an impact ends on it,
@@ -2629,6 +2628,12 @@ class AragogRunner:
                 surface_bc_mode=self._config.interior_energetics.surface_bc_mode,
                 t_end=sim_time,
             )
+
+            output['lid_range_heat'] = 0.0
+            if outside:
+                area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
+                heat = output['lid_F_diff'] * area * out.dt_actual * secs_per_year
+                output['lid_range_heat'] = heat
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -2669,6 +2674,46 @@ class AragogRunner:
         self._store_profiles(interior_o, out)
 
         return sim_time, output
+
+    def _solve_in_lid_range(self, hf_row, interior_o, S0_entry, snap):
+        """Solve the call within the temperature range of the lid surface around its column.
+
+        A surface that starts outside the range, for example after a jump, runs the shortest step
+        of the run without the range, so that the next atmosphere is solved at the new surface. A
+        second such start in a row is an error, which counts as a failed call.
+
+        Returns
+        -------
+        out : SolverOutput
+            Output of the solve, or of the short step.
+        outside : bool
+            True for a short step without the range.
+        """
+        from aragog.solver.entropy_solver import LidRangeError
+
+        try:
+            out = self._solve_with_retry(hf_row, interior_o, S0_entry)
+            out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            interior_o.lid_started_outside = False
+            return out, False
+        except LidRangeError as error:
+            if interior_o.lid_started_outside:
+                raise
+            reason = str(error)
+        params, dt = interior_o.aragog_solver.parameters, self._config.params.dt
+        shortest = dt.minimum + dt.minimum_rel * hf_row['Time']  # [yr]
+        _restore_call_start(interior_o.aragog_solver, snap, interior_o)
+        params.solver.end_time = min(snap['end_time'], hf_row['Time'] + shortest)
+        params.boundary_conditions.open_surface_range = None
+        log.warning(
+            'Lid step at %.9g yr runs %.4g yr without its temperature range: %s',
+            hf_row['Time'],
+            params.solver.end_time - hf_row['Time'],
+            reason,
+        )
+        out = self._solve_with_retry(hf_row, interior_o, S0_entry)
+        interior_o.lid_started_outside = True
+        return out, True
 
     def _correct_lid_cap(self, hf_row, interior_o, S0_entry, out, snap):
         """Solve the call once more with the secant slope where the cap acted at its end.

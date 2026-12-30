@@ -1431,6 +1431,23 @@
       "consumers_possible": []
     },
     {
+      "name": "lid_range_heat",
+      "unit": "J",
+      "description": "heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "lid_slope_applied",
       "unit": "W m-2 K-1",
       "description": "surface derivative used by the interior",

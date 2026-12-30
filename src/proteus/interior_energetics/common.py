@@ -1214,6 +1214,8 @@ class Interior_t:
         self.zalmoxis_fail_count = 0
         self.spider_fail_count = 0
         self.aragog_fail_count = 0
+        # The last Aragog call began outside the temperature range of its lid surface.
+        self.lid_started_outside = False
 
         # Rolling record of interior step progress as (advanced, requested)
         # pairs in years, tracking phase-change stalls across valid solves.

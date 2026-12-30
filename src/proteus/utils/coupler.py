@@ -1068,6 +1068,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_F_compared',
         'lid_F_error',
         'lid_F_predicted',
+        'lid_range_heat',
         'lid_slope_applied',
         'lid_slope_source',
         'lid_F_diff',
@@ -1233,6 +1234,7 @@ def GetHelpfileKeys():
         'lid_F_compared',  # 1 for a prediction compared with a converged column [1]
         'lid_F_error',  # predicted minus converged top flux, 0 without a comparison [W m-2]
         'lid_F_predicted',  # predicted top flux at the final lid temperature [W m-2]
+        'lid_range_heat',  # heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step [J]
         'lid_slope_applied',  # surface derivative used by the interior [W m-2 K-1]
         'lid_slope_source',  # 0 inactive, 1 column, 2 secant, 3 held flux, 4 earlier column [1]
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]

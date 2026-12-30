@@ -802,6 +802,7 @@ class Proteus:
             get_nlevb,
             run_interior,
             solve_structure,
+            summarise_lid_range,
             update_planet_mass,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
@@ -1891,6 +1892,7 @@ class Proteus:
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
         summarise_trace_oxygen(self.config, self.hf_all)
+        summarise_lid_range(self.hf_all)
         summarise_outcomes(self.hf_all)
         warn_continuum_off(self.config)
 

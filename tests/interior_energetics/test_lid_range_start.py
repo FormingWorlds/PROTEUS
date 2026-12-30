@@ -19,7 +19,8 @@ from proteus.config._interior import Aragog, Interior
 from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import AragogRunner
 from proteus.utils.constants import secs_per_year
-from proteus.utils.coupler import GetHelpfileKeys
+from proteus.utils.coupler import GetHelpfileKeys, ZeroHelpfileRow
+from tests.atmos_clim.test_common import _row
 from tests.interior_energetics.test_aragog_lid_surface import _lid_out_row
 from tests.interior_energetics.test_wrapper import (
     _make_run_interior_config,
@@ -82,7 +83,10 @@ def _step(surface, step=1000.0):
     )
     solver = runner.aragog_solver = _Lid(surface, step)
     interior = SimpleNamespace(
-        aragog_solver=solver, aragog_step_progress=[], lid_started_outside=False
+        aragog_solver=solver,
+        aragog_step_progress=[],
+        lid_started_outside=False,
+        update_rheology=lambda **kwargs: None,
     )
     row = {'Time': AGE, 'F_atm': 1000.0, 'boundary_layer_thickness': 0.01, 'T_cmb': 3800.0}
     return runner, interior, row
@@ -172,8 +176,8 @@ def test_starts_outside_in_a_row_count_under_the_rule_of_3_failures(tmp_path):
     A step that starts inside ends the row: the next start outside is a first one again."""
     runner, interior, row = _step(1481.0)
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
-    history, start = _make_run_interior_state()
-    start.update(row, lid_range_heat=0.0)
+    start = ZeroHelpfileRow() | _make_run_interior_state()[1] | row
+    history = pd.DataFrame([start | {'Time': AGE - 1000.0}])
     interior.aragog_fail_count, solver = 0, interior.aragog_solver
 
     def call():
@@ -220,13 +224,15 @@ def test_the_column_after_the_short_step_puts_the_surface_back_inside(surface):
         outer_boundary_condition=4,
         subgrid_lid=True,
         lid_mush_base=True,
+        lid_delta_on=0.02,
         equilibrium_temperature=None,
     ).items():
         setattr(bc, name, value)
     solver.parameters.energy = SimpleNamespace(tidal_array=None)
     solver.solution, interior.tides = None, np.zeros(3)
     row.update(
-        got,
+        _row(0.9),
+        **got,
         Time=time,
         T_surf=got['lid_T_surface'],
         T_eqm=255.0,
