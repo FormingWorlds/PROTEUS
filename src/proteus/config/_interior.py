@@ -223,7 +223,10 @@ class Spider:
         ``-matprop_smooth_width`` and to Aragog via
         ``_PhaseMixedParameters``.
     tolerance_struct: float
-        Absolute mass tolerance [kg] for the interior-radius secant solver.
+        Absolute tolerance [m] on the change between successive radius estimates
+        in the secant search. The relative tolerance is interior_energetics.rtol.
+        Only interior_struct.module = 'spider' uses this search, and a positive
+        planet.R_int_override bypasses it.
     log_output: bool
         Write SPIDER solver log output.
     """
@@ -543,9 +546,10 @@ class Aragog:
     Attributes
     ----------
     mass_coordinates: bool
-        Whether to use mass coordinates in the model. Default is True.
-        Uses uniform spacing in mass coordinate space, giving larger cells
-        at the surface where density is lower, matching SPIDER's mesh.
+        Whether to use mass coordinates in the model. With True, the mesh starts from
+        uniform spacing in mass coordinate. This gives larger cells at the surface, where
+        density is lower, like SPIDER's mesh. The thin cells set by `cmb_cell_thickness`
+        and `surface_cell_thickness` then change the spacing near the 2 boundaries.
     backend: str
         ODE backend selector. Default 'jax'.
           - 'jax'   : CVODE with JAX-derived RHS and JAX analytic Jacobian
@@ -562,7 +566,7 @@ class Aragog:
         CVODE integrator. Aragog's state variable is entropy (J/kg/K),
         but users think in Kelvin, so this is exposed as a temperature
         equivalent that Aragog converts internally via Cp/T. Default is
-        1e-8 K, matching SPIDER's atol=rtol=1e-8 setting; this tight
+        1e-8 K; this tight
         tolerance eliminates the CVODE marginal-stability bifurcation
         at the first dt jump after equilibration.
     core_bc: str
@@ -602,8 +606,7 @@ class Aragog:
     backend: str = field(default='jax', validator=in_(('numpy', 'jax')))
     atol_temperature_equivalent: float = field(default=1.0e-8, validator=gt(0))
     """Effective temperature-scale absolute tolerance [K] for Aragog's ODE integrator.
-    Default 1e-8 matches SPIDER's atol=rtol=1e-8 setting; this tight tolerance
-    avoids a marginal-stability bifurcation at the first dt jump after
+    The tight default avoids a marginal-stability bifurcation at the first dt jump after
     equilibration."""
     core_bc: str = field(
         default='energy_balance',
@@ -776,35 +779,32 @@ class Aragog:
     1e-7."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
-    """Absolute mass tolerance [kg] for the secant solver in
-    determine_interior_radius. Default 100 kg; pairs with Spider's
-    matching field so both backends drive the same outer-loop convergence
-    criterion."""
+    """Absolute tolerance [m] on the change between successive radius estimates
+    in the secant search. The relative tolerance is interior_energetics.rtol.
+    Only interior_struct.module = 'spider' uses this search, and a positive
+    planet.R_int_override bypasses it."""
 
     top_cell_dt_limit: bool = field(default=False, validator=_valid_bool)
-    """Limit the coupling time step by the top-cell radiative drain time tau_drain
-    (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum)
-    and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog
-    solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where
-    tau_drain is finite and the step does not exceed tau_drain (staying active when the
-    escape step floor or an impact-landing snap-forward places the step above tau_drain);
-    planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.
-    Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked
-    when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS
-    temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)
-    and replaces the step-start heat capacity cp_eff with the chord heat capacity
-    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form
-    whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow
-    and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's
-    linearization dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches
-    or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below
-    S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and
-    no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at
-    constant P_top) the drop also exceeds dT_allow in the liquid, because the exact entropy step
-    is larger than q / T_top: the PALEOS slice scans give at most 1.106 dT_allow at
-    top_cell_dt_rel_dT = 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110
-    and 1.211 at 1.05. Using T_mean = 0.5 * (T_top + T_trial) in
-    the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top).
+    """Limit the step to the top-cell drain time tau_drain, down to
+    params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when
+    tau_drain is finite and the step does not exceed tau_drain. The floor or
+    an impact can make the step longer than tau_drain. The first step after an
+    impact skips the clip regardless. On ordinary evolution steps,
+    planet.prevent_warming limits the interior result even with the drain cap.
+    It prevents increases in T_magma, T_surf, Phi_global and F_int during the
+    interior step. On the first interior step after an impact, only the F_int floor applies.
+    With a skin, AGNI and the dummy atmosphere can then raise T_surf.
+    At positive times, JANUS caps T_surf at the previous value if that value
+    exceeds the minimum temperature of the atmosphere model.
+    Incompatible with surface_bc_mode = 'grey_body'.
+    For a target temperature drop dT_allow [K], estimate the trial entropy as
+    S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) [J/kg/K].
+    S_top and T_top are the top-cell entropy [J/kg/K] and temperature [K].
+    S_min is the lowest tabulated entropy and cp_eff the effective specific
+    heat capacity [J/kg/K] before the trial. Read T_trial [K] at S_trial and
+    the top-cell pressure. If T_top - T_trial exceeds dT_allow, use
+    cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form.
+    dT_allow is a target and not a strict limit, and T_surf can change by more in a step.
     See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT: float = field(
@@ -814,18 +814,11 @@ class Aragog:
     )
     """Relative surface-temperature change allowance eta_T at a top-cell melt fraction
     >= 0.40 (mush and liquid) for the top-cell drain-time step limit; must lie in (0, 0.15].
-    A value below 0.08 also needs top_cell_dt_rel_dT_solid set at or below it; the pair is
-    checked when the config is loaded.
+    The config requires top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
+    Below 0.08, reduce top_cell_dt_rel_dT_solid from its default as well.
     Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy
-    q = cp_chord * dT_allow, bounding the linearized unresupplied top-cell temperature drop
-    T_top - T(P_top, S_top - q / T_top) <= dT_allow under the step's linearization
-    dS = q / T_top with the chord heat capacity cp_chord in the T_top form. A lookahead trial
-    that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last
-    node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice
-    states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of
-    T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid: at most 1.106
-    dT_allow at 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211
-    at 1.05. See
+    q = cp_chord * dT_allow. dT_allow is a target and not a strict limit, and T_surf can
+    change by more in a step (see top_cell_dt_limit). See
     docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations."""
 
     top_cell_dt_rel_dT_solid: float = field(
@@ -872,7 +865,9 @@ def _warn_ignored_key(path: str, reason: str) -> None:
 
 @define
 class InteriorBoundary:
-    """Parameters for Boundary interior module. Default values taken from Schaefer et al. 2016 (https://iopscience.iop.org/article/10.3847/0004-637X/829/2/63/pdf).
+    """Parameters for the boundary interior model of Schaefer et al. (2016).
+
+    `interior_energetics.latent_heat_of_fusion` sets the mantle mean heat of melting.
 
     The mantle and core masses and radii come from the interior structure
     module, so the mantle and core densities are not set here.
@@ -930,7 +925,15 @@ class InteriorBoundary:
     thermal_expansivity: float
         Thermal expansivity [1/K].
     viscosity_model: int
-        Viscosity parameterisation model. Choices: 1 (constant), 2 (aggregate smooth transition), 3 (Arrhenius temperature-dependent).
+        Model 1 keeps the viscosity constant (`const_log10visc`). Model 2 (default)
+        varies the logarithm of viscosity smoothly with melt fraction, from
+        `solid_log10visc` to `melt_log10visc`, centred on `rfront_loc` with the width
+        `phase_transition_width`. With the defaults it is 1e12 Pa s at 40% melt.
+        Model 3 uses an Arrhenius law below `rfront_loc` and a Vogel-Fulcher-Tammann
+        law at and above it. The factor for suspended crystals increases the
+        liquid viscosity without bound as the melt fraction approaches
+        `rfront_loc` from above. At equality the denominator is zero.
+        The keys named here are in `[interior_energetics]`.
     dynamic_viscosity: float
         Reference dynamic viscosity [Pa s] for Arrhenius solid mantle model.
     activation_energy: float
@@ -1192,7 +1195,9 @@ class Interior:
         steps where interior_energetics.aragog.top_cell_dt_limit is true,
         tau_drain is finite, and the step does not exceed tau_drain.
     tmagma_tides_step: float
-        Maximum change in T_magma allowed when tides are active [K].
+        SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
+        by more than 1e-10 W/kg. The smaller of this limit and the limit from
+        tmagma_atol and tmagma_rtol applies.
     param_utbl: bool
         Enable the ultra-thin boundary layer parameterisation.
     param_utbl_const: float
@@ -1353,15 +1358,17 @@ class Interior:
         validator=gt(0),
     )
     """Adams-Williamson density gradient [1/m]. Matches SPIDER
-    -adams_williamson_beta. Aragog derives its own via bulk modulus, so
-    this value applies to SPIDER only."""
+    -adams_williamson_beta. It sets the density profile of SPIDER and Aragog when
+    interior_struct.module = 'spider' and no external mesh file is set, and of Aragog
+    also when interior_struct.module = 'dummy'."""
 
     adiabatic_bulk_modulus: float = field(
         default=260e9,
         validator=gt(0),
     )
-    """Adiabatic bulk modulus [Pa] used by Aragog's Adams-Williamson EOS
-    (_MeshParameters.adiabatic_bulk_modulus). SPIDER derives its own."""
+    """Adiabatic bulk modulus [Pa] passed to Aragog. It has no effect on a run:
+    Aragog uses it only if adams_williamson_beta is not positive, and PROTEUS always
+    passes a positive value."""
 
     # Phase viscosities (log10 Pa s).
     melt_log10visc: float = field(default=2.0)
@@ -1426,12 +1433,12 @@ class Interior:
 
     # Phase transition thermodynamics.
     latent_heat_of_fusion: float = field(default=4e6, validator=gt(0))
-    """Latent heat of fusion of silicate [J/kg]. Aragog uses this as a
-    scalar in _PhaseMixedParameters. SPIDER derives it per-(P,S) from
-    dS * T_fus via the EOS tables; the SPIDER derivation is more
-    physically correct but this scalar is good to ~10% at Earth-mantle
-    conditions. TODO: switch Aragog to SPIDER's derivation once the
-    EntropyEOS exposes a dS_fus(P) method."""
+    """Latent heat of fusion of silicate [J/kg], averaged over the mantle in the
+    boundary model. Schaefer et al. (2016)[^cite-schaefer2016] use 4e5 J/kg in
+    Eq. 13. Aragog and SPIDER use the solidus and liquidus entropies at each
+    pressure in their EOS tables and ignore this scalar. See
+    docs/Validation/interior_energetics/boundary.md for a comparison of the
+    default with the PALEOS tables."""
 
     phase_transition_width: float = field(
         default=0.1,

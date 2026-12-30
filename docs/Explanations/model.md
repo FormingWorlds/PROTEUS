@@ -657,7 +657,7 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 - [Configuration reference](../Reference/config/params.md): all configuration parameters
 - [Observations configuration](../Reference/config/observe.md): synthetic spectrum options
 - [Tutorials](../Tutorials/quick_start_dummy.md): worked examples from dummy to production
-- [Bibliography](../Reference/bibliography.md): published references for PROTEUS and its modules
+- The [Bibliography](../Reference/bibliography.md) explains how to cite PROTEUS and its modules and lists papers that describe PROTEUS.
 
 [^cite-lichtenberg2021]: T. Lichtenberg, D. J. Bower, M. Hammond, R. Boukrouche, P. Sanan, S.-M. Tsai, R. T. Pierrehumbert, *[Vertically Resolved Magma Ocean-Protoatmosphere Evolution: H<sub>2</sub>, H<sub>2</sub>O, CO<sub>2</sub>, CH<sub>4</sub>, CO, O<sub>2</sub>, and N<sub>2</sub> as Primary Absorbers](https://doi.org/10.1029/2020je006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
 

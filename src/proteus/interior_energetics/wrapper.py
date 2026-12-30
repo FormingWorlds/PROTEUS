@@ -1835,11 +1835,12 @@ def determine_interior_radius_with_zalmoxis(
 
 
 def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: str):
-    """Iterate CALLIOPE + Zalmoxis until structure and composition converge.
+    """Iterate outgassing + Zalmoxis until R_int and P_surf converge.
 
-    Runs volatile partitioning (CALLIOPE with optional binodal H2) followed
-    by structure re-computation (Zalmoxis) in a loop. No SPIDER call.
-    Convergence is checked on relative changes in R_int and P_surf.
+    Runs volatile partitioning (``outgas.module``) followed by structure
+    re-computation (Zalmoxis) in a loop. No SPIDER call. The loop ends when the relative
+    changes in R_int and P_surf are below ``equilibrate_tol``, or with a warning after
+    ``equilibrate_max_iter`` iterations.
 
     Called from proteus.py after the initial structure solve and volatile
     inventory setup. The converged state provides a self-consistent starting

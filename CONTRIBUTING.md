@@ -17,9 +17,6 @@ The principle purpose of PROTEUS is to generate data to make scientific conclusi
 2. appropriate credit is provided in the Acknowledgements section of the paper,
 3. the Maintainers are made aware of when PROTEUS results are used in a scientific paper.
 
-A suggested acknowledgement is:
-> We thank the people who have contributed to PROTEUS and its broader ecosystem for their support and enabling the scientific outputs of this paper. PROTEUS (version XX.XX.XX) may be found online at https://github.com/FormingWorlds and archived on Zenodo, where each release carries its own DOI (all versions: https://doi.org/10.5281/zenodo.21358380)
-
 <b>
 In summary:
 
@@ -31,6 +28,14 @@ In summary:
 PROTEUS would not exist without the efforts of the wider community. Contributions from research scientists, software developers, students, and many others have made development of the current framework possible. Thank you for your interest in contributing to PROTEUS, and the immense task of simulating the lifetimes of entire planets and stars.
 
 "Alone we can do do so little; together we can do so much." - Helen Keller
+
+### How to cite PROTEUS
+
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026]. For each module you used, cite the papers its authors recommend (see the [bibliography](docs/Reference/bibliography.md)). State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
+
+**Suggested acknowledgement**
+
+> We thank the contributors to PROTEUS and its modules for their support. We used PROTEUS version XX.XX.XX (https://github.com/FormingWorlds/PROTEUS).
 
 ## How do I contribute?
 
@@ -178,3 +183,5 @@ gh release create 26.05.14 --generate-notes
 ```
 
 3. The [upload to PyPI](https://pypi.org/project/fwl-proteus) is triggered when the release is published and handled by [this workflow](https://github.com/FormingWorlds/PROTEUS/actions/workflows/publish.yaml).
+
+[^cite-lichtenberg2026]: T. Lichtenberg, H. Nicholls, M. Attia, L. Soucasse, P. Bos, M. Sastre, D. J. Bower, R. Calder, L. Cesario, E. Decocq, M. R. van Dijk, M. Farhat, M. Hammond, L. Janssen, T. Kimura, I. Kisvárdai, Y. Miguel, I. Panagiotou, F. C. Pascal, R. T. Pierrehumbert, E. Postolec, B. Riegler, S. Seager, O. Shorttle, S. Smeets, H. Spreeuw, K. Stuitje, S.-M. Tsai, A. G. Ulses, *[PROTEUS: simulating the coupled interior-atmosphere evolution of rocky planets through deep time](https://doi.org/10.21105/joss.09917)*, Journal of Open Source Software, 11(128), 9917, 2026.

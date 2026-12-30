@@ -1,15 +1,29 @@
 # Bibliography
 
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by [Lichtenberg et al. (2026)](https://doi.org/10.21105/joss.09917). For each module you used, open its site from the [module overview](../Explanations/model.md#module-overview) and cite the papers it recommends. State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
+
 For a full list of papers that use PROTEUS, see the [PROTEUS bibliography on SciX](https://scixplorer.org/public-libraries/EVAJ1UgWTCy2Z7TRoSmjtQ).
 
 **Works describing and further developing PROTEUS**
 
+* Lichtenberg et al. (2026, _Journal of Open Source Software_, 11(128), 9917) | [doi:10.21105/joss.09917](https://doi.org/10.21105/joss.09917) | [PDF](https://joss.theoj.org/papers/10.21105/joss.09917.pdf)
 * Nicholls et al. (2025a, _Monthly Notices of the Royal Astronomical Society_) | [doi:10.1093/mnras/stae2772](https://doi.org/10.1093/mnras/stae2772) | [arXiv PDF](https://arxiv.org/pdf/2412.11987)
 * Nicholls et al. (2024, _Journal of Geophysical Research: Planets_) | [doi:10.1029/2024JE008576](https://doi.org/10.1029/2024JE008576) | [arXiv PDF](https://arxiv.org/pdf/2411.19137)
 * Lichtenberg et al. (2021, _Journal of Geophysical Research: Planets_) | [doi:10.1029/2020JE006711](https://doi.org/10.1029/2020JE006711) | [arXiv PDF](https://arxiv.org/pdf/2101.10991)
 
 
 ```bibtex
+@article{Lichtenberg2026,
+  doi = {10.21105/joss.09917},
+  year = {2026},
+  volume = {11},
+  number = {128},
+  pages = {9917},
+  author = {Lichtenberg, Tim and Nicholls, Harrison and Attia, Mara and Soucasse, Laurent and Bos, Patrick and Sastre, Mariana and Bower, Dan J. and Calder, Robb and Cesario, Lorenzo and Decocq, Emeline and van Dijk, Marijn R. and Farhat, Mohammad and Hammond, Mark and Janssen, Leoni and Kimura, Tadahiro and Kisv{\'{a}}rdai, Imre and Miguel, Yamila and Panagiotou, Ioannis and Pascal, Flavia C. and Pierrehumbert, Raymond T. and Postolec, Emma and Riegler, Ben and Seager, Sara and Shorttle, Oliver and Smeets, Stef and Spreeuw, Hanno and Stuitje, Karen and Tsai, Shang-Min and Ulses, Anna Grace},
+  title = {{PROTEUS}: simulating the coupled interior-atmosphere evolution of rocky planets through deep time},
+  journal = {Journal of Open Source Software}
+}
+
 @ARTICLE{Nicholls_2025_MNRAS,
        author = {{Nicholls}, Harrison and {Pierrehumbert}, Raymond T. and {Lichtenberg}, Tim and {Soucasse}, Laurent and {Smeets}, Stef},
         title = "{Convective shutdown in the atmospheres of lava worlds}",

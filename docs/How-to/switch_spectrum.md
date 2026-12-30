@@ -27,7 +27,8 @@ solar, then the named-star spectra (for example `toi561`).
 
 ## Option 1: Solar spectrum
 
-Use this when your host star is the Sun (modern or at a past/future age).
+The default spectrum source is `"phoenix"`. For a solar spectrum, select `"solar"` and give a `star_name`.
+PROTEUS reads the stellar track at `age_now` in Gyr. The modern Sun example uses the default of 4.567 Gyr. For another epoch, set `age_now` to the age of the Sun at that epoch.
 
 ```toml
 [star.mors]
@@ -42,6 +43,7 @@ by Claire et al. (2012)[^cite-claire2012]:
 ```toml
 [star.mors]
     spectrum_source = "solar"
+    age_now         = 0.8         # [Gyr] approximate age of the Sun at this epoch
     star_name       = "Sun3.8Ga"  # Sun as it was 3.8 Gyr ago (age ~ 800 Myr)
 ```
 
@@ -49,7 +51,7 @@ Available `star_name` values for the solar source (case-insensitive):
 
 | `star_name` | Description |
 |---|---|
-| `sun` | Modern NREL spectrum (default) |
+| `sun` | Modern NREL spectrum |
 | `SunModern` | Alternative modern solar spectrum |
 | `Sun0.6Ga` | 0.6 Gyr ago, age ~ 4.0 Gyr |
 | `Sun1.8Ga` | 1.8 Gyr ago, age ~ 2.8 Gyr |
@@ -67,6 +69,9 @@ pre-download manually with the CLI:
 ```bash
 proteus get solar
 ```
+
+If a listed solar spectrum is absent after the data check, the run stops and the error message names this command.
+If you give the name of a MUSCLES star with `spectrum_source = "solar"` and only its MUSCLES file is present, PROTEUS warns you and uses that file.
 
 ---
 
@@ -133,9 +138,8 @@ solar. To override any of these:
 ```
 
 !!! info "Defaults"
-    Any `phoenix_*` parameter set to `"none"` is derived from the MORS
-    stellar evolution tracks using the configured stellar `mass`.
-    `phoenix_FeH` and `phoenix_alpha` default to `0.0` (solar) when unset.
+    Set `phoenix_Teff`, `phoenix_log_g` or `phoenix_radius` to `"none"` to derive that quantity from the stellar track.
+    `phoenix_FeH` and `phoenix_alpha` require numbers. Both default to `0.0` (solar).
 
 !!! warning "Stellar mass limits"
     The MORS tracks used to derive PHOENIX parameters cover a limited mass

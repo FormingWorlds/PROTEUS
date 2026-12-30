@@ -311,7 +311,12 @@ The observables of a simulation are noiseless, so the truth sits at the peak of 
 
 ### Posterior samples
 
-With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+With `[sigma]`, let `S` be the loss for the observations taken together.
+For independent errors, add the loss terms for the individual observables. For correlated errors, use the [correlation matrix](#correlated-uncertainties) in the loss.
+For example, for correlated Gaussian detections, `S = u^T R^-1 u`.
+In each case `S` equals `-2 ln L` up to a constant, where `L` is the likelihood. The optimiser maximises `J = -log10(S + 1e-10)`.
+
+At the end of the study PROTEUS fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
 
 The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
 
@@ -398,7 +403,7 @@ Those prefixed with `perf_` show the performance of the optimisation.
 - `perf_BO_timehist.png`: Distribution of BO computation times  
 - `perf_eval_timehist.png`: Distribution of PROTEUS evaluation times
 - `perf_fit_timehist.png`: Distribution of GP fitting times
-- `perf_ac_timehist.png`: Distribution of acquisition optimization times
+- `perf_acquisition_timehist.png`: Distribution of acquisition optimisation times
 - `perf_distance_iters.png`: Distance between queries and busy locations
 - `perf_regret.png`: Convergence plots (regret vs time/iterations)
 - `perf_bestval.png`: Best objective value evolution

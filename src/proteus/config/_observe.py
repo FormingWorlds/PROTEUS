@@ -167,7 +167,7 @@ class Observe:
     spectrum_type: str
         Synthetic spectrum products to compute: 'both', 'transit', or 'eclipse'.
     remove_one_gas: bool
-        If True, generate additional leave-one-out spectra with each gas removed.
+        If True, also compute one spectrum per gas without the opacity of that gas. Needs a mixture of at least 2 gases.
     stellar_spectrum: str
         Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
     noise: str
