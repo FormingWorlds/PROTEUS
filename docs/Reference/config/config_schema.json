@@ -201,7 +201,7 @@
         "maximum"
       ],
       "bounds": null,
-      "description": "Time-stepping method. Choices: 'proportional', 'adaptive', 'maximum'.",
+      "description": "Time-stepping method. All methods start with a trial step of 1 yr while model time is below 2 yr. From 2 yr onwards, they use dt.initial while the history has at most dt.window + 3 rows. With 'maximum', the trial step then equals dt.maximum. The step limits can change the trial step.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3364,7 +3364,7 @@
         "liquidus_super"
       ],
       "bounds": null,
-      "description": "How to set the initial mantle thermal state. 'isothermal': T = tsurf_init everywhere. 'linear': T from tsurf_init (surface) to tcenter_init (center). 'adiabatic': integrate dT/dP|_S downward from tsurf_init. 'adiabatic_from_cmb': anchor the adiabat at the core-mantle boundary (T = tcmb_init at P_cmb) and integrate upward to the surface. Use this when the surface-anchored adiabat under the current EOS would put the mantle into the mushy zone at IC and you want to force a fully molten initial state by pinning the CMB temperature instead. PROTEUS converts the (P_cmb, tcmb_init) anchor into a target entropy via PALEOS-2phase lookup, then hands that S to the interior solver as if it were the isentropic IC. 'accretion': White & Li (2025)[^cite-white2025] parameterization. 'isentropic': set the initial specific entropy directly via ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the CHILI intercomparison protocol). The interior solver maps the entropy IC to T(P) via its own EOS table. 'liquidus_super' (default): Aragog and SPIDER use their pressure-entropy tables to find a fully molten adiabat with the requested minimum superheat (see delta_T_super). Dummy and boundary energetics start at tsurf_init. The dummy structure estimates its own temperature profile from the core-mantle boundary.",
+      "description": "How to set the initial mantle thermal state. In 'isothermal' mode, Aragog and SPIDER use tsurf_init to find the specific entropy at the surface. They apply the radial gradient ini_dsdr to this entropy. With the default gradient, entropy is nearly uniform and temperature varies with depth. The boundary and dummy models start with a magma temperature of tsurf_init. 'linear': T from tsurf_init (surface) to tcenter_init (center). 'adiabatic': integrate dT/dP|_S downward from tsurf_init. 'adiabatic_from_cmb': anchor the adiabat at the core-mantle boundary (T = tcmb_init at P_cmb) and integrate upward to the surface. Use this when the surface-anchored adiabat under the current EOS would put the mantle into the mushy zone at IC and you want to force a fully molten initial state by pinning the CMB temperature instead. PROTEUS converts the (P_cmb, tcmb_init) anchor into a target entropy via PALEOS-2phase lookup, then hands that S to the interior solver as if it were the isentropic IC. 'accretion': White & Li (2025)[^cite-white2025] parameterization. 'isentropic': set the initial specific entropy directly via ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the CHILI intercomparison protocol). The interior solver maps the entropy IC to T(P) via its own EOS table. 'liquidus_super' (default): Aragog and SPIDER use their pressure-entropy tables to find a fully molten adiabat with the requested minimum superheat (see delta_T_super). Dummy and boundary energetics start at tsurf_init. The dummy structure estimates its own temperature profile from the core-mantle boundary.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4468,7 +4468,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When enabled at positive model time, the interior caps T_magma, T_surf, Phi_global and F_int at their previous values. The first interior call after impact-induced melting skips these limits. F_atm stays positive. The atmosphere can still raise T_surf. With this option and a skin at positive model time, JANUS caps T_surf at the previous value if it exists and exceeds minT. PROTEUS rejects this option with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
+      "description": "At positive model time, this option sets a lower limit of 1e-8 W m-2 on F_int. After initialisation, the interior also caps T_magma, T_surf, Phi_global and F_int at their previous values. The first interior step after impact-induced melting skips the upper limits. The lower limit on F_int still applies. F_atm stays positive. The atmosphere can still raise T_surf. With this option and a skin at positive model time, JANUS caps T_surf at the previous value if it exists and exceeds minT. PROTEUS rejects this option with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

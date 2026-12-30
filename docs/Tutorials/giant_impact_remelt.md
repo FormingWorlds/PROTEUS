@@ -192,13 +192,14 @@ print(runs)
 
 ## Step 3: run the planet
 
-Download the interior data once; the command reads `f03.toml` from Step 2:
+In the second terminal, download the interior data once.
+This command reads `f03.toml` from Step 2.
 
-```text
+```console
 proteus get interiordata --config-path output/tutorial_remelt/f03.toml
 ```
 
-In the second terminal, set a shared folder for the pressure and entropy tables and run the 4 configurations in sequence.
+Set a shared folder for the pressure and entropy tables and run the 4 configurations in sequence.
 With an empty cache, `f00` builds the tables for the initial planet and for the larger planet after the impact.
 Each run writes its output table `runtime_helpfile.csv` (the helpfile) into its output folder, and the last command shows how each run ended.
 
@@ -315,7 +316,8 @@ Only the full re-melt makes the whole mantle liquid.
 Without re-melt, the planet continues to cool.
 
 To draw both versions of this figure from your runs, use the second terminal from Step 3.
-The command needs the `develop` extra and writes the images under `output/docs/assets/tutorials/`.
+The command needs the `develop` extra and a version of Pillow with AVIF support.
+It writes `remelt_runs.avif` and `remelt_runs_dark.avif` in `output/docs/assets/tutorials/`.
 
 ```console
 python tools/make_docs_figures.py --runs output --only remelt_runs --out output

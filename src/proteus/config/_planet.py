@@ -397,7 +397,11 @@ class Planet:
         Total planet mass (interior + atmosphere) in Earth masses [M_earth].
     temperature_mode: str
         How to set the initial mantle thermal state.
-        'isothermal': T = tsurf_init everywhere.
+        In 'isothermal' mode, Aragog and SPIDER use tsurf_init to find
+        the specific entropy at the surface. They apply the radial gradient
+        ini_dsdr to this entropy. With the default gradient, entropy is
+        nearly uniform and temperature varies with depth. The boundary
+        and dummy models start with a magma temperature of tsurf_init.
         'linear': T from tsurf_init (surface) to tcenter_init (center).
         'adiabatic': integrate dT/dP|_S downward from tsurf_init.
         'adiabatic_from_cmb': anchor the adiabat at the core-mantle
@@ -508,9 +512,11 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When enabled at positive model time, the interior caps T_magma,
-        T_surf, Phi_global and F_int at their previous values. The first
-        interior call after impact-induced melting skips these limits.
+        At positive model time, this option sets a lower limit of
+        1e-8 W m-2 on F_int. After initialisation, the interior also caps
+        T_magma, T_surf, Phi_global and F_int at their previous values.
+        The first interior step after impact-induced melting skips the
+        upper limits. The lower limit on F_int still applies.
         F_atm stays positive. The atmosphere can still raise T_surf.
         With this option and a skin at positive model time, JANUS caps
         T_surf at the previous value if it exists and exceeds minT.

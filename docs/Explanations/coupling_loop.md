@@ -217,7 +217,7 @@ PROTEUS also has a **clip on warming**. After an interior step it limits the ris
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
 - The first interior step after an impact has no clip.
 - With a live [sub-grid lid](lid_coupling.md), the run stops where the clip would act on `T_magma`.
-- During the interior step, `planet.prevent_warming` limits increases in `T_magma`, `T_surf`, `Phi_global` and `F_int`. In the first interior step after an impact, only the lower limit of $10^{-8}$ W m$^{-2}$ on `F_int` applies. With a skin, the atmosphere then solves for `T_surf` again. AGNI and the dummy atmosphere can raise it. At positive times, JANUS caps it at the previous row's `T_surf` if that temperature exceeds the minimum temperature in JANUS.
+- At positive model time, the interior uses `planet.prevent_warming` to cap `T_magma`, `T_surf`, `Phi_global` and `F_int` at their previous values. In the first interior step after an impact, only the lower limit of $10^{-8}$ W m$^{-2}$ on `F_int` applies. With a skin, the atmosphere then solves for `T_surf` again. AGNI and the dummy atmosphere can raise it. At positive times, JANUS caps it at the previous row's `T_surf` if that temperature exceeds the minimum temperature in JANUS.
 - The drain cap is incompatible with `interior_energetics.surface_bc_mode = "grey_body"`.
 
 ### What the drain cap does not limit
