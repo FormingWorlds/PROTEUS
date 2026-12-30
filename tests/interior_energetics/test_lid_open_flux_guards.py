@@ -174,11 +174,11 @@ def test_a_row_without_lid_columns_counts_the_clip():
 
 
 def _steps(heat, loss, radius=6.4e6):
-    """Rows with a remnant heat [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m]."""
+    """Rows with a remnant heat [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m].
+    A row stores the radius after its structure update; its step ran on that of the row before."""
     rows = pd.DataFrame({'lid_remnant_heat': heat, 'R_int': radius}, dtype=float)
-    return rows.assign(
-        step_dE_F_int_J=4.0 * np.pi * rows.R_int**2 * np.array(loss, dtype=float)
-    )
+    ran = rows.R_int.shift().fillna(rows.R_int)
+    return rows.assign(step_dE_F_int_J=4.0 * np.pi * ran**2 * np.array(loss, dtype=float))
 
 
 @pytest.mark.physics_invariant
@@ -218,8 +218,8 @@ def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, n
         ((1.0e8,), (3.0e11,), 6.4e6, True),
         ((3.1e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.336e6), True),
         ((3.0e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.528e6), False),
-        ((1.0e8, 8.2e8, 0.0), (-3.0e11,) * 3, (6.6e6, 6.2e6, 6.6e6), False),
-        ((1.0e8, 7.7e8, 0.0), (-3.0e11,) * 3, (6.2e6, 6.6e6, 6.2e6), True),
+        ((0.0, 2.9e8, 0.0), (0.0, -3.0e11, -0.05e11), (5.0e6, 6.4e6, 6.4e6), False),
+        ((0.0, 0.0, 7.0e8), (-3.0e11,) * 3, (5.0e6, 6.4e6, 6.4e6), True),
         ((1.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), True),
         ((0.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), False),
     ],
@@ -228,21 +228,24 @@ def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, n
         'net gain',
         'planet shrinks',
         'planet grows',
-        'smaller between',
-        'larger between',
+        'remnant before an impact',
+        'remnant after an impact',
         'remnant without a radius',
         'no remnant and no radius',
     ],
 )
-def test_the_remnant_limit_counts_each_row_at_its_own_area_and_only_a_net_loss(
+def test_the_remnant_limit_counts_each_step_at_its_own_area_and_only_a_net_loss(
     heat, loss, radius, stops
 ):
     """A step that warms the planet lowers the loss of the run, and a planet that gained heat lost
-    none. The heat of a row belongs to the surface of that row, not to the present or the first
-    one, and a remnant whose area is not known stops the run."""
+    none. The heat of a step belongs to the surface it ran on, not to the present or the first
+    one: an impact that grows the planet from 5000 to 6400 km adds nothing to an older remnant. A
+    remnant whose area is not known stops the run."""
     steps = _steps(heat, loss, radius)
     row = steps.iloc[-1].to_dict() | {'Time': 9.7e6}
     before = steps.iloc[:-1] if len(steps) > 1 else None  # no rows before the first step
+    if before is not None:
+        row['R_int'] = before.R_int.iloc[-1]  # the structure update comes after the check
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         if stops:
             with pytest.raises(RuntimeError, match='cold lid below open melt'):

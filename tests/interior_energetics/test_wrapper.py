@@ -9604,7 +9604,7 @@ def test_run_interior_stops_at_too_much_heat_in_a_cold_remnant(tmp_path, share):
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     _, trial = _make_run_interior_state()
-    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': 90.0}])
+    accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': 90.0, 'R_int': trial['R_int']}])
     row = ZeroHelpfileRow() | trial
     area = 4.0 * np.pi * row['R_int'] ** 2
     output = {
