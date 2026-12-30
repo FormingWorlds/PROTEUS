@@ -229,3 +229,30 @@ def test_melt_levels_take_only_0_and_whole_numbers_from_2_to_200():
                 Aragog(cmb_transition_levels=value)
 
     check()
+
+
+def test_separation_follows_temperature_requires_a_bool():
+    """The Aragog constructor preserves each Boolean and rejects other types."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    assert Aragog().separation_follows_temperature is False
+
+    @hypothesis.given(st.booleans() | st.text() | st.integers() | st.floats() | st.none())
+    @hypothesis.example(False)
+    @hypothesis.example(True)
+    @hypothesis.example('false')
+    @hypothesis.example('true')
+    @hypothesis.example(0)
+    @hypothesis.example(1)
+    @hypothesis.example(-1)
+    @hypothesis.example(math.nan)
+    @hypothesis.example(math.inf)
+    def check(value):
+        if isinstance(value, bool):
+            config = Aragog(separation_follows_temperature=value)
+            assert config.separation_follows_temperature is value
+        else:
+            with pytest.raises(TypeError, match='separation_follows_temperature'):
+                Aragog(separation_follows_temperature=value)
+
+    check()
