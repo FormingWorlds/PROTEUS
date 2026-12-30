@@ -921,7 +921,12 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
 
 
 def _run_start_and_read_written_config(
-    cfg, tmp_path, config_path=PROTEUS_ROOT / 'input' / 'minimal.toml', none_warning=''
+    cfg,
+    tmp_path,
+    config_path=PROTEUS_ROOT / 'input' / 'minimal.toml',
+    none_warning='',
+    *,
+    resume=False,
 ):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
@@ -966,7 +971,7 @@ def _run_start_and_read_written_config(
         stack.enter_context(patch('proteus.proteus.PrintHalfSeparator'))
 
         with pytest.raises(_StoppedAfterWrite):
-            proteus.start(resume=False, offline=True)
+            proteus.start(resume=resume, offline=True)
 
     written = outdir / 'init_coupler.toml'
     assert written.is_file()
@@ -1071,10 +1076,17 @@ def test_start_records_not_applied_marker_when_aragog_lacks_step_caps(tmp_path):
 
 
 @pytest.mark.unit
-def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_snapshot(tmp_path):
-    """An old Aragog must stop before a snapshot can record an unused limit."""
+@pytest.mark.parametrize('resume', [False, True])
+def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_output(tmp_path, resume):
+    """An old Aragog must stop before a new or resumed run changes existing output."""
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
     cfg.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+    out = tmp_path / 'output'
+    out.mkdir()
+    cfg.write(str(out / 'init_coupler.toml'))
+    (out / 'runtime_helpfile.csv').write_text('Time\n1000\n')
+    (out / 'status').write_text('10\n')
+    files = {p.name: p.read_bytes() for p in out.iterdir()}
 
     def old_energy(phase_boundary_cap=None):
         """Represent an installation with only the mode selector."""
@@ -1084,8 +1096,9 @@ def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_snapshot(tm
         patch('proteus.interior_energetics.aragog._EnergyParameters', old_energy),
         pytest.raises(ValueError, match='Aragog.*phase_boundary_max_step_yr'),
     ):
-        _run_start_and_read_written_config(cfg, tmp_path)
-    assert not (tmp_path / 'output' / 'init_coupler.toml').exists()
+        _run_start_and_read_written_config(cfg, tmp_path, resume=resume)
+    assert len(files) == 3
+    assert {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()} == files
 
 
 @pytest.mark.unit

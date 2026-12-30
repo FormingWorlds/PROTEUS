@@ -411,6 +411,21 @@ def test_aragog_phase_boundary_max_step_yr_range(value):
             Aragog(phase_boundary_max_step_yr=value)
 
 
+@pytest.mark.parametrize('years', [np.int64(1000), np.float32(1000.5)])
+def test_aragog_phase_boundary_max_step_yr_numbers(tmp_path, years):
+    """A numerical scalar from a parameter sweep survives a TOML write and reload."""
+    from proteus.config import read_config_object
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = years
+    path = tmp_path / 'case.toml'
+    cfg.write(str(path))
+    assert path.is_file()
+    assert (
+        read_config_object(path).interior_energetics.aragog.phase_boundary_max_step_yr == years
+    )
+
+
 def test_aragog_phase_boundary_cap_defaults_to_rate_and_rejects_other_values():
     """The schema default is 'rate'; 'fixed' is kept; anything else is rejected at load."""
     assert Aragog().phase_boundary_cap == 'rate'
