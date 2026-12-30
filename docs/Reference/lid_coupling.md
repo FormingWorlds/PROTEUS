@@ -34,7 +34,7 @@ For a lid step in flux mode, `lid_F_diff` is `F_int` minus `F_atm` at the **star
 - In the atmosphere call, `lid_boundary` caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$, so a lid never conducts more than the open surface. The open part reads its melt at $T_m \ge T_b$, so with $T_\mathrm{surf} \le T_m$ the lid part never loses more than the open part would at the same surface temperature.
 - `update_solver` passes the four [boundary fields](../Explanations/lid_coupling.md#what-the-interior-takes) and the reference temperature `T_surf`. Aragog solves the [common surface balance](../Explanations/lid_coupling.md#the-open-part-within-a-step). Only the conductance limit applies directly to the lid in this balance.
 - `_set_lid_surface` also sets `lid_surface_flux_cap` from `lid_flux_cap` and uses the same $F'$ after the [slope guard](#slope-guard-codes). There is no cap at zero cover, without positive lid conductance or at a surface temperature at or above $T_b$. Without a cap, `_correct_lid_cap` skips the repeat.
-- With a cap, the dummy atmosphere without `fixed_flux` can repeat the step once if the final surface is warmer than the reference. It evaluates a secant between those temperatures. A non-positive or non-finite secant keeps the first result. A positive secant is subject to the grey limit. A repeat requires a surface rise above `LID_CAP_DT_ACT` and a change in slope larger than $10^{-3}$ times the larger slope. AGNI uses the [column derivative](#the-slope-with-agni) without this repeat.
+- With a cap, the dummy atmosphere without `fixed_flux` can repeat the step once if the final surface is warmer than the reference. It evaluates a secant between those temperatures. A non-positive or non-finite secant keeps the first result. A positive secant is subject to the grey limit. A repeat requires a surface rise of at least 1 K (`LID_SLOPE_DT_MIN`) and a change in slope larger than $10^{-3}$ times the larger slope. The first step after a restart has no repeat. AGNI uses the [column derivative](#the-slope-with-agni) without this repeat.
 
 **Prescribed surface temperature.** Aragog can also calculate the lid flux at a prescribed temperature when the four boundary fields are unset. Only this calculation applies $C$ as a separate limit on the flux. The held profile can have a different shape from the profile that gave $C$. Its surface flux $k f_s'(0)(T_b-T_\mathrm{surf})/\delta$ can reach the limit as the lid thins or the shape parameter $s$ increases.
 
@@ -47,9 +47,23 @@ The lid and the exposed melt use the same derivative $F'$ of the net atmosphere 
 | 0 | At or below the limit, or the model is off | Unchanged |
 | 1 | Non-positive response | Zero |
 | 2 | Above the grey limit | Grey limit |
-| 6 | Neither a column derivative nor a usable secant | Zero with a warning |
+| 6 | No usable derivative or secant | Zero with a warning |
 
-The [AGNI column](#the-slope-with-agni) supplies the derivative for a skin in thermal balance. Without that derivative, `lid_flux_secant` uses only the last two rows. The secant must be finite and positive. The absolute change in `T_surf` must reach 1 K (`LID_SLOPE_DT_MIN`). Otherwise the atmosphere flux stays constant during the step. The log reports that the lid has no column derivative and no usable secant.
+`lid_slope_source` records where the slope comes from, and `lid_slope_applied` its value after the guard.
+
+| Source | Slope from | Used when |
+|---|---|---|
+| 0 | None | No lid step in flux mode |
+| 1 | The [AGNI column](#the-slope-with-agni) of the row | Its derivative is usable |
+| 2 | The secant of the last two rows (`lid_flux_secant`), or of one step with the dummy atmosphere | The dummy atmosphere or JANUS, not in the first step after a restart |
+| 3 | None: the flux is held | Neither of the other sources is usable |
+| 4 | The last AGNI column with a usable derivative | The row has no derivative. That column and every row since then converged, each with a surface temperature within the range below |
+
+A secant must be finite and positive, and the absolute change in `T_surf` must reach 1 K (`LID_SLOPE_DT_MIN`). The log warns once per row for sources 3 and 4. A derivative that exists but is not usable, for example a negative one, always holds the flux.
+
+**Temperature range.** Aragog ends the step where the surface temperature is 1.25 % below or 0.6 % above that of the atmosphere solve (`LID_SURFACE_COOLING` and `LID_SURFACE_WARMING` in `aragog.solver.lid_events`). The same range limits source 4. In 2 columns with 60 % steam at 971 bar and a surface at 1552 K, the line stays within 0.05 W m$^{-2}$ or 5 % of the AGNI flux in this range, whichever is larger. It leaves that limit at 2.5 % below and at 1.25 % above.
+
+**Check of the prediction.** After the next converged atmosphere solve, `lid_F_error` holds the predicted flux `lid_F_predicted` minus the new flux, both in W m$^{-2}$, and `lid_F_compared` is 1. The log warns above 0.05 W m$^{-2}$ and 5 % of the new flux, whichever is larger. The error also contains the change of the gas and the starlight between the two solves.
 
 For a column derivative the grey limit is $4\sigma T_\mathrm{surf}^3$, with $\sigma$ the Stefan-Boltzmann constant. For a secant the limit is $\sigma (T_1^4-T_\mathrm{surf}^4)/(T_1-T_\mathrm{surf})$ over the same interval. Here $T_1$ is the other surface temperature in K. The dummy atmosphere can also supply a secant during one step. A repeat with this secant records its own code.
 
@@ -195,9 +209,9 @@ The Jacobian comes from central differences. SOCRATES takes the Planck function 
 
 The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
 
-- A share above one gives a negative response. The code limits the share to one and uses a zero slope.
-- A zero share in the table means no usable derivative. A rejected column and a table without this field both use the [secant rule](#slope-guard-codes).
-- A share of one is a measured or limited zero slope. It takes precedence over a secant.
+- A share above one gives a negative response, which is not usable. The flux is held. A share above one by at most $10^{-9}$ is round-off and counts as one.
+- A zero share together with a zero slope in the table means no derivative. An earlier column can then supply it ([source 4](#slope-guard-codes)). After a rejected column the flux is held.
+- A share of one is a measured zero slope.
 
 A secant from AGNI needs a second solve at a fixed surface temperature. That solve differs from the flux of the row by up to about $2\times10^{-3}$ at `solution_rtol` 0.01 and $2.5\times10^{-3}$ at 0.15. In one AGNI onset passage at `solution_rtol` 0.01, with steps of 12 to 25 K, a secant from the row flux at the held end and a second solve at the end surface was off by 2.5 to 3.6 %. That is as much as the correction itself (0.3 to 3.4 %).
 
