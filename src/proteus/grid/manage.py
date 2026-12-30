@@ -525,7 +525,11 @@ class Grid:
             thisconf.write(case_path)
             os.sync()
             try:
-                read_config_object(case_path)
+                case = read_config_object(case_path)
+                if case.interior_energetics.module == 'aragog':
+                    from proteus.interior_energetics.aragog import _check_energy_fields
+
+                    _check_energy_fields(case)
             except ValueError as exc:
                 where = ', '.join(f'{k} = {v!r}' for k, v in gp.items())
                 reason = str(exc).replace(case_path, os.path.basename(case_path))

@@ -352,8 +352,11 @@ def _check_energy_fields(config: Config) -> set[str]:
         'phase_boundary_max_step_yr' in unsupported
         and max_step_yr != PHASE_BOUNDARY_MAX_STEP_YR
     ):
+        from aragog import __version__
+
         raise ValueError(
-            f'Installed Aragog does not support phase_boundary_max_step_yr = {max_step_yr} yr. '
+            f'Installed Aragog {__version__} does not support '
+            f'phase_boundary_max_step_yr = {max_step_yr} yr. '
             f'Use the default of {PHASE_BOUNDARY_MAX_STEP_YR:g} yr or an Aragog version '
             'that accepts this option.'
         )
