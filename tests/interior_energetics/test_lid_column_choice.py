@@ -12,6 +12,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from proteus.atmos_clim import flux_slope, wrapper
+from proteus.atmos_clim.common import LID_HELD, LID_PREVIOUS, lid_response
 from proteus.interior_energetics import aragog
 from tests.atmos_clim.test_common import _row
 from tests.interior_energetics.test_lid_open_flux_guards import _runner_bc
@@ -241,3 +242,19 @@ def test_unrecognised_source_cannot_trigger_a_comparison(source):
     )
     wrapper._check_lid_prediction(SimpleNamespace(), row)
     assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
+
+
+@pytest.mark.parametrize(
+    ('change', 'used'), [(-0.012, True), (-0.013, False), (0.005, True), (0.007, False)]
+)
+def test_an_earlier_derivative_reaches_less_far_to_a_warmer_surface(change, used):
+    """An earlier column serves a ground up to 1.25 percent colder and 0.6 percent warmer."""
+    old = dict(Time=10.0, T_surf=1500.0, F_atm=2.0, F_atm_slope=0.02, lid_surface_share=0.8)
+    old.update(atm_converged=1.0, atm_fluxes_carried=0.0)
+    row = dict(
+        old, Time=20.0, T_surf=1500.0 * (1.0 + change), F_atm_slope=0.0, lid_surface_share=0.0
+    )
+    slope, other, source = lid_response(row, pd.DataFrame([old, row]), 'agni', False)
+    assert other is None
+    assert source == (LID_PREVIOUS if used else LID_HELD)
+    assert slope == pytest.approx(0.025 if used else 0.0, rel=1e-12)
