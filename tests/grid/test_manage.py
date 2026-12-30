@@ -713,6 +713,7 @@ class TestWriteConfigFiles:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
                 self.planet = mock.MagicMock()
 
             def write(self, path):
@@ -750,6 +751,7 @@ class TestWriteConfigFiles:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1027,6 +1029,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1063,6 +1066,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1091,6 +1095,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1119,6 +1124,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1148,6 +1154,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1181,6 +1188,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1260,6 +1268,7 @@ class TestGridRun:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1301,6 +1310,7 @@ class TestGridRun:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
