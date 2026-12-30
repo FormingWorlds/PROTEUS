@@ -1,4 +1,4 @@
-If you do not know any of the PROTEUS maintainers or current developers in person, please [introduce yourself](https://github.com/orgs/FormingWorlds/discussions/1295), wait for a maintainer to agree to the change and link your introduction below.
+If you do not know any PROTEUS maintainers or current developers in person, please [introduce yourself](https://github.com/orgs/FormingWorlds/discussions/1295), agree on the change with a maintainer, and link your introduction under **Description** in your first pull request.
 
 ## Motivation
 Why is this change needed? One line is enough, for example:
