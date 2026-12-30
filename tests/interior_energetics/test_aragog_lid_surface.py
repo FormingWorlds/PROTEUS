@@ -515,9 +515,10 @@ def test_the_row_gives_the_change_of_the_lid_surface_at_a_structure_update(lid):
     solver.reset = reset
     interior = SimpleNamespace(aragog_solver=solver, ic=2, structure_stale=False)
     config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(module='agni'),
         interior_energetics=SimpleNamespace(
             aragog=SimpleNamespace(core_bc='quasi_steady', lid_mush_base=lid)
-        )
+        ),
     )
     row = {'Time': 1.0e5, 'lid_struct_dP': 0.5, 'lid_struct_dF': 0.7}
     with (
