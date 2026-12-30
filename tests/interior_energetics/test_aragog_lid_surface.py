@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -175,7 +176,7 @@ def test_a_run_stored_without_the_lid_columns_resumes_as_no_lid(tmp_path):
     from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS, GetHelpfileKeys
 
     lid_keys = [k for k in GetHelpfileKeys() if k.startswith('lid_')]
-    assert len(lid_keys) == 15 and 'lid_surface_share' in lid_keys
+    assert len(lid_keys) == 19 and 'lid_surface_share' in lid_keys
     lid_keys.append('F_atm_slope')
     assert set(lid_keys) <= RESUMABLE_ZERO_FILL_KEYS
     hf = _resumed_row(tmp_path, lid_keys)
@@ -447,15 +448,75 @@ def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0, depth=None):
     return out
 
 
-def test_the_row_gives_the_time_and_heat_of_a_remnant():
-    """The 2 columns come from the solver output; an output without them reads as no remnant."""
+def test_the_row_gives_the_remnants_and_the_lost_lids():
+    """The 4 columns come from the solver output; an output without them reads as no remnant."""
+    names = ('lid_remnant_time', 'lid_remnant_heat', 'lid_lost', 'lid_lost_heat')
     row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': 0.0, 'R_int': 6.4e6}
     out = _lid_out_row(lid_weight=0.0, F_step=900.0)
     got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
-    assert (got['lid_remnant_time'], got['lid_remnant_heat']) == (0.0, 0.0)
+    assert [got[k] for k in names] == [0.0] * 4
     out.lid_remnant_time, out.lid_remnant_heat = 12.5, 3.0e7
+    out.lid_lost, out.lid_lost_heat = 2, 4.0e7
     got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
-    assert (got['lid_remnant_time'], got['lid_remnant_heat']) == (12.5, 3.0e7)
+    assert [got[k] for k in names] == [12.5, 3.0e7, 2.0, 4.0e7]
+
+
+@pytest.mark.parametrize('lid', [True, False])
+def test_the_row_gives_the_change_of_the_lid_surface_at_a_structure_update(lid):
+    """The change of the reset goes to the row of its step. A later reset, as in a retry, does
+    not clear it; the next step starts from 0, and without the lid nothing is read."""
+    solver = SimpleNamespace(_solution=None)
+    changes = iter([(1.01e-2, 4.34e-3), (0.0, 0.0), (0.0, 0.0)])
+
+    def reset():
+        solver.lid_structure_change = next(changes)
+
+    solver.reset = reset
+    interior = SimpleNamespace(aragog_solver=solver, ic=2, structure_stale=False)
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            aragog=SimpleNamespace(core_bc='quasi_steady', lid_mush_base=lid)
+        )
+    )
+    row = {'Time': 1.0e5, 'lid_struct_dP': 0.5, 'lid_struct_dF': 0.7}
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+    ):
+        AragogRunner.setup_or_update_solver(config, row, interior, 10.0, {'output': ''})
+        solver.reset()
+        got = row['lid_struct_dP'], row['lid_struct_dF']
+        assert got == ((1.01e-2, 4.34e-3) if lid else (0.0, 0.0))
+        AragogRunner.setup_or_update_solver(config, row, interior, 10.0, {'output': ''})
+    assert (row['lid_struct_dP'], row['lid_struct_dF']) == (0.0, 0.0)
+
+
+def test_the_loss_of_a_closed_lid_stops_the_run_with_the_row_unchanged():
+    """The error of the solver goes up after 1 attempt: a shorter step does not keep the lid,
+    and the row, from which a person can go on, still has it."""
+    calls = []
+
+    def solve():
+        calls.append(1)
+        raise RuntimeError('sub-grid lid: a closed lid of 9990 m is lost')
+
+    controls = SimpleNamespace(start_time=0.0, end_time=100.0, rtol=1.0e-6, max_steps=1000)
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config = MagicMock()
+    runner._config.planet.mass_tot = 1.0
+    runner.aragog_solver = SimpleNamespace(
+        parameters=SimpleNamespace(solver=controls),
+        solve=solve,
+        set_initial_dSdr_cmb=lambda value: None,
+        _S0=np.array([1200.0, 1300.0, 9990.0, -3.0e12]),
+        _last_compression_J=0.0,
+    )
+    row = {'Time': 2.0e5, 'T_cmb': 4000.0, 'lid_weight': 0.94, 'lid_delta': 9990.0}
+    kept = dict(row)
+    with pytest.raises(RuntimeError, match='a closed lid of 9990 m is lost'):
+        runner._solve_with_retry(row, SimpleNamespace(aragog_step_progress=[]))
+    assert len(calls) == 1 and row == kept
 
 
 @pytest.mark.parametrize(
