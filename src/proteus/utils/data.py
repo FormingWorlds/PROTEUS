@@ -693,10 +693,10 @@ def _fetch_errors() -> tuple[type[Exception], ...]:
         from fwl_io import DownloadError, MissingDataRootError, OfflineDataError
         from fwl_io.archive import ArchiveError
     except ImportError as exc:
-        from proteus.data import FWL_IO_FLOOR
+        from proteus.data import fwl_io_requirement
 
         raise RuntimeError(
-            f'the installed fwl-io is too old for PROTEUS; upgrade to fwl-io>={FWL_IO_FLOOR}.'
+            f'the installed fwl-io is too old for PROTEUS; upgrade to {fwl_io_requirement()}.'
         ) from exc
     return (OSError, DownloadError, OfflineDataError, ArchiveError, MissingDataRootError)
 

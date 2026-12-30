@@ -17,6 +17,7 @@ See ``docs/How-to/testing.md`` and ``docs/Explanations/test_framework.md``.
 from __future__ import annotations
 
 import dataclasses
+import re
 import tomllib
 from pathlib import Path
 
@@ -32,7 +33,6 @@ from proteus.data import (
     EOS_SEAGER_2007,
     EOS_WOLF_BOWER_2018,
     EXOPLANET_REFERENCE,
-    FWL_IO_FLOOR,
     LOOKUP_WOLF_BOWER_2018_1TPA,
     MASS_RADIUS_ZENG_2019,
     MELTING_MONTEUX_MINUS600,
@@ -50,6 +50,8 @@ from proteus.data import (
     _fwl_io_derives_the_location,
     dataset_dir,
     fetch_dataset,
+    fwl_io_floor,
+    fwl_io_requirement,
     manifest_path,
     spectral_file_key,
 )
@@ -451,7 +453,7 @@ def test_unknown_dataset_key_is_rejected():
     Silently resolving an undeclared key would create an unpinned directory with
     no registry to verify against.
     """
-    with pytest.raises(KeyError, match=f'upgrade to fwl-io>={FWL_IO_FLOOR}'):
+    with pytest.raises(KeyError, match=f'upgrade to {re.escape(fwl_io_requirement())}'):
         _dataset('observe.not_a_declared_dataset')
 
     # Discrimination: a key the manifest does declare resolves, and to that
@@ -475,7 +477,9 @@ def test_stale_fwl_io_is_named_as_the_stale_side(monkeypatch):
     monkeypatch.setattr(fwl_io, 'load_manifest', _rejects)
     monkeypatch.setattr('proteus.data._fwl_io_derives_the_location', lambda: False)
 
-    with pytest.raises(RuntimeError, match=f'upgrade to fwl-io>={FWL_IO_FLOOR}') as excinfo:
+    with pytest.raises(
+        RuntimeError, match=f'upgrade to {re.escape(fwl_io_requirement())}'
+    ) as excinfo:
         _dataset(EXOPLANET_REFERENCE)
 
     assert isinstance(excinfo.value.__cause__, ValueError), 'the original error stays attached'
@@ -499,7 +503,9 @@ def test_stale_shared_manifest_is_named_as_the_stale_side(monkeypatch):
     monkeypatch.setattr(fwl_io, 'load_manifest', _load)
     monkeypatch.setattr('proteus.data._fwl_io_derives_the_location', lambda: False)
 
-    with pytest.raises(RuntimeError, match=f'upgrade to fwl-io>={FWL_IO_FLOOR}') as raised:
+    with pytest.raises(
+        RuntimeError, match=f'upgrade to {re.escape(fwl_io_requirement())}'
+    ) as raised:
         _dataset(STELLAR_SPECTRA_SOLAR)
 
     assert 'shared manifest' in str(raised.value)
@@ -512,7 +518,9 @@ def test_fwl_io_without_shared_manifest_is_named_as_the_stale_side(monkeypatch):
 
     monkeypatch.delattr(fwl_io.manifest, 'shared_manifest_path')
 
-    with pytest.raises(RuntimeError, match=f'upgrade to fwl-io>={FWL_IO_FLOOR}') as raised:
+    with pytest.raises(
+        RuntimeError, match=f'upgrade to {re.escape(fwl_io_requirement())}'
+    ) as raised:
         _dataset(STELLAR_SPECTRA_SOLAR)
 
     assert isinstance(raised.value.__cause__, ImportError)
@@ -554,7 +562,7 @@ def test_unknown_key_message_survives_missing_package_metadata(monkeypatch):
     with pytest.raises(KeyError, match='installed fwl-io unknown') as raised:
         _dataset('observe.not_a_declared_dataset')
 
-    assert f'upgrade to fwl-io>={FWL_IO_FLOOR}' in str(raised.value)
+    assert f'upgrade to {fwl_io_requirement()}' in str(raised.value)
 
 
 def test_manifest_error_under_a_current_fwl_io_propagates(monkeypatch):
@@ -605,15 +613,49 @@ def test_capability_check_reads_the_installed_fwl_io(monkeypatch):
     assert _fwl_io_derives_the_location() is True
 
 
-def test_declared_floor_is_not_below_the_schema_floor():
-    """The pyproject fwl-io floor equals the floor the upgrade messages name.
+def test_manifest_declares_schema_version_and_fwl_io_validates_it(tmp_path):
+    """The shipped manifest declares manifest_schema = 1 and fwl-io validates it.
 
-    A lower pyproject floor would let pip install an fwl-io that cannot read the
-    manifest or lacks a shared key; a higher one would make the messages ask for
-    a version that pip does not accept as enough.
+    Declaring the schema integer lets fwl-io separate a newer schema from a
+    misspelt dataset field without coupling the schema to a release string.
+    """
+    from fwl_io import load_manifest
+    from fwl_io.manifest import ManifestSchemaError
+
+    raw_text = manifest_path().read_text(encoding='utf-8')
+    parsed = tomllib.loads(raw_text)
+
+    assert type(parsed.get('manifest_schema')) is int
+    assert parsed['manifest_schema'] == 1
+    assert len(load_manifest(manifest_path())) == len(_OWNED_KEYS)
+
+    # Discrimination: a future schema is refused by fwl-io as an upgrade error.
+    future = tmp_path / 'future_manifest.toml'
+    future.write_text(raw_text.replace('manifest_schema = 1', 'manifest_schema = 99', 1))
+    with pytest.raises(ManifestSchemaError, match='upgrade fwl-io') as future_err:
+        load_manifest(future)
+    assert 'spelling' not in str(future_err.value)
+
+    # Discrimination: with schema 1 declared, a typoed field is reported as misspelt.
+    typo = tmp_path / 'typo_manifest.toml'
+    typo.write_text(
+        raw_text.replace('required_by = ["proteus"]', 'required_bye = ["proteus"]', 1)
+    )
+    with pytest.raises(ManifestSchemaError, match='misspelt') as typo_err:
+        load_manifest(typo)
+    assert 'upgrade fwl-io' not in str(typo_err.value)
+
+
+def test_fwl_io_requirement_reads_the_declared_pyproject_floor():
+    """The fwl-io requirement and floor are read directly from pyproject.toml.
+
+    A future fwl-io floor bump edits pyproject.toml alone, with no duplicate
+    floor constant in proteus.data.
     """
     from packaging.requirements import Requirement
     from packaging.version import Version
+
+    import proteus.data
 
     requirements = _pyproject()['project']['dependencies']
     bounds = [
@@ -624,12 +666,54 @@ def test_declared_floor_is_not_below_the_schema_floor():
         if spec.operator == '>='
     ]
 
-    # Checked first so a dropped `>=` reports the absence it is, rather than
-    # reaching the comparison below and reading as a version mismatch.
     assert len(bounds) == 1, f'expected one lower bound on fwl-io, found {bounds}'
-    assert Version(bounds[0]) == Version(FWL_IO_FLOOR), (
-        f'pyproject floor {bounds[0]} differs from the floor the messages name, {FWL_IO_FLOOR}'
+    assert Version(bounds[0]) >= Version('26.8.31')
+    assert fwl_io_requirement() == f'fwl-io>={bounds[0]}'
+    assert fwl_io_floor() == bounds[0]
+    assert not hasattr(proteus.data, 'FWL_IO_FLOOR')
+
+
+def test_fwl_io_requirement_follows_pyproject_and_metadata_fallbacks(monkeypatch, tmp_path):
+    """Requirement lookup reads pyproject.toml first, then package metadata, then falls back."""
+    import importlib.metadata
+
+    custom_pyproject = tmp_path / 'pyproject.toml'
+    custom_pyproject.write_text(
+        '[project]\nname = "fwl-proteus"\ndependencies = ["attrs", "fwl-io>=99.1.2"]\n',
+        encoding='utf-8',
     )
+    monkeypatch.setattr('proteus.data._pyproject_path', lambda: custom_pyproject)
+    assert fwl_io_requirement() == 'fwl-io>=99.1.2'
+    assert fwl_io_floor() == '99.1.2'
+
+    # Unrelated pyproject.toml or wheel install without one falls back to package metadata.
+    other_pyproject = tmp_path / 'other_pyproject.toml'
+    other_pyproject.write_text(
+        '[project]\nname = "other-project"\ndependencies = ["fwl-io>=1.0.0"]\n',
+        encoding='utf-8',
+    )
+    monkeypatch.setattr(
+        importlib.metadata,
+        'requires',
+        lambda name: [
+            'attrs',
+            'fwl-io>=88.2.3',
+            'fwl-atmodeller>=26.0.0; extra == "atmodeller"',
+        ],
+    )
+    monkeypatch.setattr('proteus.data._pyproject_path', lambda: other_pyproject)
+    assert fwl_io_requirement() == 'fwl-io>=88.2.3'
+    assert fwl_io_floor() == '88.2.3'
+
+    monkeypatch.setattr('proteus.data._pyproject_path', lambda: tmp_path / 'missing.toml')
+    assert fwl_io_requirement() == 'fwl-io>=88.2.3'
+
+    def _missing_dist(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, 'requires', _missing_dist)
+    assert fwl_io_requirement() == 'fwl-io'
+    assert fwl_io_floor() is None
 
 
 def test_manifest_and_registries_are_declared_as_package_data():

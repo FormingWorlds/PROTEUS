@@ -1001,15 +1001,18 @@ def test_fetch_errors_on_an_old_fwl_io_ask_for_the_upgrade(monkeypatch):
     Importing the classes at module level would fail on import of
     proteus.utils.data, before any message could name the required version.
     """
+    import re
     import sys
 
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_requirement
     from proteus.utils.data import _fetch_errors
 
     assert DownloadError in _fetch_errors()
     monkeypatch.setitem(sys.modules, 'fwl_io.archive', None)
 
-    with pytest.raises(RuntimeError, match=f'upgrade to fwl-io>={FWL_IO_FLOOR}') as raised:
+    with pytest.raises(
+        RuntimeError, match=f'upgrade to {re.escape(fwl_io_requirement())}'
+    ) as raised:
         _fetch_errors()
 
     assert isinstance(raised.value.__cause__, ImportError)

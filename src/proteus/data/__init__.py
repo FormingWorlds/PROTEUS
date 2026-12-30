@@ -18,6 +18,8 @@ fwl-io tries when Zenodo does not serve a file.
 from __future__ import annotations
 
 import dataclasses
+import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 
 # Manifest keys of the datasets PROTEUS reads. Readers refer to these constants
@@ -68,10 +70,83 @@ def spectral_file_key(group: str, bands: str | int) -> str:
     return f'atmos_clim.spectral_files.{str(group).lower()}.{bands}'
 
 
-# The oldest fwl-io that reads this manifest schema and pins every shared dataset PROTEUS
-# reads at the expected version; proteus start stops below it. The pyproject.toml
-# requirement must equal it; a test checks.
-FWL_IO_FLOOR = '26.12.24'
+def _pyproject_path() -> Path | None:
+    """Return the repository pyproject.toml beside the source tree, or None."""
+    parents = Path(__file__).resolve().parents
+    if len(parents) <= 3:
+        return None
+    return parents[3] / 'pyproject.toml'
+
+
+def _extract_fwl_io_requirement(specs: Iterable[str]):
+    """Return the core ``fwl-io`` Requirement from PEP 508 strings, or None."""
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+
+    for text in specs:
+        try:
+            req = Requirement(text)
+        except InvalidRequirement:
+            continue
+        if canonicalize_name(req.name) != 'fwl-io':
+            continue
+        if req.marker is not None and not req.marker.evaluate({'extra': ''}):
+            continue
+        return req
+    return None
+
+
+def fwl_io_requirement() -> str:
+    """Return the declared ``fwl-io`` dependency requirement string.
+
+    Reads ``pyproject.toml`` when running from a PROTEUS source tree so a pulled
+    pin bump takes effect without reinstalling, and falls back to the installed
+    ``fwl-proteus`` package metadata in a wheel install. Returns ``'fwl-io'``
+    when neither source declares a requirement.
+
+    Returns
+    -------
+    str
+        Declared requirement string, e.g. ``'fwl-io>=26.12.24'``, or ``'fwl-io'``
+        if no requirement can be read.
+    """
+    path = _pyproject_path()
+    if path is not None and path.is_file():
+        try:
+            data = tomllib.loads(path.read_text(encoding='utf-8'))
+        except (OSError, tomllib.TOMLDecodeError):
+            data = {}
+        project = data.get('project', {})
+        if isinstance(project, dict) and project.get('name') == 'fwl-proteus':
+            deps = project.get('dependencies', ())
+            if isinstance(deps, list):
+                req = _extract_fwl_io_requirement(deps)
+                if req is not None:
+                    return f'fwl-io{req.specifier}'
+    from importlib.metadata import PackageNotFoundError, requires
+
+    try:
+        meta_reqs = requires('fwl-proteus') or ()
+    except PackageNotFoundError:
+        return 'fwl-io'
+    req = _extract_fwl_io_requirement(meta_reqs)
+    return f'fwl-io{req.specifier}' if req is not None else 'fwl-io'
+
+
+def fwl_io_floor() -> str | None:
+    """Return the minimum ``fwl-io`` version declared for PROTEUS, or None.
+
+    Returns
+    -------
+    str or None
+        Lower-bound version string from :func:`fwl_io_requirement`, e.g.
+        ``'26.12.24'``, or None when no ``>=`` bound is declared.
+    """
+    from packaging.requirements import Requirement
+
+    req = Requirement(fwl_io_requirement())
+    bounds = [spec.version for spec in req.specifier if spec.operator == '>=']
+    return bounds[0] if len(bounds) == 1 else None
 
 
 def manifest_path() -> Path:
@@ -157,7 +232,7 @@ def _dataset(key: str):
             raise
         raise RuntimeError(
             f'fwl-io could not read the manifest PROTEUS ships ({exc}); the installed '
-            f'fwl-io predates the manifest schema: upgrade to fwl-io>={FWL_IO_FLOOR}.'
+            f'fwl-io predates the manifest schema: upgrade to {fwl_io_requirement()}.'
         ) from exc
     if key in datasets:
         return datasets[key]
@@ -167,7 +242,7 @@ def _dataset(key: str):
         from fwl_io.manifest import shared_manifest_path
     except ImportError as exc:
         raise RuntimeError(
-            f'the installed fwl-io ships no shared manifest; upgrade to fwl-io>={FWL_IO_FLOOR}.'
+            f'the installed fwl-io ships no shared manifest; upgrade to {fwl_io_requirement()}.'
         ) from exc
     try:
         shared = {ds.key: ds for ds in load_manifest(shared_manifest_path())}
@@ -176,7 +251,7 @@ def _dataset(key: str):
             raise
         raise RuntimeError(
             f'fwl-io could not read its shared manifest ({exc}); the installed fwl-io '
-            f'predates the manifest schema: upgrade to fwl-io>={FWL_IO_FLOOR}.'
+            f'predates the manifest schema: upgrade to {fwl_io_requirement()}.'
         ) from exc
     if key not in shared:
         try:
@@ -186,7 +261,7 @@ def _dataset(key: str):
         raise KeyError(
             f'{key!r} is declared neither in the PROTEUS manifest nor in the fwl-io '
             f'shared manifest (installed fwl-io {installed}; upgrade to '
-            f'fwl-io>={FWL_IO_FLOOR})'
+            f'{fwl_io_requirement()})'
         )
     return shared[key]
 

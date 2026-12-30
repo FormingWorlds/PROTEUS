@@ -2,6 +2,8 @@
 # Each dotted key is the dataset location below FWL_DATA, and its registry
 # <dotted-key>.registry.txt next to this file comes from `fwl-io sync <this file>`.
 
+manifest_schema = 1
+
 [observe.exoplanet_reference]
 name = "DACE PlanetS catalogue of confirmed exoplanets"
 zenodo = "10.5281/zenodo.15727878"

@@ -6320,19 +6320,23 @@ _AT_OR_ABOVE = {
 
 
 def _versions(table):
-    """The versions of ``table`` with FWL_IO_FLOOR filled in, as pytest params with ids."""
-    from proteus.data import FWL_IO_FLOOR
+    """The versions of ``table`` with the declared fwl-io floor filled in, as pytest params with ids."""
+    from proteus.data import fwl_io_floor
 
-    return [pytest.param(v.format(floor=FWL_IO_FLOOR), id=k) for k, v in table.items()]
+    floor = fwl_io_floor()
+    assert floor is not None
+    return [pytest.param(v.format(floor=floor), id=k) for k, v in table.items()]
 
 
 @pytest.mark.parametrize('installed', _versions(_BELOW))
 def test_fwl_io_problem_names_the_upgrade_below_the_floor(installed):
-    """An fwl-io below FWL_IO_FLOOR gives a problem that names both versions and the upgrade command."""
-    from proteus.data import FWL_IO_FLOOR
+    """An fwl-io below the declared floor gives a problem that names both versions and the upgrade command."""
+    from proteus.data import fwl_io_floor, fwl_io_requirement
     from proteus.doctor import FAIL, CheckResult
     from proteus.utils.coupler import fwl_io_problem
 
+    floor = fwl_io_floor()
+    req = fwl_io_requirement()
     seen = []
 
     def doctor(name, spec):
@@ -6344,16 +6348,15 @@ def test_fwl_io_problem_names_the_upgrade_below_the_floor(installed):
     with _fwl_io_installed(installed), patch('proteus.doctor.check_python_package', doctor):
         problem = fwl_io_problem()
     assert (
-        problem
-        == f'fwl-io {installed} is below the version PROTEUS needs ({FWL_IO_FLOOR}). Fix: FIX'
+        problem == f'fwl-io {installed} is below the version PROTEUS needs ({floor}). Fix: FIX'
     )
-    assert seen == [('fwl-io', f'fwl-io>={FWL_IO_FLOOR}')]
+    assert seen == [('fwl-io', req)]
 
 
 def test_fwl_io_problem_falls_back_to_pip_when_the_doctor_fails(caplog):
     """If the doctor cannot build its fix, the message names the pip upgrade and a warning
     names the doctor's error."""
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_requirement
     from proteus.utils.coupler import fwl_io_problem
 
     def doctor(name, spec):
@@ -6365,7 +6368,7 @@ def test_fwl_io_problem_falls_back_to_pip_when_the_doctor_fails(caplog):
         patch('proteus.doctor.check_python_package', doctor),
     ):
         problem = fwl_io_problem()
-    assert problem.endswith(f'Fix: pip install -U "fwl-io>={FWL_IO_FLOOR}"')
+    assert problem.endswith(f'Fix: pip install -U "{fwl_io_requirement()}"')
     assert '26.10.7.1' in problem
     levels = [r.levelno for r in caplog.records if 'no metadata' in r.getMessage()]
     assert levels == [logging.WARNING]
@@ -6373,7 +6376,7 @@ def test_fwl_io_problem_falls_back_to_pip_when_the_doctor_fails(caplog):
 
 def test_fwl_io_problem_names_pip_when_the_doctor_gives_no_fix():
     """A doctor result without a fix command leaves the pip upgrade, never 'Fix: None'."""
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_requirement
     from proteus.doctor import PASS, CheckResult
     from proteus.utils.coupler import fwl_io_problem
 
@@ -6385,13 +6388,13 @@ def test_fwl_io_problem_names_pip_when_the_doctor_gives_no_fix():
         patch('proteus.doctor.check_python_package', return_value=result),
     ):
         problem = fwl_io_problem()
-    assert problem.endswith(f'Fix: pip install -U "fwl-io>={FWL_IO_FLOOR}"')
+    assert problem.endswith(f'Fix: pip install -U "{fwl_io_requirement()}"')
     assert 'None' not in problem
 
 
 @pytest.mark.parametrize('installed', _versions(_AT_OR_ABOVE))
 def test_fwl_io_problem_is_none_at_or_above_the_floor(installed):
-    """An fwl-io at or above FWL_IO_FLOOR passes; the floor itself is the limit input."""
+    """An fwl-io at or above the declared floor passes; the floor itself is the limit input."""
     from proteus.utils.coupler import fwl_io_problem
 
     with _fwl_io_installed(installed) as fake:
@@ -6402,13 +6405,25 @@ def test_fwl_io_problem_is_none_at_or_above_the_floor(installed):
 
 def test_fwl_io_problem_reports_a_missing_package():
     """Without fwl-io installed, the problem says so and names the install command."""
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_requirement
     from proteus.utils.coupler import fwl_io_problem
 
     with _fwl_io_installed(_MISSING):
         problem = fwl_io_problem()
-    assert problem == f'fwl-io is not installed. Fix: pip install "fwl-io>={FWL_IO_FLOOR}"'
+    assert problem == f'fwl-io is not installed. Fix: pip install "{fwl_io_requirement()}"'
     assert 'git pull' not in problem
+
+
+def test_fwl_io_problem_handles_undeclared_floor(monkeypatch):
+    """When no fwl-io floor is declared, an installed package passes and a missing one names pip."""
+    from proteus.utils.coupler import fwl_io_problem
+
+    monkeypatch.setattr('proteus.data.fwl_io_requirement', lambda: 'fwl-io')
+    monkeypatch.setattr('proteus.data.fwl_io_floor', lambda: None)
+    with _fwl_io_installed('26.10.7.1'):
+        assert fwl_io_problem() is None
+    with _fwl_io_installed(_MISSING):
+        assert fwl_io_problem() == 'fwl-io is not installed. Fix: pip install "fwl-io"'
 
 
 @pytest.mark.parametrize(
@@ -6419,7 +6434,7 @@ def test_fwl_io_problem_reports_a_missing_package():
 def test_fwl_io_problem_warns_on_an_unparsable_version(installed, caplog):
     """A version that does not parse, or a dist-info without one, only warns, and the
     warning names the version found and the floor."""
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_requirement
     from proteus.utils.coupler import fwl_io_problem
 
     with caplog.at_level(logging.WARNING, logger='fwl'), _fwl_io_installed(installed):
@@ -6429,7 +6444,7 @@ def test_fwl_io_problem_warns_on_an_unparsable_version(installed, caplog):
     assert [r.levelno for r in found] == [logging.WARNING]
     shown = None if isinstance(installed, Exception) else installed
     assert f'version {shown!r};' in found[0].getMessage()
-    assert f'fwl-io>={FWL_IO_FLOOR}' in found[0].getMessage()
+    assert fwl_io_requirement() in found[0].getMessage()
 
 
 @pytest.mark.parametrize(

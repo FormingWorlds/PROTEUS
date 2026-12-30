@@ -229,43 +229,40 @@ def vulcan_problem(config: Config) -> str | None:
 
 
 def fwl_io_problem() -> str | None:
-    """Return why the installed fwl-io is below ``FWL_IO_FLOOR``, with the fix, or None.
+    """Return why the installed fwl-io is below the declared floor, with the fix, or None.
 
     Every run reads its datasets through fwl-io, so the check holds for every config.
     A version string that does not parse is no evidence of an old fwl-io: it only warns.
     """
     from importlib.metadata import PackageNotFoundError, version
 
+    from packaging.requirements import Requirement
     from packaging.version import InvalidVersion, Version
 
-    from proteus.data import FWL_IO_FLOOR
+    from proteus.data import fwl_io_floor, fwl_io_requirement
 
+    req_text = fwl_io_requirement()
+    floor = fwl_io_floor()
     installed = None
     try:
         installed = version('fwl-io')
-        if Version(installed) >= Version(FWL_IO_FLOOR):
+        if floor is None or Version(installed) >= Version(floor):
             return None
     except PackageNotFoundError:
-        return f'fwl-io is not installed. Fix: pip install "fwl-io>={FWL_IO_FLOOR}"'
+        return f'fwl-io is not installed. Fix: pip install "{req_text}"'
     except (InvalidVersion, TypeError, KeyError):  # TypeError, KeyError: no version field
         log.warning(
-            f'cannot parse the installed fwl-io version {installed!r}; '
-            f'PROTEUS needs fwl-io>={FWL_IO_FLOOR}'
+            f'cannot parse the installed fwl-io version {installed!r}; PROTEUS needs {req_text}'
         )
         return None
-    fix = f'pip install -U "fwl-io>={FWL_IO_FLOOR}"'
+    fix = f'pip install -U "{req_text}"'
     try:  # the doctor's fix knows an editable checkout; it is advice, so a failure keeps pip
-        from packaging.requirements import Requirement
-
         from proteus.doctor import check_python_package
 
-        fix = (
-            check_python_package('fwl-io', Requirement(f'fwl-io>={FWL_IO_FLOOR}')).fix_cmd
-            or fix
-        )
+        fix = check_python_package('fwl-io', Requirement(req_text)).fix_cmd or fix
     except Exception as exc:
         log.warning(f'the doctor could not build the fwl-io fix: {exc}')
-    return f'fwl-io {installed} is below the version PROTEUS needs ({FWL_IO_FLOOR}). Fix: {fix}'
+    return f'fwl-io {installed} is below the version PROTEUS needs ({floor}). Fix: {fix}'
 
 
 def validate_module_versions(dirs: dict, config: Config):
