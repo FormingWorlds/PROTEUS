@@ -16,7 +16,7 @@ from proteus.atmos_clim.common import (
     lid_open_slope,
 )
 from proteus.interior_energetics.aragog import AragogRunner
-from proteus.interior_energetics.wrapper import guard_t_magma_clip
+from proteus.interior_energetics.wrapper import guard_lid_remnant, guard_t_magma_clip
 from proteus.utils.constants import const_sigma
 from tests.atmos_clim.test_common import _row
 
@@ -170,6 +170,50 @@ def test_a_row_without_lid_columns_counts_the_clip():
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         guard_t_magma_clip({}, row, float('nan'), 3100.0)
     assert row['T_magma_clipped'] == 1
+    assert status.call_count == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'now', 'stops'),
+    [
+        ((), 0.0, False),
+        ((), 2.9e8, False),
+        ((), 3.1e8, True),
+        ((4.0e8, 4.0e8), 0.9e8, False),
+        ((4.0e8, 4.0e8), 1.1e8, True),
+        ((9.0e8,), 0.0, True),
+        ((9.0e8,), math.nan, True),
+    ],
+)
+def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, now, stops):
+    """Each step loses 3e11 J/m2, so the limit is 3e8 J/m2 of remnant heat per step of the run.
+    The heat of every row counts, not that of the last one alone."""
+    area = 4.0 * np.pi * 6.4e6**2
+    steps = pd.DataFrame(
+        {'lid_remnant_heat': before, 'step_dE_F_int_J': [-3.0e11 * area] * len(before)}
+    )
+    row = {
+        'Time': 9.7e6,
+        'R_int': 6.4e6,
+        'lid_remnant_heat': now,
+        'step_dE_F_int_J': -3.0e11 * area,
+    }
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        if stops:
+            with pytest.raises(RuntimeError, match='cold lid below open melt'):
+                guard_lid_remnant({}, steps, row)
+            assert [c.args[1] for c in status.call_args_list] == [21]
+        else:
+            guard_lid_remnant({}, steps, row)
+            status.assert_not_called()
+
+
+@pytest.mark.parametrize('row', [{}, {'R_int': 6.4e6, 'step_dE_F_int_J': 0.0}])
+def test_a_run_without_a_remnant_passes_the_heat_limit(row):
+    """Rows of a run without the lid have no remnant, whatever the planet lost."""
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        guard_lid_remnant({}, pd.DataFrame(), dict(row, Time=0.0))
     assert status.call_count == 0
 
 

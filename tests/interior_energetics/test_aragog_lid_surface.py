@@ -447,6 +447,17 @@ def _lid_out_row(lid_weight=0.37, F_step=15500.0, dt=25.0, depth=None):
     return out
 
 
+def test_the_row_gives_the_time_and_heat_of_a_remnant():
+    """The 2 columns come from the solver output; an output without them reads as no remnant."""
+    row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': 0.0, 'R_int': 6.4e6}
+    out = _lid_out_row(lid_weight=0.0, F_step=900.0)
+    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
+    assert (got['lid_remnant_time'], got['lid_remnant_heat']) == (0.0, 0.0)
+    out.lid_remnant_time, out.lid_remnant_heat = 12.5, 3.0e7
+    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
+    assert (got['lid_remnant_time'], got['lid_remnant_heat']) == (12.5, 3.0e7)
+
+
 @pytest.mark.parametrize(
     ('follows', 'depth', 'peak', 'start', 'end', 'expected', 'difference'),
     [
