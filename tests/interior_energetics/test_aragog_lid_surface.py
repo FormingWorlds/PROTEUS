@@ -19,6 +19,7 @@ from proteus.atmos_clim.common import (
 from proteus.interior_energetics.aragog import (
     AragogRunner,
     _call_start,
+    _lid_prediction,
     _lid_surface_of_row,
     _set_lid_surface,
     _surface_flux_of_step,
@@ -654,12 +655,13 @@ def test_helpfile_carries_each_lid_column_from_its_field():
     assert res['lid_F_diff'] == pytest.approx(500.0, rel=1e-9)
 
 
-@pytest.mark.parametrize('depth', [0.18, 0.0])
+@pytest.mark.parametrize(('depth', 'cover'), [(0.18, 0.37), (0.01, 0.0), (0.0, 0.37)])
 @pytest.mark.physics_invariant
-def test_the_prediction_uses_the_lid_surface_and_ends_with_the_lid(depth):
+def test_the_prediction_uses_the_lid_surface_and_ends_with_the_lid(depth, cover):
     """A lid surface 5 K colder than the column loses 0.125 W/m² less, whatever the temperature
-    of the magma. A lid that was handed over to the mesh has no surface and no prediction."""
-    out = _lid_out_row(depth=depth)
+    of the magma, also where the lid covers nothing. A lid that was handed over to the mesh has no
+    surface and no prediction."""
+    out = _lid_out_row(lid_weight=cover, depth=depth)
     if not depth:
         out.lid_T_surface = float('nan')
     assert out.T_magma > 1000.0
@@ -1105,6 +1107,22 @@ def test_the_resolve_gives_the_open_part_the_secant_too():
     assert G_sec != pytest.approx(G_tan, rel=1e-3)
     assert row.get('lid_slope_guard') == code
     assert row['lid_slope_applied'] == bc.open_surface_slope and row['lid_slope_source'] == 2
+
+
+@pytest.mark.physics_invariant
+def test_the_resolve_predicts_with_its_own_slope():
+    """A secant of 40 W/m2/K stays below the grey one, so no guard cuts it. The flux predicted at
+    702 K then uses 40 W/m2/K, not the 3 W/m2/K of the first solve."""
+    runner, solver, io, _ = _corrector([704.0, 702.0], 15160.0, tangent=3.0)
+    bc = solver.parameters.boundary_conditions
+    bc.open_surface_slope = 3.0
+    row = dict(Time=10.0, T_surf=700.0, F_atm=15000.0)
+    row.update(lid_slope_applied=3.0, lid_slope_source=1)
+    snap = _call_start(solver)
+    out = runner._solve_with_retry(row, io, 'S0')
+    out = AragogRunner._correct_lid_cap(runner, row, io, 'S0', out, snap)
+    assert bc.open_surface_slope == pytest.approx(40.0, rel=1e-12)
+    assert _lid_prediction(row, out.lid_T_surface) == pytest.approx(15080.0)
 
 
 def test_the_resolve_records_the_guard_of_its_secant():

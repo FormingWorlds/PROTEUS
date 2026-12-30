@@ -5361,7 +5361,7 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     for key, value in previous.items():
         assert hf_row[key] == pytest.approx(value, rel=1e-15)
     assert hf_row['E_residual_cons_J'] == pytest.approx(-1.0e29, rel=1e-12)
-    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 20
+    assert [hf_row[k] for k in _ARAGOG_CALL_KEYS] == [0.0] * 21
     # the solver keeps the remnant of the row before
     assert hf_row['lid_remnant_heat'] == pytest.approx(2.0e7, rel=1e-15)
     assert {'step_dE_core_J', 'step_dE_struct_core_J'} <= set(_ARAGOG_CALL_KEYS)
@@ -5381,7 +5381,7 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     reset_per_row = {'step_dE_impact_J', 'step_dE_impact_core_J', 'step_dE_impact_core_refit_J'}
     lid = {'lid_remnant_time', 'lid_lost', 'lid_lost_heat'}
     lid |= {'lid_weight_max', 'lid_F_diff', 'T_magma_clipped'}
-    lid |= {'lid_F_predicted', 'lid_slope_applied', 'lid_slope_source'}
+    lid |= {'lid_F_predicted', 'lid_slope_applied', 'lid_slope_source', 'lid_slope_guard'}
     row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_') or k in lid}
     assert lid < set(row)
     _skip_aragog_call(row)
@@ -8537,7 +8537,11 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
             }
         ),
     )
+    hf_row.update(lid_F_predicted=1928.0, lid_slope_applied=5.0, lid_slope_source=2)
     _remelt_aragog(config, {'output': str(tmp_path), 'spider_eos_dir': ''}, hf_row, interior_o)
+    # The next column stands on the molten surface: no flux of the lid step is left to compare.
+    assert hf_row['lid_F_predicted'] == hf_row['lid_slope_applied'] == 0.0
+    assert hf_row['lid_slope_source'] == 0
     # The lid columns are those of the re-melted state, so the atmosphere of the impact
     # iteration sees the molten surface, not the lid of the cooled mantle.
     from proteus.atmos_clim.common import lid_acts, lid_boundary

@@ -111,8 +111,9 @@ def test_valid_column_includes_measured_zero(gap, m):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', [1, LID_PREVIOUS])
 @pytest.mark.parametrize('actual,count', [(1.75, 0), (1.6, 1), (2.0, 1), (-2.0, 1)])
-def test_signed_flux_error_at_next_converged_column(caplog, actual, count):
+def test_signed_flux_error_at_next_converged_column(caplog, actual, count, source):
     """The predicted top flux is 1.8 W/m², independent of the mean heat loss."""
     a = SimpleNamespace()
     row = dict(
@@ -121,7 +122,7 @@ def test_signed_flux_error_at_next_converged_column(caplog, actual, count):
         atm_converged=1.0,
         atm_fluxes_carried=0.0,
         lid_F_predicted=1.8,
-        lid_slope_source=1,
+        lid_slope_source=source,
     )
     for _ in range(2):
         wrapper._check_lid_prediction(a, row)
@@ -279,6 +280,7 @@ def test_the_interior_gets_the_range_with_the_open_part():
     aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
     assert row['lid_slope_source'] == LID_PREVIOUS
     assert 1400.0 * (1.0 - bc.open_surface_range[0]) == pytest.approx(0.9875 * 1402.0)
+    assert 1400.0 * (1.0 + bc.open_surface_range[1]) == pytest.approx(1.006 * 1402.0)
     row['T_surf'] = 0.0  # no surface: no open part
     aragog.AragogRunner.update_solver(10.0, row, interior, hf_all=hist, atmosphere='agni')
     assert bc.open_surface_slope is None and bc.open_surface_range is None
@@ -292,6 +294,7 @@ def test_the_interior_gets_the_range_with_the_open_part():
         ('same age', 0.025),
         ('later age', 0.025),
         ('rejected age', 0.0),
+        ('carried age', 0.0),
         ('warmer age', 0.025),
         ('nan age', 0.025),
     ],
@@ -306,6 +309,8 @@ def test_the_history_before_the_row_supplies_the_earlier_derivative(case, expect
     other = dict(old, Time=20.0 if case == 'same age' else 30.0, F_atm_slope=0.05)
     if case == 'rejected age':  # the atmosphere step stores no slope of a rejected column
         other = dict(row, Time=15.0, atm_converged=-1.0)
+    elif case == 'carried age':
+        other = dict(row, Time=15.0, atm_fluxes_carried=1.0)
     elif case == 'warmer age':
         other = dict(row, Time=15.0, T_surf=1520.0)
     elif case == 'nan age':
@@ -315,9 +320,10 @@ def test_the_history_before_the_row_supplies_the_earlier_derivative(case, expect
         history = history.iloc[1:]
     elif case == 'no share column':
         history = history.drop(columns='lid_surface_share')
-    slope, _, source, _ = lid_response(row, history, 'agni', False)
-    assert source == (LID_PREVIOUS if expected else LID_HELD)
-    assert slope == pytest.approx(expected, rel=1e-12)
+    for restart in (False, True):  # the slope of a column holds also after a restart
+        slope, _, source, _ = lid_response(row, history, 'agni', restart)
+        assert source == (LID_PREVIOUS if expected else LID_HELD)
+        assert slope == pytest.approx(expected, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
