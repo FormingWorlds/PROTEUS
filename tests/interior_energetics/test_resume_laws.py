@@ -1241,6 +1241,23 @@ def test_a_partial_record_cannot_silently_change_the_viscosity(tmp_path, content
     assert record.read_text() == content
 
 
+@pytest.mark.parametrize('content', ['[broken', 'interior_energetics = 3'])
+def test_resume_identifies_a_damaged_input_file(tmp_path, content):
+    """Damage to the input after the first read requires repair of that file alone."""
+    config, path = _user_config(tmp_path, allow_resume_law_change=True)
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record)
+    before = record.read_bytes()
+    path.write_text(content)
+
+    with pytest.raises(ResumeSeparationLawError) as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert 'Repair or restore the input file.' in str(err.value)
+    assert str(path) in str(err.value)
+    assert 'from the same run' not in str(err.value)
+    assert record.read_bytes() == before
+
+
 VISCOSITY_CHANGES = {
     'solid_log10visc': 18.0,
     'melt_log10visc': -1.0,
