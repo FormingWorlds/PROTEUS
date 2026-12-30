@@ -27,13 +27,10 @@ that structure, it also sets the heat content of the core. A record without it r
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
 ``interior_energetics.melt_viscosity`` is a law of every run, because the surface layer over a dummy
-interior reads it too; a record without it ran under ``'constant'``.
-``const_properties`` and the values of the viscosity law (``const_log10visc``, ``solid_log10visc``,
-``melt_log10visc``, ``rfront_loc``, ``rfront_wid``, ``spider.matprop_smooth_width``) are compared where the
-mantle of Aragog or SPIDER, or a convective surface layer, uses them in the run and in the resume. A
-value that the record lacks, or that only one of the two uses, is only logged. The selectors
-``const_properties``, ``melt_viscosity`` and ``rheology.enabled`` are laws themselves. The boundary
-module has its own viscosity models and stays out.
+interior reads it too. A populated interior record without the law implies constant melt viscosity.
+Every interior module compares the three log viscosities, the two rheological front parameters
+and the smoothing width in the SPIDER table. A missing value leaves the change unknown, so the
+log names the requested value. Aragog and SPIDER also compare ``const_properties``.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
 aragog's ``'melt'``, one with the rheology on and without a field of ``UNRECORDED_RHEOLOGY`` as the value there. A record of another interior module holds no
@@ -176,88 +173,48 @@ def _check_mesh(aragog, stored, stored_path, config_path, refusals, notes) -> No
         )
 
 
-def _viscosities_in_use(module, const_properties, rheology, melt_law, skin) -> dict:
-    """Return for each viscosity setting whether the mantle or the surface layer reads it.
+def _viscosity_settings(table, module, stored_path):
+    """Read the recorded viscosity parameters for a resume.
 
     Parameters
     ----------
-    module : str
-        Interior module.
-    const_properties : bool
-        Whether the mantle has constant properties instead of the phase tables.
-    rheology : bool
-        ``aragog.rheology.enabled``. The config refuses it for any module but Aragog.
-    melt_law : str
-        ``melt_viscosity``: ``'constant'`` reads ``melt_log10visc``.
-    skin : bool
-        Whether the surface layer convects. The boundary module has no such layer.
-    """
-    mantle = module in MLT_MODULES
-    phase_tables = mantle and not const_properties
-    convective_skin = skin and module != 'boundary'
-    return {
-        'const_properties': mantle,
-        'const_log10visc': mantle and const_properties and not rheology,
-        'solid_log10visc': phase_tables or rheology,
-        'melt_log10visc': melt_law == 'constant' and (phase_tables or convective_skin),
-        'rfront_loc': phase_tables,
-        'rfront_wid': phase_tables,
-        SMOOTH_WIDTH: phase_tables,
-    }
-
-
-def _viscosity_settings(config, table, stored_path):
-    """Pair the recorded viscosity settings with those of the resume.
-
-    A record without ``melt_viscosity`` counts as ``'constant'``. The interior table does not hold
-    ``surface_d``, so the surface layer counts as that of the resume.
-
-    Parameters
-    ----------
-    config : proteus.config.Config
-        Configuration of the resume, whose interior module is not ``'boundary'``.
     table : dict
-        The recorded ``interior_energetics`` table.
+        Saved interior settings.
+    module : str
+        Interior module of the resume.
     stored_path : str
-        File of the record, named in the error.
+        Path of the saved settings.
 
-    Yields
-    ------
-    tuple
-        Field, recorded value (None without one), requested value, whether the run used
-        the field and whether the resume uses it. Viscosities are log10 of the value in
-        Pa s. The other settings are dimensionless.
+    Returns
+    -------
+    dict
+        Log10 viscosities in Pa s, dimensionless front and smoothing parameters,
+        and the constant property switch for Aragog and SPIDER. Missing values are None.
 
     Raises
     ------
     ResumeSeparationLawError
-        If the resume needs the recorded SPIDER table and the entry is not a table.
+        If the SPIDER entry is not a table.
     """
-    ie = config.interior_energetics
-    skin = config.atmos_clim.surface_d == 'convection'
-    rheology = ie.aragog.rheology.enabled
-    now = _viscosities_in_use(ie.module, ie.const_properties, rheology, ie.melt_viscosity, skin)
-    module, stored = _aragog_table(table)
-    if module or stored:
-        stored_rheology = stored.get('rheology')
-        rheology = isinstance(stored_rheology, dict) and stored_rheology.get('enabled', False)
-    before = _viscosities_in_use(
-        module or ie.module,
-        table.get('const_properties', ie.const_properties),
-        rheology,
-        table.get('melt_viscosity', 'constant'),
-        skin,
-    )
-    recorded = {field: table.get(field) for field in now}
     spider = table.get('spider', {})
-    if isinstance(spider, dict):
-        recorded[SMOOTH_WIDTH] = spider.get('matprop_smooth_width')
-    elif now[SMOOTH_WIDTH]:
+    if not isinstance(spider, dict):
         raise ResumeSeparationLawError(
             f'Invalid interior_energetics.spider table in {stored_path}'
         )
-    for field, old in recorded.items():
-        yield field, old, attrgetter(field)(ie), before[field], now[field]
+    values = {
+        field: table.get(field)
+        for field in (
+            'const_log10visc',
+            'solid_log10visc',
+            'melt_log10visc',
+            'rfront_loc',
+            'rfront_wid',
+        )
+    }
+    values[SMOOTH_WIDTH] = spider.get('matprop_smooth_width')
+    if module in MLT_MODULES:
+        values['const_properties'] = table.get('const_properties')
+    return values
 
 
 def check_resume_separation_laws(
@@ -278,10 +235,9 @@ def check_resume_separation_laws(
     -------
     list of tuple
         ``(field, recorded value, new value)`` for each law the resume changes; empty
-        when the laws stay. Every resume compares the melt viscosity law, and with the Zalmoxis
-        structure the core temperature law. Aragog and SPIDER also compare the mixing length and active
-        viscosity settings. A convective skin can use the constant melt viscosity
-        even above a dummy interior.
+        when the laws stay. Every module compares the melt law and six viscosity
+        parameters. Aragog and SPIDER also compare the mixing length and the constant
+        property switch. Zalmoxis requires the same core temperature law.
 
     Raises
     ------
@@ -333,26 +289,20 @@ def check_resume_separation_laws(
         else:
             for field, old, new in _adiabat_changes(recorded_core, aragog.core_module):
                 switch(f'core_module.{field}', f'{CORE_KEY}.{field}', old, new)
-    new = config.interior_energetics.melt_viscosity
-    if not table:
+    ie = config.interior_energetics
+    new = ie.melt_viscosity
+    if all(value == {} for value in table.values()):
         note_unrecorded(MELT_VISCOSITY_KEY, new)
     elif (old := table.get('melt_viscosity', 'constant')) != new:
         switch('melt_viscosity', MELT_VISCOSITY_KEY, old, new, f' ({stored_path})')
-    if config.interior_energetics.module != 'boundary':
-        for field, old, new, before, now in _viscosity_settings(config, table, stored_path):
-            key = f'interior_energetics.{field}'
-            if old is None:
-                if now:
-                    note_unrecorded(key, new)
-            # A TOML boolean is no number, although Python equates False and 0.
-            elif old == new and isinstance(old, bool) == isinstance(new, bool):
-                continue
-            elif before and now:
-                switch(field, key, old, new, f' ({stored_path})')
-            else:
-                reader = 'run did' if now else 'resume do'
-                msg = f'{key} changes from {old!r} to {new!r}; the mantle and surface laws of the {reader} not use it'
-                notes.append((logging.INFO, msg))
+    for field, old in _viscosity_settings(table, ie.module, stored_path).items():
+        key = f'interior_energetics.{field}'
+        new = attrgetter(field)(ie)
+        if old is None:
+            note_unrecorded(key, new)
+        # TOML booleans are distinct from the numbers 0 and 1.
+        elif old != new or isinstance(old, bool) != isinstance(new, bool):
+            switch(field, key, old, new, f' ({stored_path})')
     if config.interior_energetics.module not in MLT_MODULES:
         return _finish(switches, refusals, notes)
 
