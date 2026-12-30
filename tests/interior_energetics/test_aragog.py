@@ -1839,7 +1839,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
             assert solver._solution.lid_cover == hf_row['lid_weight'] == pytest.approx(0.94)
-            assert solver._solution.lid_remnant_heat == 3.0e7
+            assert solver._solution.lid_remnant_heat == pytest.approx(3.0e7, rel=1e-15)
             assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
@@ -5540,7 +5540,7 @@ def test_replay_books_the_compression_work_of_the_pending_update(P_new, sign):
     assert solver.seen_solution.y[:, 0] == pytest.approx([*_S_SNAP, -6.2e-9])
     assert solver.seen_solution.t == pytest.approx([322.0])
     assert solver.seen_solution.lid_cover == pytest.approx(0.94, rel=1e-15)
-    assert solver.seen_solution.lid_remnant_heat == 3.0e7
+    assert solver.seen_solution.lid_remnant_heat == pytest.approx(3.0e7, rel=1e-15)
     assert solver._solution is None
     # The update handed the entropy over on the new mass grid by parcel, linear in the
     # mass fraction between the end nodes, which both grids share: the middle node

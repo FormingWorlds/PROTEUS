@@ -487,9 +487,11 @@ def test_a_step_without_an_energy_replay_has_no_largest_cover():
     stores 0."""
     row = {'F_atm': 1000.0, 'Time': 100.0, 'lid_weight': 0.0, 'R_int': 6.4e6}
     out = _lid_out_row(lid_weight=0.3, F_step=900.0)
-    out.lid_weight_max = float('nan')
-    got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
-    assert (got['lid_weight'], got['lid_weight_max']) == (0.3, 0.0)
+    for largest, stored in ((float('nan'), 0.0), (0.7, 0.7)):
+        out.lid_weight_max = largest
+        got = AragogRunner._build_helpfile_output(out, row, t_end=125.0, follows=False)
+        assert got['lid_weight'] == pytest.approx(0.3, rel=1e-15)
+        assert got['lid_weight_max'] == pytest.approx(stored, rel=1e-15, abs=0.0)
 
 
 @pytest.mark.parametrize('lid', [True, False])

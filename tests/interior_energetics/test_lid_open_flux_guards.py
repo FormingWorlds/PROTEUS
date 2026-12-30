@@ -285,10 +285,15 @@ def test_the_remnant_limit_counts_each_step_at_its_own_area_and_only_a_net_loss(
 
 @pytest.mark.parametrize('row', [{}, {'R_int': 6.4e6, 'step_dE_F_int_J': 0.0}])
 def test_a_run_without_a_remnant_passes_the_heat_limit(row):
-    """Rows of a run without the lid have no remnant, whatever the planet lost."""
+    """Rows of a run without the lid have no remnant, whatever the planet lost. The same row with
+    a remnant stops the run."""
+    row = dict(row, Time=0.0)
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
-        guard_lid_remnant({}, pd.DataFrame(), dict(row, Time=0.0))
-    assert status.call_count == 0
+        guard_lid_remnant({}, pd.DataFrame(), row)
+        assert status.call_count == 0
+        with pytest.raises(RuntimeError, match='cold lid below open melt'):
+            guard_lid_remnant({}, pd.DataFrame(), row | {'lid_lost_heat': 1.0}, False)
+    assert status.call_count == 1
 
 
 @pytest.mark.physics_invariant
@@ -310,12 +315,14 @@ def test_the_remnant_limit_does_not_depend_on_the_number_of_rows():
         steps = _steps(share * 1.0e-3 * loss * part, -loss * part[::-1])
         steps['lid_remnant_heat'] = share * 1.0e-3 * loss
         row = steps.iloc[-1].to_dict() | {'Time': 1.0e4}
+        stopped = False
         with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
             try:
                 guard_lid_remnant({}, steps.iloc[:-1], row, save_history=False)
-            except RuntimeError:
-                pass
-        assert status.call_count == (share > 1.0)
+            except RuntimeError as err:
+                stopped = 'cold lid below open melt' in str(err)
+        assert stopped == (share > 1.0)
+        assert status.call_count == stopped
 
     check()
 
