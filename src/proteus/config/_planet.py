@@ -231,7 +231,7 @@ class InteriorChem:
     metal_saturation: bool
         Whether the melt-redox tracker reacts a supersaturated melt to
         Fe-metal equilibrium (3FeO = 2FeO1.5 + Fe; ``interior_chem/redox.py``,
-        Step 9, Schaefer et al. 2024 Section 2.7). Default False. When False
+        Step 9, Schaefer et al. (2024) Section 2.7). Default False. When False
         no metal forms and Fe3+/FeT follows crystallization alone, so the
         melt can be left supersaturated in metal without this being
         detected; a_Fe is not evaluated (``a_fe_max_mantle`` = 0,
@@ -240,7 +240,7 @@ class InteriorChem:
         is inactive, crystallization uses the solver melt fraction
         as is, without the PHI_SOLID = 0.15 solid threshold, and the
         radial fO2 profiles are pressure-free (Eq 13 without int(dV dP),
-        Delta-IW against Hirschmann 2021 at 1 bar) unless
+        Delta-IW against Hirschmann (2021)[^cite-hirschmann2021] at 1 bar) unless
         ``fO2_pressure_term`` is True. Read only when
         ``planet.fO2_source = 'from_mantle_redox'``.
     partition_coefficients: str
@@ -285,7 +285,7 @@ class InteriorChem:
         ``metal_saturation`` or ``fO2_pressure_term`` is True.
     feo_volume: str
         Liquid FeO volume in the pressure term of the Fe-disproportionation
-        equilibrium (Schaefer et al. 2024 Eqs 11-12, ``interior_chem/eos_deng.py``):
+        equilibrium (Schaefer et al. (2024) Eqs 11-12, ``interior_chem/eos_deng.py``):
         'komabayashi2014' (default), as the paper text states;
         'lange_carmichael', the Lange & Carmichael (1987)[^cite-lange1987] volume with a Murnaghan
         compression used in Schaefer et al.'s archived code
@@ -310,10 +310,10 @@ class InteriorChem:
         kappa_h / l of the interior solver. Needs the Aragog interior, the only
         one that provides kappa_h. Read only with ``metal_saturation`` True.
     fO2_pressure_term: bool
-        Whether the radial fO2 profile (Schaefer et al. 2024 Eq 13 at each melt
+        Whether the radial fO2 profile (Schaefer et al. (2024) Eq 13 at each melt
         cell's T and P, ``interior_chem/redox.py`` Step 10a) carries the
         pressure term int(dV dP) of FeO + 1/4 O2 = FeO1.5 from ``redox_dV_eos``,
-        and its Delta-IW the Hirschmann (2021)[^cite-hirschmann2021] IW buffer at the cell pressure.
+        and its Delta-IW the Hirschmann (2021) IW buffer at the cell pressure.
         Default True; False evaluates the profile at 1 bar. With
         ``metal_saturation`` True the term is always included and this option
         has no effect. The profile is a diagnostic: it
@@ -414,22 +414,11 @@ class Planet:
             ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the
             CHILI intercomparison protocol). The interior solver maps the
             entropy IC to T(P) via its own EOS table.
-        'liquidus_super' (default): start the mantle on the coolest single
-            adiabat that is fully molten everywhere, with at least
-            delta_T_super Kelvin of superheat above the configured liquidus.
-            The surface temperature (hence the uniform initial entropy) is
-            solved so the minimum superheat over the whole mantle equals
-            delta_T_super, evaluated against the solidus/liquidus actually in
-            use. This controls the molten margin without the user picking a
-            surface temperature or entropy. If the requested superheat cannot
-            be reached before the deep adiabat exhausts the EOS table, the
-            solve clamps to the largest achievable superheat and emits a
-            warning that reports it. If even the hottest adiabat the table
-            supports stays below the liquidus somewhere in the mantle, no fully
-            molten initial condition exists and the solve raises a
-            RuntimeError. The liquidus is the one in the interior P-S tables,
-            which the interior solver also uses for its melt fraction, for
-            every structure module.
+        'liquidus_super' (default): Aragog and SPIDER use their pressure-entropy
+            tables to find a fully molten adiabat with the requested minimum
+            superheat (see delta_T_super). Dummy and boundary energetics
+            start at tsurf_init. The dummy structure estimates its own
+            temperature profile from the core-mantle boundary.
     tsurf_init: float
         Initial surface temperature [K]. In every mode it is the initial magma
         temperature of the dummy and boundary energetics, the floor of their full
@@ -450,9 +439,9 @@ class Planet:
     tcenter_init: float
         Center temperature [K] (linear only).
     f_accretion: float
-        Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).
+        Accretion heat retention [0-1] (accretion mode with the Zalmoxis structure, White & Li (2025)[^cite-white2025]).
     f_differentiation: float
-        Differentiation heat retention [0-1] (accretion mode).
+        Differentiation heat retention [0-1] (accretion mode with the Zalmoxis structure).
     ini_entropy: float
         Initial specific entropy at the surface [J/kg/K] (isentropic mode).
         CHILI Earth-SPIDER reference: 3900.0.
@@ -463,18 +452,16 @@ class Planet:
         -4.698e-6 (small numerical perturbation needed for SPIDER's BDF
         stability on a uniform IC).
     delta_T_super: float
-        Minimum superheat [K] above the liquidus for the liquidus_super
-        initial condition (liquidus_super mode only). The initial adiabat is
-        solved so that, at its most-constraining depth, the temperature is at
-        least delta_T_super above the liquidus of the interior P-S tables;
-        this fixes the whole isentropic profile. Whether the default 500 K is
-        reachable depends on the tables and the planet mass (see the
-        initial-conditions guide). delta_T_super = 0 makes the mantle marginally
-        molten (just touching the liquidus at the binding depth). If the
-        requested superheat cannot be reached within the EOS table, the solve
-        clamps to the largest achievable superheat and emits a warning that
-        reports it; if no fully molten adiabat exists within the table at
-        all, it raises a RuntimeError.
+        Requested minimum superheat [K] above the liquidus in liquidus_super
+        mode. Aragog and SPIDER seek the lowest uniform entropy that meets
+        the target throughout the mantle. A target of 0 requires a fully
+        molten adiabat. The entropy gradient ini_dsdr can raise the initial
+        temperature at depth and lower the usable entropy limit.
+        If even the hottest usable molten adiabat falls short of the target,
+        the solver uses the highest usable entropy and logs a warning.
+        If no fully molten adiabat is possible, the solver raises
+        a RuntimeError. The dummy structure
+        adds delta_T_super to the liquidus at the core-mantle boundary.
     volatile_mode: str
         How to set the initial volatile inventory: 'elements' or 'gas_prs'.
     volatile_reservoir: str
@@ -521,14 +508,18 @@ class Planet:
         Options of the melt-redox tracker (``interior_chem/redox.py``), read
         only when ``fO2_source = 'from_mantle_redox'``.
     prevent_warming: bool
-        When True, require the planet to monotonically cool over time.
-        Enforced in all atmosphere modules and termination checks. Refused with the
+        When enabled at positive model time, the interior caps T_magma,
+        T_surf, Phi_global and F_int at their previous values. The first
+        interior call after impact-induced melting skips these limits.
+        F_atm stays positive. The atmosphere can still raise T_surf.
+        With this option and a skin at positive model time, JANUS caps
+        T_surf at the previous value if it exists and exceeds minT.
+        PROTEUS rejects this option with the
         sub-grid lid (interior_energetics.aragog.lid_mush_base = true).
     R_int_override: float
         Bypass the radius root finder and force a fixed interior radius [m];
-        'none' (default) uses the root finder. Used for SPIDER/Aragog parity
-        runs where the two energetics modules have different
-        Adams-Williamson density implementations.
+        'none' (default) uses the root finder. Applies only with
+        interior_struct.module = 'spider'; the other structure modules ignore it.
     """
 
     mass_tot: float = field(default=1.0, validator=gt(0))

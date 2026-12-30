@@ -1935,12 +1935,126 @@ class TestCloneAndInstallCalls:
             assert floor.stdout.strip()[0].isdigit()
 
 
-def _essential_data_lines() -> list[str]:
-    """The lines of the ``essential)`` branch of install.sh's data-mode case, to its ``;;``."""
-    lines = INSTALL_SH.read_text().splitlines()
-    start = lines.index('    essential)')
-    end = lines.index('        ;;', start)
-    return [line.strip() for line in lines[start + 1 : end]]
+def _run_downloads(mode, failure='', below_floor='', modules=''):
+    """Run the installer from reference data to the end with local command stubs."""
+    text = INSTALL_SH.read_text()
+    script = (
+        _install_sh_blocks('die()')
+        + r"""
+exec 2>&1
+LOGFILE= SCRIPT_DIR="$PWD"
+collect_env_info() { :; }
+note_old_shell_exports() { :; }
+print_next_steps() { :; }
+python3() { if [ -n "$FLOOR" ]; then echo "below-floor: $FLOOR"; fi; }
+proteus() {
+    printf 'CALL proteus %s\n' "$*"
+    if [[ $1 == get && ( $2 == "$FAULT" || "$*" == "get $FAULT" || $FAULT == all ) ]]; then return 17; fi
+}
+"""
+    )
+    script += text[text.index('CURRENT_PHASE=8\n') :]
+    return _run_with_helpers(
+        script, DATA_MODE=mode, FAULT=failure, FLOOR=below_floor, FAILED_MODULES=modules
+    )
+
+
+_ESSENTIAL = [
+    'spectral -n Proudspire -b 64',
+    'spectral -n Dayspring -b 48',
+    'stellar',
+    'phoenix --feh +0.0 --alpha +0.0',
+    'interiordata',
+]
+_ALL_DATA = [
+    'spectral',
+    'stellar',
+    'muscles --all',
+    'phoenix --feh 0.0 --alpha 0.0',
+    'reference',
+    'interiordata',
+]
+
+
+_DOWNLOAD_LABELS = {
+    'spectral': 'Spectral data',
+    'stellar': 'Stellar data',
+    'muscles': 'MUSCLES',
+    'phoenix': 'PHOENIX',
+    'reference': 'Reference data',
+    'interiordata': 'Interior data',
+}
+
+
+@pytest.mark.parametrize(
+    'mode, requests, failure',
+    [('essential', _ESSENTIAL, fault) for fault in ['', *_ESSENTIAL, 'spectral', 'all']]
+    + [('all', _ALL_DATA, fault) for fault in ['', *_ALL_DATA, 'all']],
+)
+def test_download_summary(mode, requests, failure):
+    """Continue after a failed request and give exact retry commands in both summaries."""
+    modules = 'Morrigan (bash tools/get_morrigan.sh)' if failure == 'interiordata' else ''
+    result = _run_downloads(mode, failure, modules=modules)
+    assert result.returncode == 0, result.stdout
+    data, closing = result.stdout.split('Installation complete!')
+    if modules:
+        assert f'Not installed: {modules}' in closing
+    downloads, verification = data.split('Phase 9:')
+    assert 'CALL proteus doctor' in verification
+    assert 'CALL proteus get' not in verification
+    assert re.findall(r'^CALL proteus get (.+)$', downloads, re.MULTILINE) == requests
+    failed = [cmd for cmd in requests if failure in ('all', cmd, cmd.split()[0])]
+    assert bool(failed) == bool(failure)
+    assert data.count('download had issues') == len(failed)
+    labels = re.findall(r' +([\w ]+) download had issues$', downloads, re.MULTILINE)
+    assert labels == [_DOWNLOAD_LABELS[cmd.split()[0]] for cmd in failed]
+    assert result.stdout.count('data downloaded') == int(not failed)
+    assert (f'{mode.title()} data downloaded' in downloads) == (not failed)
+    for section in (downloads, closing):
+        before, header, after = section.partition('Missing reference data')
+        assert bool(header) == bool(failed)
+        assert 'Missing reference data' not in after
+        assert 'CALL proteus get' not in after
+        assert 'download had issues' not in after
+        assert not re.search(r'^\s*proteus get ', before, re.MULTILINE)
+        assert re.findall(r'^\s*proteus get (.+)$', after, re.MULTILINE) == failed
+
+
+def test_retry_commands_go_to_stderr():
+    """Keep the retry commands on the same stream as the warning."""
+    result = _run_with_helpers(
+        _install_sh_function('report_missing_data')
+        + 'FAILED_DATA=("proteus get stellar")\nreport_missing_data\n',
+        SCRIPT_DIR='/tmp/PROTEUS checkout',
+    )
+    assert result.returncode == 0
+    assert result.stdout == ''
+    assert 'Missing reference data' in result.stderr
+    assert 'from /tmp/PROTEUS checkout' in result.stderr
+    assert result.stderr.splitlines()[-1].strip() == 'proteus get stellar'
+
+
+def test_skipped_downloads_and_version_failure():
+    """Skipping data leaves no retry list. A module below its version floor still stops."""
+    skipped = _run_downloads('none')
+    assert skipped.returncode == 0
+    assert 'Skipping data downloads' in skipped.stdout
+    assert 'CALL proteus get' not in skipped.stdout
+    assert 'Missing reference data' not in skipped.stdout
+    assert 'data downloaded' not in skipped.stdout
+    assert 'CALL proteus doctor' in skipped.stdout
+    assert 'Installation complete!' in skipped.stdout
+
+    below_floor = _run_downloads('none', below_floor='example module')
+    assert below_floor.returncode == 1
+    assert 'Below its minimum version: example module' in below_floor.stdout
+    assert 'Installation complete!' not in below_floor.stdout
+
+    stopped = _run_downloads('all', 'interiordata', below_floor='example module')
+    assert stopped.returncode == 1
+    assert 'Below its minimum version: example module' in stopped.stdout
+    assert 'Installation complete!' not in stopped.stdout
+    assert '  proteus get interiordata' in stopped.stdout
 
 
 def _default_star():
@@ -1964,13 +2078,10 @@ class TestEssentialData:
         star = _default_star()
         assert star.module == 'mors'
         assert star.mors.spectrum_source == 'phoenix'
-        phoenix = [line for line in _essential_data_lines() if 'proteus get phoenix' in line]
-        assert len(phoenix) == 1
-        command, fallback = phoenix[0].split(' || ', 1)
-        assert fallback == 'warn "PHOENIX download had issues"'
+        result = _run_downloads('essential')
+        assert result.returncode == 0, result.stdout
+        (command,) = re.findall(r'^CALL (proteus get phoenix .+)$', result.stdout, re.MULTILINE)
         words = shlex.split(command)
-        assert words[:3] == ['proteus', 'get', 'phoenix']
-        assert words[-1] == '2>&1'
         feh = float(words[words.index('--feh') + 1])
         alpha = float(words[words.index('--alpha') + 1])
         assert (feh, alpha) == (star.mors.phoenix_FeH, star.mors.phoenix_alpha)
@@ -1978,25 +2089,6 @@ class TestEssentialData:
         assert phoenix_to_grid(FeH=feh, alpha=alpha) == phoenix_to_grid(
             FeH=star.mors.phoenix_FeH, alpha=star.mors.phoenix_alpha
         )
-
-    def test_essential_set_keeps_its_other_downloads(self):
-        """The PHOENIX line joins the 4 other downloads, each with a warn fall-back,
-        and the --all-data branch keeps its own PHOENIX line."""
-        gets = [line for line in _essential_data_lines() if line.startswith('proteus get ')]
-        assert [shlex.split(line.split(' || ')[0])[2] for line in gets] == [
-            'spectral',
-            'spectral',
-            'stellar',
-            'phoenix',
-            'interiordata',
-        ]
-        assert all(' 2>&1 || warn "' in line for line in gets)
-        commands = [
-            line
-            for line in INSTALL_SH.read_text().splitlines()
-            if line.strip().startswith('proteus get phoenix ')
-        ]
-        assert len(commands) == 2
 
 
 _JULIA_FUNCTIONS = (
@@ -4532,7 +4624,7 @@ _BUILD_TARGETS = {
     'tools/get_cvode.sh',
     'pip install -e',
 }
-_TERMINAL_WORDS = {'proteus', 'read', 'read_with_default', 'juliaup', 'curl'}
+_TERMINAL_WORDS = {'download_data', 'proteus', 'read', 'read_with_default', 'juliaup', 'curl'}
 _SEPARATORS = {'||', '&&', ';', ';;', '|', '&', '(', ')'}
 _KEYWORDS = {'if', 'elif', 'then', 'else', 'do', 'while', 'until', '!'}
 
@@ -4617,14 +4709,17 @@ class TestRunLoggedCalls:
         # the install of PROTEUS itself; the module scripts install their own clones
         assert sum(1 for _, t in builds if t == 'pip install -e') == 1
         assert [w for w in terminal if w[0] == 'run_logged'] == []
-        assert len([w for w in terminal if w[:2] == ['proteus', 'get']]) == 11
+        downloads = [w for w in terminal if w[:3] == ['download_data', 'proteus', 'get']]
+        assert len(downloads) == 11
+        assert all(words[-3:] == ['2', '>&', '1'] for words in downloads)
+        assert 'run_logged' not in _install_sh_function('download_data')
         assert [w[:2] for w in terminal if w[:2] == ['proteus', 'doctor']] == [
             ['proteus', 'doctor']
         ]
 
         control = (
             'bash tools/get_socrates.sh\n'
-            'run_logged "Spectra" proteus get spectral 2>&1 || warn "x"\n'
+            'run_logged "Spectra" download_data proteus get spectral 2>&1 || warn "x"\n'
             'warn "re-run bash tools/get_cvode.sh"\n'
         )
         c_builds, c_terminal = _logged_and_terminal_calls(control)

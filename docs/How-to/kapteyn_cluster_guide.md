@@ -51,15 +51,14 @@ Follow the instructions at [VS Code Instructions Kapteyn Cluster](https://docs.g
     cd /dataserver/users/formingworlds/<username>
     ```
 
-4. To avoid the cluster terminating PROTEUS jobs, increase the temporary file limit:
+4. Check the soft and hard limits on open file descriptors.
+
     ```console
-    echo "ulimit -Sn 4000000" >> "$HOME/.bashrc"
-    echo "ulimit -Hn 5000000" >> "$HOME/.bashrc"
+    ulimit -Sn
+    ulimit -Hn
     ```
-    Then, reload your shell rc file to make the changes effective:
-    ```console
-    source "$HOME/.bashrc"
-    ```
+
+    If a run in this shell runs out of file descriptors, raise the soft limit with `ulimit -Sn` followed by the required number. The soft limit cannot exceed the hard limit. Ask the cluster administrators if you need a higher hard limit.
 
 5. Install conda, by following step 3 of the [installation steps](installation.md),
    and stop before you clone PROTEUS. Since your home folder is capped at 9GB, install
@@ -199,7 +198,10 @@ Modify the following variables according to your needs :
 
 ``` executable = /dataserver/users/formingworlds/lania/mscthesis/results/testscript.py```
 
-- **`arguments`**: Update the path to the config file for your PROTEUS simulation. If using `tools/grid_proteus.py`, modify the entire command accordingly. If you want to run another (python) script, you can modify the ```arguments``` line with the absolute path to your input and output directory :
+- **`arguments`**. Set the absolute path to the configuration file.
+  For a grid, replace `proteus start --config` and its file path with `proteus grid -c input/example.grid.toml`.
+  Replace the example path with the absolute path to your grid file.
+  For a separate Python script, use the arguments that the script expects.
 
 ``` arguments = -input [absolute path to input file] -outputdirectory [absolute path to output directory]```
 

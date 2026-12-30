@@ -11,7 +11,7 @@ step-by-step guide or the advice below,
 
 | Error / symptom | Section |
 |---|---|
-| `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
+| `Aragog retry ladder exhausted` / a rejected T_core jump on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
@@ -53,15 +53,22 @@ step-by-step guide or the advice below,
 
 ### Numerically fragile coupled runs {#numerically-fragile-coupled-runs}
 
-Some coupled atmosphere-interior-outgassing configurations occasionally fail with messages such as `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted` or with warnings about T_core jumping >1500 K despite Aragog reporting `status=0`. The same config may succeed on one launch and fail on the next.
+A coupled run can stop with `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted`.
+PROTEUS checks the core temperature after a successful solve (`status=0`) or an event that advances time (`status=1`).
+It rejects the step if the final temperature or the reported maximum change is non-finite.
 
-The cause is sub-1e-7 floating-point noise in JAX/XLA reduction order that compounds through Aragog's tight tolerances and lands the solver on a wrong P-S branch within ~15 iterations.
+If the temperature at the core-mantle boundary was positive at the start of the step, PROTEUS also limits the change during that step.
+It uses the largest change that Aragog reports during the solve, or the absolute difference between the endpoints if Aragog supplies no maximum.
+PROTEUS rejects a change above `max(3000, 1500 * planet.mass_tot)` K, with the planet mass in Earth masses.
 
-Workaround: launch PROTEUS with `--deterministic`:
+Check the last rejected step in the log. Exhaustion of the retries alone does not identify the cause.
+If identical launches give different results, try `--deterministic` to reduce sensitivity to the order of floating-point operations.
+Replace `input/all_options.toml` with your configuration file.
 
 ```bash
-nohup proteus start -c <cfg.toml> --offline --deterministic \
-    > output/<run>/launch.log 2>&1 & disown
+mkdir -p output
+nohup proteus start -c input/all_options.toml --offline --deterministic \
+    > output/launch.log 2>&1 &
 ```
 
 The flag intercepts itself in `sys.argv` *before* any heavy imports, sets `JAX_ENABLE_X64=1` and `XLA_FLAGS=--xla_cpu_enable_fast_math=false`, and self-re-execs once. PROTEUS already pins BLAS thread counts at import time; `--deterministic` adds the JAX/XLA layer that BLAS pinning alone does not cover.
@@ -72,14 +79,25 @@ For broader convergence problems, see [stabilising simulations](stabilise_run.md
 
 ### The CMB closure check of Aragog fails {#the-cmb-closure-check-of-aragog-fails}
 
-With `interior_energetics.aragog.core_bc = "energy_balance"`, `"gradient"` or `"core_module"`, Aragog checks the heat budget at the core-mantle boundary (CMB) after each call; `"quasi_steady"` and `"bower2018"` have no such check. With `"energy_balance"` or `"gradient"`, the change of the core heat in the call must match the heat that crossed the CMB. With `"core_module"`, the CMB node must follow the change of the core top. A miss above the bound of the check gives a warning. A miss above 10 times that bound, or a slope (dT/dS)_P of the CMB node that is not finite and positive, raises `CMBClosureError`.
+The setting `interior_energetics.aragog.core_bc` determines which check Aragog makes at the core-mantle boundary (CMB).
 
-PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with the message of Aragog. It keeps the interior state of the previous step for this step, sets the energy columns of the call to 0, and goes on with the other modules. Three failed Aragog calls in a row stop the run. The retry ladder does not run for this error.
+- With `"energy_balance"` or `"gradient"`, the change in core heat must match the heat transferred through the CMB.
+- With `"core_module"`, the CMB node must follow the temperature change at the top of the core.
+- With `"quasi_steady"` or `"bower2018"`, Aragog skips this check.
+
+A residual above the solver bound gives a warning. A residual above 10 times the bound triggers a closure error.
+For this error, Aragog can repeat the call once at `rtol = 1e-10` if the original `rtol` was at least `1e-9`.
+The repeat must finish and pass the check. Its absolute residual must be at most 10 times the original bound and at most 10 times the new bound.
+An invalid CMB node slope (non-positive or non-finite) does not trigger this repeat.
+
+If Aragog passes a `CMBClosureError` to PROTEUS, the driver logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with the message of Aragog. It keeps the interior state of the previous step for this step, sets the energy columns of the call to 0, and goes on with the other modules. Three failed Aragog calls in a row stop the run. The retry ladder does not run for this error.
 
 What to check, by the message of Aragog:
 
 - `node slope (dT/dS)_P = ...`: the CMB node is in a part of the P-S tables where the temperature does not rise with entropy, or the slope there is not a number. Compare the temperature or entropy in the message with the range of the tables at the CMB pressure.
-- `ledger miss ... is above 10x the solver bound`: in this call, the change of the core heat and the heat that crossed the CMB differ (the miss) by more than 10 times the bound of the check (the solver bound of the message). The bound is the sum of 3 errors:
+- `ledger miss ... is above 10x the solver bound`: the absolute residual exceeds 10 times its bound.
+  Three errors contribute to the bound for the heat balance.
+
     - the error that the solver tolerance allows at the CMB node,
     - the error of the tabulated slope there,
     - the error of the time integral of the CMB heat.
@@ -145,15 +163,20 @@ Report the failed interval and step count with these files so the solver call ca
 `proteus start --resume` stops with a message naming columns the run's `runtime_helpfile.csv` does not carry:
 
 ```text
-Helpfile 'output/<run>/runtime_helpfile.csv' was written before 3 column(s)
-of the current output schema existed: R_xuv, T_xuv, g_xuv.
+Helpfile 'output/<run>/runtime_helpfile.csv' was written before 1 column(s)
+of the current output schema existed that carry physical state and cannot
+be reconstructed: R_xuv.
 Run this configuration again from t=0, or read this run with the PROTEUS
 version that wrote it.
 ```
 
-PROTEUS records one column per output quantity, and a resumed run reads its starting state from the last line of that file. A run paused before a quantity was added holds no value for it, so the run stops.
+A missing required column stops the restart unless the reader defines a default.
+The reader fills missing diagnostic columns, selected restart fields and columns for solid trapping, the lid seal and condensates with zero.
+For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, a zero discards the history before the restart.
+Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them.
+Once it can read the table, PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 
-Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. There is deliberately no option to continue anyway. The absent columns cannot be filled with a placeholder, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.
+Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.
 
 `proteus observe` and `proteus offchem` are held to a smaller set of columns, because reading a stored run to synthesise an observation or run offline chemistry touches only a small part of the schema. An archived run stays postprocessable after a schema addition it never used, and stops only when a column those commands actually read is absent. When that happens, the practical remedy for a run that is expensive or no longer possible to reproduce is the second one: check out the PROTEUS version the run was launched with and postprocess it under that version. Re-running from `t = 0` under current code does not reproduce the archived run, it produces a different one.
 
