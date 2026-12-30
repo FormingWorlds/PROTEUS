@@ -957,7 +957,7 @@ class Proteus:
             # An older Aragog drops the temperature/entropy caps before they
             # reach the solver; record the disabled sentinel for a dropped
             # cap so the snapshot does not claim a cap the run never used.
-            unsupported = _unsupported_energy_fields()
+            unsupported = _unsupported_energy_fields(self.config)
             for field, resolve in (
                 ('phi_step_cap', _effective_phi_step_cap),
                 ('temperature_step_cap', _effective_temperature_step_cap),

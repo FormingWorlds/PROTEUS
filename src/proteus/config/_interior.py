@@ -10,6 +10,7 @@ from attrs.validators import ge, gt, in_, le, lt, optional
 from ._converters import none_if_none
 
 _TOL_UNSET = -1.0
+PHASE_BOUNDARY_MAX_STEP_YR = 100.0
 
 
 def default_rtol(module: str) -> float:
@@ -746,37 +747,31 @@ class Aragog:
     infinity is rejected too."""
 
     phase_boundary_entropy_margin: float = field(default=200.0, validator=gt(0))
-    """Phase-boundary proximity band [J/kg/K] within which a staggered cell
-    counts as near a solidus or liquidus crossing, tightening the integrator
-    max_step so CVODE resolves the stiff two-phase RHS across the boundary.
-    This is a solver-accuracy control, not a cosmetic step-size setting: at the
-    default it reproduces the fixed band and the converged trajectory is
-    unchanged, but lowering it below the default can under-resolve a real
-    phase crossing and shift the converged state, because CVODE's local error
-    control can accept an over-large step across the near-discontinuous RHS.
-    Keeping the default reproduces current behaviour, and modestly widening the
-    band does not move a converged result because tighter steps only refine an
-    adaptive integrator; but a value orders of magnitude above the default makes
-    every cell count as near a boundary at all times, so every call runs under
-    the phase-boundary step control: with phase_boundary_cap = 'fixed' that clamps
-    the integrator to 1 yr steps (versus 100 yr otherwise) and stalls the run, and
-    with 'rate' every call runs as CVODE segments with max_step between 1 and
-    100 yr. Keep the band of order a few hundred J/kg/K. Default 200.0,
-    matching Aragog's own default;
-    a positive value is required (0 or negative is not a valid disabled state
-    for a proximity band)."""
+    """Entropy distance [J/kg/K] within which a cell counts as near the solidus
+    or liquidus. The default is 200 J/kg/K. If the band is too narrow, CVODE
+    can step over a phase change. If it is too wide, the solver can apply
+    the phase boundary policy on every call, even far from a transition."""
 
     phase_boundary_cap: str = field(
         default='rate',
         validator=in_(('fixed', 'rate')),
     )
-    """Phase-boundary step-size policy: 'fixed' tightens max_step to 1 yr
-    whenever any cell is near or inside the two-phase band; 'rate' (default) uses
-    event-driven CVODE segments with max_step scaled by approach time to the
-    nearest phase boundary, clipped to [1, 100] yr. 'rate' needs the CVODE solver
-    and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its
-    accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above
-    1e-7."""
+    """Step policy near or inside the two-phase band. With 'fixed', the limit
+    is 1 yr. With 'rate' (default), Aragog estimates the time to a phase boundary
+    at the start of each CVODE segment. With melt present, the limit is 10% of
+    that time, bounded below by 1 yr and above by phase_boundary_max_step_yr.
+    Without CVODE, or with core_bc = 'gradient', Aragog logs the fallback to 1 yr.
+    The accuracy tests use rtol 1e-8 and the default upper bound. Aragog warns
+    once per solver for rtol above 1e-7."""
+
+    phase_boundary_max_step_yr: float = field(
+        default=PHASE_BOUNDARY_MAX_STEP_YR,
+        validator=[_finite_number, ge(100), le(10000)],
+    )
+    """Upper bound [yr] on the rate estimate while melt is present and on step
+    increases between events. A fully solid column can start a segment above
+    this bound. The fixed policy keeps its 1 yr limit. If the installed Aragog
+    lacks this option, only the default of 100 yr is valid."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute tolerance [m] on the change between successive radius estimates
