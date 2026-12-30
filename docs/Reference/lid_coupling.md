@@ -122,15 +122,16 @@ A run with the lid model on stops with an error where the skin has no thickness 
 A lid that opens can leave a cold remnant below the open melt. No heat profile of Aragog describes this remnant, so its surface flux is not known.
 
 - `lid_remnant_time`: the time of these states in the step, in years.
-- `lid_remnant_heat`: the largest heat outside the profile in the step, in J m$^{-2}$.
+- `lid_remnant_heat`: the largest heat outside the profile so far of the remnant at the end of the step, in J m$^{-2}$; 0 without a remnant there.
+- `lid_lost_heat`: the heat that the remnants gain in the step above their largest heat before, in J m$^{-2}$.
 
-PROTEUS multiplies the heat of each step by the surface area that the step ran on and adds the steps. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps counts in each of them, so the sum is an upper bound.
+PROTEUS multiplies `lid_lost_heat` of each step by the surface area that the step ran on and adds the steps. The run stops with an error when this sum exceeds 0.1 % of the net heat that the planet lost through its surface. A remnant that lives over several steps adds only what it gains, so the sum does not depend on the length of the steps. A resumed run goes on from `lid_remnant_heat` of its last row.
 
-Every step compares the sum of all rows. The run can therefore stop in a step without a remnant, when the planet gains heat and its net loss falls. A planet that gained heat over the run counts as having lost none, and any remnant then stops the run. No setting changes the limit.
+Every step compares the sum of all rows. The run can therefore stop in a step without a remnant, when the planet gains heat and its net loss falls. A planet that gained heat over the run counts as having lost none, and any remnant then stops the run. A remnant also stops the run where its heat, its area or the heat loss of a step is not a finite number. No setting changes the limit.
 
 ### Lost lid
 
-A lid is lost when it becomes such a remnant, whatever its cover was before. Aragog compares the largest heat of the remnant, until it is gone, with the heat capacity of the top cell. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row with its snapshots, which is an earlier one when `params.out.write_mod` is above 1. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids in the step where they are lost, `lid_lost_heat` gives the sum of their largest heats in J m$^{-2}$, and the log names the age and the cover before each loss. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
+A lid is lost when it becomes such a remnant, whatever its cover was before. At every accepted state of the solver Aragog compares the heat of the remnant with the heat capacity of the top cell, which falls as the cell freezes. If the heat can change the temperature of that cell by more than 5 K, the run stops at once with an error, and the last saved row still has the lid. A resume starts from the last row, or from an earlier one if the last row has no snapshots. No setting changes the limit. Below the limit the run goes on: `lid_lost` counts these lids in the step where they are lost, and the log names the age and the cover before each loss. See [the Aragog page on the lid](https://proteus-framework.org/aragog/Explanations/surface_lid.html#a-thick-crust-that-is-lost).
 
 ### Structure update under a lid
 

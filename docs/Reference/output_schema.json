@@ -1441,7 +1441,7 @@
     {
       "name": "lid_remnant_heat",
       "unit": "J m-2",
-      "description": "largest heat of a cold lid remnant outside the lid profile over the accepted states of the step; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost",
+      "description": "largest heat outside the lid profile so far of the cold lid remnant at the end of the step, 0 without one; a resume goes on from it",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1451,7 +1451,7 @@
         },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
-          "condition": "interior_energetics.module = \"aragog\""
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
         }
       ],
       "consumers": [
@@ -1481,7 +1481,7 @@
     {
       "name": "lid_lost_heat",
       "unit": "J m-2",
-      "description": "sum of the largest heat outside the lid profile of each lid counted in lid_lost",
+      "description": "heat outside the lid profile that cold lid remnants gained in the step, above their largest heat before; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1494,7 +1494,9 @@
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "interior_energetics"
+      ],
       "consumers_possible": []
     },
     {

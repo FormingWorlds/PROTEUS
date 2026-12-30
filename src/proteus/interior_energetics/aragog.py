@@ -588,11 +588,14 @@ def _lid_onset_out(interior_o) -> float:
 
 
 def _lid_out(out, name: str) -> float:
-    """Lid value ``name`` of a solver output as a float, 0 where it is NaN or absent.
+    """Lid value ``name`` of a solver output as a float, 0 where it is absent.
 
-    An Aragog without the sub-grid lid has no lid fields; its rows then read as no lid.
+    Without a live lid NaN reads as 0 too. A NaN of a live lid stays, so that the check before
+    the atmosphere call stops the run.
     """
-    return float(np.nan_to_num(float(getattr(out, name, np.nan))))
+    value = float(getattr(out, name, 0.0))
+    live = float(getattr(out, 'lid_delta', 0.0)) > 0.0
+    return value if live or not np.isnan(value) else 0.0
 
 
 def _surface_temperature_of_row(hf_row: dict) -> float | None:
@@ -975,6 +978,7 @@ class AragogRunner:
                         dirs['output'],
                         hf_row['Time'],
                         cover=hf_row.get('lid_weight'),
+                        remnant=hf_row.get('lid_remnant_heat', 0.0),
                     )
                     solver.set_initial_entropy(S_snap)
                     log.info(
@@ -1052,9 +1056,7 @@ class AragogRunner:
             getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
         )
         if remelted:
-            solver._solution = state_solution(
-                solver._S0, hf_row['Time'], hf_row.get('lid_weight')
-            )
+            solver._solution = state_solution(solver._S0, hf_row['Time'], hf_row)
         try:
             solver.reset()
         finally:
@@ -1134,9 +1136,7 @@ class AragogRunner:
         solver = interior_o.aragog_solver
         previous = getattr(solver, '_solution', None)
         try:
-            solver._solution = state_solution(
-                solver._S0, hf_row['Time'], hf_row.get('lid_weight')
-            )
+            solver._solution = state_solution(solver._S0, hf_row['Time'], hf_row)
             AragogRunner._apply_structure_update(config, hf_row, interior_o, dt, hf_all=hf_all)
         finally:
             solver._solution = previous
@@ -2613,9 +2613,7 @@ class AragogRunner:
         except Exception:
             # The row of this step is skipped or the run stops: the solver holds the state
             # the call started from, and a snapshot of the end state does not stay on disk.
-            solver._solution = state_solution(
-                S0_entry, hf_row['Time'], hf_row.get('lid_weight')
-            )
+            solver._solution = state_solution(S0_entry, hf_row['Time'], hf_row)
             if snap['progress'] is not None:  # a row that is not written books no stall entry
                 interior_o.aragog_step_progress = list(snap['progress'])
             if written is not None:
@@ -3257,7 +3255,8 @@ class AragogRunner:
             'lid_T_surface': _lid_out(out, 'lid_T_surface'),
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
-            'lid_weight_max': _lid_out(out, 'lid_weight_max'),
+            # NaN without an energy replay of the step
+            'lid_weight_max': float(np.nan_to_num(_lid_out(out, 'lid_weight_max'))),
             'lid_remnant_time': _lid_out(out, 'lid_remnant_time'),
             'lid_remnant_heat': _lid_out(out, 'lid_remnant_heat'),
             'lid_lost': _lid_out(out, 'lid_lost'),
@@ -3496,16 +3495,18 @@ def discard_snapshot(output_dir: str, time: float) -> bool:
     return True
 
 
-def state_solution(
-    state: np.ndarray, time: float, cover: float | None = None
-) -> OptimizeResult:
+def state_solution(state: np.ndarray, time: float, row: dict | None = None) -> OptimizeResult:
     """A one-column Aragog solution that holds a solver state vector at ``time`` [yr].
 
     Aragog reads its solution by attribute and by ``.get``, as on an OptimizeResult.
-    ``y`` shares its memory with a float64 ``state``. ``cover`` is the lid area fraction [0, 1]
-    of the state; Aragog takes a live lid without one as closed.
+    ``y`` shares its memory with a float64 ``state``. ``row`` is the helpfile row of the state:
+    its ``lid_weight`` [1] is the lid cover, and a cold remnant goes on from its
+    ``lid_remnant_heat`` [J m-2]. Aragog takes a live lid without a cover as closed.
     """
-    known = {} if cover is None else {'lid_cover': float(cover)}
+    row = row or {}
+    known = {'lid_remnant_heat': float(row.get('lid_remnant_heat', 0.0))}
+    if 'lid_weight' in row:
+        known['lid_cover'] = float(row['lid_weight'])
     return OptimizeResult(
         **known,
         y=np.asarray(state, dtype=float).reshape(-1, 1),
@@ -3738,7 +3739,7 @@ def _snapshot_top_cell(output_dir: str, time: float) -> tuple[float, float] | No
 
 
 def restore_lid_start(
-    solver, output_dir: str, time: float, *, cover: float | None = None
+    solver, output_dir: str, time: float, *, cover: float | None = None, remnant: float = 0.0
 ) -> None:
     """Hand the sub-grid lid of the snapshot at ``time`` to the solver on resume.
 
@@ -3759,16 +3760,20 @@ def restore_lid_start(
         Time of the snapshot [yr].
     cover : float or None
         Final lid area fraction [0, 1] from the matching row. This selects the
-        stable surface of a live lid when the balance has two stable roots, and
-        Aragog checks the loss of a closed lid. Without it a live lid is closed.
+        stable surface of a live lid when the balance has two stable roots.
+        Without it a live lid is closed.
+    remnant : float
+        ``lid_remnant_heat`` [J m-2] of the matching row. A cold remnant in the snapshot goes on
+        from it; with 0 it counts as a lid that is lost now.
 
     Raises
     ------
     ValueError
         For a stored lid that ``set_initial_lid`` refuses: a thickness at or
         below 0 other than the handed-over ``(0, 0)``, a negative hand-over
-        time, a hand-over time with a live lid or an invalid area fraction; and
-        for a mass of the top cell that is not finite and above 0.
+        time, a hand-over time with a live lid, an invalid area fraction or a
+        remnant heat that is not finite and >= 0; and for a mass of the top cell
+        that is not finite and above 0.
     """
     if not getattr(solver, '_n_lid', 0):
         return
@@ -3788,7 +3793,12 @@ def restore_lid_start(
     t_ho, _ = _snapshot_scalar(output_dir, time, 'lid_handover_time_state')
     try:
         solver.set_initial_lid(
-            delta, E_lid, float('nan') if t_ho is None else t_ho, cover=cover, cell=cell
+            delta,
+            E_lid,
+            float('nan') if t_ho is None else t_ho,
+            cover=cover,
+            cell=cell,
+            remnant=remnant,
         )
     except ValueError as e:
         raise ValueError(

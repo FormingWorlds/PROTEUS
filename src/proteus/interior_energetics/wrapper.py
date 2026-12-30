@@ -131,7 +131,6 @@ _ARAGOG_CALL_KEYS = (
     'step_dE_core_J',
     'step_dE_struct_core_J',
     'lid_remnant_time',
-    'lid_remnant_heat',
     'lid_lost',
     'lid_lost_heat',
     'lid_weight_max',
@@ -2143,8 +2142,21 @@ def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: 
     return remelt_entropy(S_end, S_molten, w)
 
 
+def _record_stop(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
+    """Write status 21 with ``reason`` and, with ``save_history``, the accepted rows ``hf_all``."""
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    UpdateStatusfile(dirs, 21, reason=reason)
+    if save_history and hf_all is not None and not hf_all.empty:
+        WriteHelpfileToCSV(dirs['output'], hf_all)
+
+
 def guard_t_magma_clip(
-    dirs: dict, hf_row: dict, prev_weight: float, clipped_from: float
+    dirs: dict,
+    hf_all: pd.DataFrame | None,
+    hf_row: dict,
+    clipped_from: float,
+    save_history: bool = True,
 ) -> None:
     """Stop a run whose step clipped a rise of ``T_magma`` while a lid acted, else flag the row.
 
@@ -2152,13 +2164,15 @@ def guard_t_magma_clip(
     ----------
     dirs : dict
         Run directories; the stop writes status 21.
+    hf_all : pandas.DataFrame or None
+        Rows of the steps before; the last one is the start of the step.
     hf_row : dict
         Current helpfile row, with ``Time`` and, from the interior, ``lid_weight`` and
         ``lid_weight_max``; ``T_magma_clipped`` is set to 1 on it.
-    prev_weight : float
-        Lid weight of the row before, the start of the step.
     clipped_from : float
         ``T_magma`` [K] of the step before the clip.
+    save_history : bool
+        Save ``hf_all`` at the stop.
 
     Raises
     ------
@@ -2172,28 +2186,25 @@ def guard_t_magma_clip(
     failed solve, fewer than 2 stored points, or no entropy table), Aragog gives NaN and the row
     stores 0, so the guard sees only the weights at the start and the end of the step.
     """
-    weights = (prev_weight, hf_row.get('lid_weight', 0.0), hf_row.get('lid_weight_max', 0.0))
+    before = {} if hf_all is None or hf_all.empty else hf_all.iloc[-1]
+    weights = (
+        before.get('lid_weight', 0.0),
+        hf_row.get('lid_weight', 0.0),
+        hf_row.get('lid_weight_max', 0.0),
+    )
     w = max(float(np.nan_to_num(float(x))) for x in weights)
     if w > 0.0:
-        UpdateStatusfile(dirs, 21)
-        raise RuntimeError(
+        reason = (
             f'T_magma clip from {float(clipped_from):.2f} K at t = {float(hf_row["Time"]):.6e} yr '
             f'in a step with a live lid (largest lid weight {w:.4g})'
         )
+        _record_stop(dirs, hf_all, reason, save_history)
+        raise RuntimeError(reason)
     hf_row['T_magma_clipped'] = 1
 
 
 # Largest heat of the lid remnants over a run, relative to the heat that the planet lost.
 LID_REMNANT_SHARE = 1.0e-3
-
-
-def _record_stop(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
-    """Write status 21 with ``reason`` and, with ``save_history``, the accepted rows ``hf_all``."""
-    from proteus.utils.coupler import WriteHelpfileToCSV
-
-    UpdateStatusfile(dirs, 21, reason=reason)
-    if save_history and hf_all is not None and not hf_all.empty:
-        WriteHelpfileToCSV(dirs['output'], hf_all)
 
 
 def guard_lid_remnant(
@@ -2203,15 +2214,15 @@ def guard_lid_remnant(
 
     A lid that opens can leave a remnant below open melt that no heat profile of Aragog
     describes. Its heat stays in the lid energy, but its surface flux is not known. A run
-    without a remnant passes. A remnant that lives over several steps counts in each of them on
-    purpose, so the sum is an upper bound.
+    without a remnant passes. A step counts the heat that its remnants gain above their largest
+    heat before, so the sum does not depend on the number of steps that a remnant lives.
 
     Parameters
     ----------
     dirs : dict
         Run directories; the stop writes status 21.
     hf_all : pandas.DataFrame or None
-        Rows of the steps before, with ``lid_remnant_heat`` [J m-2], ``R_int`` [m] and
+        Rows of the steps before, with ``lid_lost_heat`` [J m-2], ``R_int`` [m] and
         ``step_dE_F_int_J`` [J], the surface heat of the step, positive into the mantle.
     hf_row : dict
         Current row, with the same columns.
@@ -2222,29 +2233,33 @@ def guard_lid_remnant(
     ------
     RuntimeError
         Where the sum of the heat over all steps, each at its own surface area, exceeds
-        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none, and a
-        remnant in a row without a radius stops the run.
+        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none. A remnant
+        also stops the run where its heat, its area or the loss of a step is not known.
     """
+    past = pd.DataFrame() if hf_all is None else hf_all
+    none = np.zeros(len(past))
 
     def with_now(before, now):
         """A column of the run with this step at its end."""
         return np.append(before, now).astype(float)
 
-    past = pd.DataFrame() if hf_all is None else hf_all
-    none = np.zeros(len(past))
     radius = with_now(past.get('R_int', none), hf_row.get('R_int', 0.0))
-    heat = with_now(past.get('lid_remnant_heat', none), hf_row.get('lid_remnant_heat', 0.0))
+    heat = with_now(past.get('lid_lost_heat', none), hf_row.get('lid_lost_heat', 0.0))
     flow = with_now(past.get('step_dE_F_int_J', none), hf_row.get('step_dE_F_int_J', 0.0))
+    on = heat != 0.0  # NaN is not 0
+    if not on.any():
+        return
     # The structure update of a step comes after it: the step ran on the radius of the row before.
     radius = np.r_[radius[:1], radius[:-1]]
-    heat = np.nan_to_num(heat)
-    held = float(np.sum(4.0 * np.pi * radius[heat > 0.0] ** 2 * heat[heat > 0.0]))
-    lost = max(0.0, -float(np.nansum(flow)))
-    if not held <= LID_REMNANT_SHARE * lost:
+    held = float(np.sum(4.0 * np.pi * radius[on] ** 2 * heat[on]))
+    lost = -float(np.sum(flow))
+    known = np.all(radius[on] > 0.0) and np.isfinite(lost)
+    if not (known and held <= LID_REMNANT_SHARE * max(0.0, lost)):
         reason = (
             f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J at '
             f'the step from t = {float(hf_row["Time"]):.6e} yr ({heat[-1]:.4g} J m-2 in this '
-            f'step), above {LID_REMNANT_SHARE:g} of the {lost:.4g} J that the planet lost'
+            f'step), above {LID_REMNANT_SHARE:g} of the {lost:.4g} J that the planet lost, or '
+            'one of the 2 is not known'
         )
         _record_stop(dirs, hf_all, reason, save_history)
         raise RuntimeError(reason)
@@ -2259,6 +2274,7 @@ LID_COLUMNS = (
     'lid_T_base',
     'lid_T_node',
     'lid_weight_max',
+    'lid_remnant_heat',
 )
 
 
@@ -2854,6 +2870,7 @@ def run_interior(
             interior_o._spider_cumulative_time += dtswitch
             interior_o.dt = dtswitch
             update_gravity(hf_row)  # the kept row can come from an older helpfile
+            hf_row['T_magma_clipped'] = 0
             return
         sim_time, output = ReadSPIDER(
             dirs,
@@ -3037,10 +3054,7 @@ def run_interior(
                 log.warning('Prevented large increase to T_magma!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_magma'])
                 guard_t_magma_clip(
-                    dirs,
-                    hf_row,
-                    float(hf_all.iloc[-1].get('lid_weight', 0.0)),
-                    hf_row['T_magma'],
+                    dirs, hf_all, hf_row, hf_row['T_magma'], save_history_on_error
                 )
                 hf_row['T_magma'] = T_magma_prev + dT_delta_magma
                 hf_row['Phi_global'] = Phi_global_prev

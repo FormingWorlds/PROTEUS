@@ -512,8 +512,9 @@ def test_run_interior_guards_the_t_magma_clip_of_a_lid_step(
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
     ):
         if stops:
+            call = config, hf_all, hf_row, interior_o, MagicMock()
             with pytest.raises(RuntimeError, match=r'T_magma clip from 3500\.00 K'):
-                run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
+                run_interior({}, *call, verbose=False, save_history_on_error=False)
             assert [c.args[1] for c in status.call_args_list] == [21]
         else:
             run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
