@@ -184,6 +184,8 @@ $$
 q = \frac{dT_\mathrm{surf}}{dT_\mathrm{magma,call}} = G(J^{-1})_{nn}.
 $$
 
+The Jacobian comes from central differences. Their temperature step is half the distance between two entries of the Planck table that AGNI prepares, 3.4 K at 1490 K. SOCRATES interpolates this table linearly, and at this step the interpolation errors at the two ends of each difference cancel. A much smaller step can make the slope wrong by a factor of 2, if an entry of the table lies inside it.
+
 The row stores $q$ in `lid_surface_share` and $G(1-q)$ in `F_atm_slope`. The lid divides the latter by $q$ to obtain $F'$. It uses the conductance of the atmosphere solve even if the mesh changes before the next interior step. For a transparent column the surface derivative is $4F_\mathrm{olr}/T_\mathrm{surf}$, with $F_\mathrm{olr}$ the outgoing thermal flux in W m$^{-2}$.
 
 - A share above one gives a negative response. The code limits the share to one and uses a zero slope.

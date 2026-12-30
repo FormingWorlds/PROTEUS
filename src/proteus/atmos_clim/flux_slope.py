@@ -5,8 +5,8 @@ from __future__ import annotations
 import math
 from functools import cache
 
-# The Jacobian comes from the central differences of the AGNI solver, with its default step and
-# relaxation arguments, at the composition of the solution.
+# The Jacobian comes from the central differences of the AGNI solver at the composition of the
+# solution. The notes of ``lid_column_tangent`` give the reason for the step.
 _JULIA = """
 module ProteusFluxSlope
 import AGNI, LinearAlgebra
@@ -17,7 +17,11 @@ function surface_share(atmos; latent, convect, sens, cond)
     # AGNI takes these by position; with sol_type 2 the unknowns end with T_surf
     central, order, sol_type, deep = true, 2, 2, true
     oceans, chem, rainout = false, false, false  # AGNI reads them only with compose_jac
-    easy_sf, tmp_pad, fd_rel, fd_abs, compose_jac = 1.0, 5.0, 1e-4, 1e-5, false
+    easy_sf, compose_jac = 1.0, false
+    # half a node spacing of the Planck table in log T; tmp_pad only caps the step
+    low, high = AGNI.spectrum.THERMAL_MIN, AGNI.spectrum.THERMAL_MAX
+    spacing = log(high / low) / floor((high - low) / AGNI.spectrum.THERMAL_STP)
+    fd_rel, fd_abs, tmp_pad = tanh(spacing / 2), 0.0, Inf
     n = atmos.nlev_c + 1
     x = Float64[atmos.tmp[1:n-1]; atmos.tmp_surf]
     J, r = zeros(n, n), zeros(n)
@@ -70,6 +74,12 @@ def lid_column_tangent(atmos, agni, output: dict) -> tuple[float, float]:
     -----
     Only the last residual F - G (T_melt - T_surf) contains T_melt. Its Jacobian
     gives the surface share q = G [J^-1]_nn and the slope G (1 - q).
+    SOCRATES interpolates the Planck function linearly between temperatures that AGNI spaces
+    evenly in log T (6.8 K apart at 1490 K). A temperature step of half this spacing puts both
+    ends of the central difference at the same place between 2 nodes, where the interpolation
+    errors cancel. A small step near a node makes the slope of the surface wrong by up to a
+    factor of 2, because the ground and the lowest cell exchange about 1e5 times more heat per
+    kelvin than the column loses.
     A transparent column has the black body slope in series with G.
     A share of zero marks an unavailable derivative. A share of one gives a
     measured slope of zero.
