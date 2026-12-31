@@ -6,6 +6,7 @@ In steps 1 to 5 you run a planet with a steam atmosphere twice, with and without
 You then read how much light of each wavelength band leaves the planet.
 The run without Rayleigh scattering has none at any wavelength, not only in the 4 ultraviolet bands where PROTEUS sets the coefficients itself.
 In step 6 you run a planet with a carbon monoxide atmosphere twice, without and with the option that lets CO scatter light.
+In step 7 you add 2 options for the light in dense gas.
 [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light) explains the physics.
 
 ## Prerequisites
@@ -250,6 +251,68 @@ after 1062 yr: ground 2931 K
 - **Light below 383 nm.** CO$_2$ scatters short wavelengths more strongly than long ones, and hot CO also absorbs them. So even without the option, less than 10 % of this light leaves.
 
 The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) compares the coefficients with measurements.
+
+## Step 7: dense gas
+
+In dense gas the molecules cannot come close to each other. Their light waves then partly cancel, and the gas scatters less light per kilogram. The refractive index also rises above 1. How much more heat does the steam planet of step 1 lose?
+
+Two options of `[atmos_clim.agni]` include this: `dense_scattering` and `refraction`. Both are off by default. [Scattering and refraction in dense gas](../Explanations/model.md#scattering-and-refraction-in-dense-gas) explains them.
+This script writes the configuration with both options:
+
+```python
+import tomlkit
+
+cfg = tomlkit.parse(open('input/tutorials/tutorial_scattering.toml').read())
+cfg['params']['out']['path'] = 'tutorial_scattering_dense'
+cfg['atmos_clim']['agni'].update(dense_scattering=True, refraction=True)
+open('input/tutorials/tutorial_scattering_dense.toml', 'w').write(tomlkit.dumps(cfg))
+```
+
+```console
+proteus start -c input/tutorials/tutorial_scattering_dense.toml
+```
+
+This block compares the run with the one of step 2. It also prints the 2 numbers that AGNI uses in each layer: the factor on the scattering and the squared refractive index.
+
+```python
+from pathlib import Path
+
+import netCDF4
+import pandas as pd
+
+for name in ('tutorial_scattering', 'tutorial_scattering_dense'):
+    rows = pd.read_csv(Path('output') / name / 'runtime_helpfile.csv', sep=r'\s+')
+    row = rows[rows['Time'] >= 1].iloc[0]
+    print(f'{name}: ground {row["T_surf"]:.0f} K, heat loss {row["F_atm"]:.0f} W m-2')
+snapshot = min(
+    Path('output/tutorial_scattering_dense/data').glob('*_atm.nc'),
+    key=lambda f: float(f.name.split('_')[0].replace('p', '.')),
+)
+print('pressure [bar]  temperature [K]  scattering factor  squared index')
+with netCDF4.Dataset(snapshot) as ds:
+    p, tmp = ds['p'][:] / 1e5, ds['tmp'][:]
+    f, n2 = ds['scatter_fac'][:], ds['refract_sq'][:]
+for target in (1, 10, 100, 300, 1000):
+    i = abs(p - target).argmin()
+    print(f'{p[i]:14.1f} {tmp[i]:16.0f} {f[i]:18.3f} {n2[i]:14.3f}')
+```
+
+```text
+tutorial_scattering: ground 3500 K, heat loss 4657 W m-2
+tutorial_scattering_dense: ground 3500 K, heat loss 4780 W m-2
+pressure [bar]  temperature [K]  scattering factor  squared index
+           1.1             1263              1.000          1.000
+           7.3             1753              1.001          1.001
+          85.9             2599              1.000          1.005
+         295.5             3072              0.993          1.013
+         953.2             3500              0.965          1.036
+```
+
+- **Heat loss.** It rises from 4657 to 4780 W m$^{-2}$, by 2.6 %.
+- **Scattering.** At the ground the gas scatters 3.5 % less light than thin gas would.
+- **Refraction.** The squared index of 1.036 at the ground raises the heat flow of light there by 3.6 %.
+
+The effect is small, as 954 bar of gas at 3500 K is not very dense. At 10,000 bar and 3500 K, 1.7 times more light crosses a column of N$_2$: see [Light from thin to dense nitrogen](../Validation/atmos_clim/dense_gas.md#light-from-thin-to-dense-nitrogen).
 
 ## Where to go next
 
