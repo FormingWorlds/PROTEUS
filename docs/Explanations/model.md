@@ -312,13 +312,13 @@ $$
 n_\mathrm{r}^2 = \frac{1 + 2y}{1 - y} .
 $$
 
-With `refraction = true`, AGNI divides the mass of each layer in the transport of light by $n_\mathrm{r}^2$.
+With `refraction = true`, AGNI divides the mass of each layer in the transport of heat radiation by $n_\mathrm{r}^2$.
 In deep gas that is thick to light, the heat flow of light then grows by $n_\mathrm{r}^2$ at the same temperatures[^cite-kowalski2004].
-The option acts on the heat radiation and on the starlight.
 
 The division is exact for gas that is thick to light and for gas that only scatters.
 Between these limits a layer exchanges too little heat with the light. In [tests with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
-The direct beam of the star also becomes too weakly absorbed, but almost none of it reaches gas where $n_\mathrm{r}^2$ differs from 1.
+Starlight keeps the full mass of each layer.
+The index does not change how fast starlight fades with depth: a vertical beam does not bend, and in the equations of scattered light the index cancels.
 
 #### The density behind both options
 

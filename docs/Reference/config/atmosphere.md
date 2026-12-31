@@ -124,7 +124,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 |---|---|---|---|
 | `scatter_missing_gases` | bool | `false` | Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`. |
 | `dense_scattering` | bool | `false` | Change the Rayleigh scattering of dense gas with its structure factor, which often lowers it. Matters above about 1,000 bar. Acts on the gases that scatter, so CO, SO2, H2S, NH3 and S2 also need `scatter_missing_gases`. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas. |
-| `refraction` | bool | `false` | Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file, not `"greygas"`. |
+| `refraction` | bool | `false` | Include the refractive index of dense gas in the transport of heat radiation, which lets more heat through deep gas. Requires AGNI with a spectral file, not `"greygas"`. |
 | `spectral_file` | str or none | `none` | Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme. If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands. |
 | `load_all_opacities` | bool | `true` | Load the opacities of every gas in the spectral file into SOCRATES. If false, only the gases that PROTEUS models are loaded, which makes each radiative transfer calculation faster with spectral files that hold other gases. Has no effect with `chemistry = "eq"`, which loads every gas. |
 | `grey_opacity_lw` | float | `10.0` | Grey longwave opacity \[m2 kg-1\], used when `spectral_file='greygas'`. Must be > 0. |

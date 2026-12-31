@@ -801,8 +801,8 @@ config_version = "3.4"
         latent_heat           = false        # latent heat from condensation/evaporation
         thermo_functions      = true         # temperature-dependent thermodynamic properties
         scatter_missing_gases = false        # include CO, SO2, H2S, NH3 and S2 and adjust methane scattering
-        dense_scattering      = false        # reduce the Rayleigh scattering of dense gas
-        refraction            = false        # include the refractive index of dense gas
+        dense_scattering      = false        # change the Rayleigh scattering of dense gas
+        refraction            = false        # heat radiation: include the refractive index of dense gas
         spectral_file         = "none"       # AGNI spectral file path, or "greygas"; none = use spectral_group/bands
         grey_opacity_lw       = 10.0         # grey longwave opacity [m2/kg] (spectral_file = "greygas")
         grey_opacity_sw       = 1e-4         # grey shortwave opacity [m2/kg] (spectral_file = "greygas")

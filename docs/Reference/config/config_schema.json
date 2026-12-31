@@ -10644,7 +10644,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file, not `\"greygas\"`.",
+      "description": "Include the refractive index of dense gas in the transport of heat radiation, which lets more heat through deep gas. Requires AGNI with a spectral file, not `\"greygas\"`.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 2,

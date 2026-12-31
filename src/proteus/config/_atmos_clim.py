@@ -336,7 +336,7 @@ class Agni:
     dense_scattering: bool
         Change the Rayleigh scattering of dense gas with its structure factor, which often lowers it. Matters above about 1,000 bar. Acts on the gases that scatter, so CO, SO2, H2S, NH3 and S2 also need `scatter_missing_gases`. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.
     refraction: bool
-        Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file, not `"greygas"`.
+        Include the refractive index of dense gas in the transport of heat radiation, which lets more heat through deep gas. Requires AGNI with a spectral file, not `"greygas"`.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
