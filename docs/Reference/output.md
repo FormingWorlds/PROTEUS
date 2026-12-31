@@ -1433,7 +1433,7 @@ The minimum step was 100 yr (`params.dt.minimum`) plus $10^{-5}$ (`params.dt.min
 
 ## Synthetic observation CSV columns
 
-Files in `observe/` are tab-separated. They always contain:
+Files in `observe/` are tab-separated. The spectra (`*_synthesis.csv`) contain:
 
 - `Wavelength/um`
 - `None/ppm` (baseline spectrum with all included gases)
@@ -1443,10 +1443,15 @@ included:
 
 - `<SPECIES>_removed/ppm` for each leave-one-out run
 
+The telescope noise files (`observe.noise = "pandexo"`) contain `Wavelength/um`,
+`Depth/ppm`, `Error/ppm` and `Noisy/ppm`.
+
 ## Synthetic observation output files
 
 When `observe.module = "petitRADTRANS"`, PROTEUS writes CSV files to
-`observe/` for each composition source (`outgas`, `profile`, `offchem`).
+`observe/` for each composition source that `observe.source` selects (`all` selects
+`outgas`, `profile` and `offchem`). A source needs a composition and the atmosphere
+snapshot of the same time, or it gets no file.
 Files are named `transit_<source>_synthesis.csv` and
 `eclipse_<source>_synthesis.csv`.
 
@@ -1456,30 +1461,30 @@ The set of files is controlled by `observe.spectrum_type`:
 - `transit`: writes transit files only
 - `eclipse`: writes eclipse files only
 
-All CSV files are tab-separated with a one-line header. The first column is
+These files are tab-separated with a one-line header. The first column is
 always the wavelength grid; subsequent columns are depth values in ppm:
 
 | Column | Description |
 |--------|-------------|
 | `Wavelength/um` | Wavelength \[μm\] on a log-spaced grid |
-| `None/ppm` | Baseline depth \[ppm\] — all detected line species included |
-| `<SPECIES>_removed/ppm` | Depth \[ppm\] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
+| `None/ppm` | Baseline depth \[ppm\] with all included gases |
+| `<SPECIES>_removed/ppm` | Depth \[ppm\] without the opacity of `<SPECIES>` (one column per gas in the mixture, with at least 2 gases) |
 
-The number of `*_removed` columns varies depending on which species have
-opacity tables present in `$FWL_DATA/prt/input_data` and exceed the
-`clip_vmr` threshold at the time of the calculation.
+The number of `*_removed` columns varies with the gases that reach the
+`observe.clip_vmr` threshold at the time of the calculation. A gas without a line table in
+`$FWL_DATA/prt/input_data` has a column too.
 
-The `plot_spectra` diagnostic overlays all columns on a two-panel figure:
-the upper panel shows transit depths, the lower shows eclipse depths.
-The baseline (`None/ppm`) is drawn in black; each removed-species line is
-coloured by species identity.
+The `plot_spectra` diagnostic has 3 panels. The upper one shows the transit depth and
+the middle one the eclipse depth, both for the baseline (`None/ppm`). The lower one
+shows, for each gas, the baseline depth minus the depth without that gas. It uses the
+transit spectrum, or the eclipse spectrum if there is no transit spectrum.
 
 <figure markdown="span">
-  ![Example synthetic spectrum: transit and eclipse depth with per-species overlays](../assets/example_spectrum.png)
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light)
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum_dark.avif#only-dark)
   <figcaption><b>Example <code>plot_spectra</code> output.</b>
-  Upper panel: primary transit depth \[ppm\]. Lower panel: secondary eclipse depth \[ppm\].
-  The black line is the baseline (all species present); coloured lines show the spectrum
-  with each gas removed in turn.</figcaption>
+  Upper panel: transit depth \[ppm\]. Middle panel: eclipse depth \[ppm\]. Lower panel:
+  baseline depth minus the depth without each gas \[ppm\].</figcaption>
 </figure>
 
 ## Diagnostic plots

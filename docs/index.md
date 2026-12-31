@@ -98,14 +98,7 @@ Need the full picture? See the [get started guide](getting_started.md).
 
 ## Citation and credit
 
-If you make use of PROTEUS, please reference the scientific manuscripts
-outlined in the [Bibliography](Reference/bibliography.md), state the code
-version used, and include an acknowledgement. We provide a suggested
-acknowledgement in the [contributing page](Community/CONTRIBUTING.md#licensing-and-credit).
-To cite the software itself, use the Zenodo concept DOI
-[10.5281/zenodo.21358380](https://doi.org/10.5281/zenodo.21358380), which
-always resolves to the latest archived release; the Zenodo record for a
-specific release also carries its own version DOI.
+For PROTEUS, cite the [Journal of Open Source Software (JOSS) paper](https://joss.theoj.org/papers/10.21105/joss.09917) by Lichtenberg et al. (2026)[^cite-lichtenberg2026] and include an [acknowledgement](Community/CONTRIBUTING.md#how-to-cite-proteus). For each module you used, cite the papers its authors recommend (see the [bibliography](Reference/bibliography.md)). State your PROTEUS version (`proteus --version`). If [Zenodo](https://doi.org/10.5281/zenodo.21358380) lists that version, cite its DOI. The link opens the latest archived release.
 
 ## License
 
@@ -115,3 +108,5 @@ PROTEUS is released under the [Apache 2.0 license](https://github.com/FormingWor
     Different components within the PROTEUS framework carry different licenses. Please find information about the use of licenses within the PROTEUS framework on the website's [license page](https://proteus-framework.org/license/).
 
 </div>
+
+[^cite-lichtenberg2026]: T. Lichtenberg, H. Nicholls, M. Attia, L. Soucasse, P. Bos, M. Sastre, D. J. Bower, R. Calder, L. Cesario, E. Decocq, M. R. van Dijk, M. Farhat, M. Hammond, L. Janssen, T. Kimura, I. Kisvárdai, Y. Miguel, I. Panagiotou, F. C. Pascal, R. T. Pierrehumbert, E. Postolec, B. Riegler, S. Seager, O. Shorttle, S. Smeets, H. Spreeuw, K. Stuitje, S.-M. Tsai, A. G. Ulses, *[PROTEUS: simulating the coupled interior-atmosphere evolution of rocky planets through deep time](https://doi.org/10.21105/joss.09917)*, Journal of Open Source Software, 11(128), 9917, 2026.
