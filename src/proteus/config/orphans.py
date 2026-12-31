@@ -14,6 +14,7 @@ import logging
 import shlex
 import types
 import typing
+import warnings
 from pathlib import Path
 
 import attrs
@@ -33,6 +34,11 @@ RETIRED_KEYS = {
     'orbit.obliqua.solid.dbulk_power': (
         'Obliqua takes the drained frame modulus from the interior rheology profiles'
     ),
+}
+
+# Keys of stored runs that are accepted without effect, and what the warning says of each.
+IGNORED_KEYS = {
+    'outgas.lavatmos.fO2_buffer_model': 'outgas.iw_buffer sets the IW buffer of the whole run',
 }
 
 
@@ -142,7 +148,8 @@ def find_key_problems(
     """Recursively collect the keys in *data* that the schema cannot accept.
 
     Both kinds of fault leave the file saying one thing and the run doing
-    another, so both are collected in one walk and reported together.
+    another, so both are collected in one walk and reported together. A key in
+    `IGNORED_KEYS` is not a fault: it gives a FutureWarning.
 
     Parameters
     ----------
@@ -187,6 +194,14 @@ def find_key_problems(
     for key, value in data.items():
         # Build a dotted path
         full_path = f'{path}.{key}' if path else key
+
+        if full_path in IGNORED_KEYS and '.' not in key:
+            warnings.warn(
+                f'{full_path} is ignored: {IGNORED_KEYS[full_path]}; remove the key.',
+                FutureWarning,
+                stacklevel=2,
+            )
+            continue
 
         # Check if the key is in the attrs class. If not, add to orphans.
         if key not in field_names:

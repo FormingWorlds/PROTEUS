@@ -30,6 +30,7 @@ def _make_from_o_budget_config(fO2_shift_IW: float = 4.0):
     config = MagicMock()
     config.outgas.module = 'calliope'
     config.outgas.fO2_shift_IW = fO2_shift_IW
+    config.outgas.iw_buffer = 'sastre27'
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
     config.outgas.solver_atol = 1e-8

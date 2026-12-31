@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import typing
+import warnings
 
 import attrs
 import pytest
@@ -1283,13 +1284,65 @@ def test_a_refused_config_keeps_the_status_of_a_finished_run(tmp_path, before, a
 
 
 def test_the_tool_and_the_loader_hold_the_same_retired_keys(monkeypatch):
-    """Every key the loader calls retired is one that the tool removes, and the reverse; none
-    of them is a key of the schema."""
+    """The tool removes the keys that the loader calls retired and those it ignores, and no
+    others. No retired key is a key of the schema."""
     from helpers import PROTEUS_ROOT
 
     monkeypatch.syspath_prepend(str(PROTEUS_ROOT / 'tools'))
     import migrate_config_v3 as mig
 
-    assert set(mig.RETIRED) == set(_RETIRED)
+    ignored = set(orphans_module.IGNORED_KEYS)
+    assert not ignored & set(_RETIRED)
+    assert set(mig.RETIRED) == set(_RETIRED) | ignored
     assert all(field_path_kind(key) == 'unknown' for key in _RETIRED)
     assert set(orphans_module.RETIRED_KEYS) == set(_RETIRED)
+
+
+# ---------------------------------------------------------------------------
+# A key without effect
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('loader', ['read_config_object', 'inference', 'Proteus'])
+@pytest.mark.parametrize('value', ['"oneill"', '"fischer"', '"bogus"', '3', 'true'])
+def test_a_file_with_the_old_buffer_key_loads_with_one_warning(tmp_path, loader, value):
+    """Each stored run holds ``outgas.lavatmos.fO2_buffer_model``. Every loader accepts the key
+    with any value, uses ``outgas.iw_buffer`` instead, and warns once with both names."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus import Proteus
+    from proteus.config import read_config, read_config_object
+
+    if loader == 'inference':
+        pytest.importorskip('torch')
+        pytest.importorskip('botorch')
+        from proteus.inference.inference import _reject_bad_config
+
+    text = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
+    text = text.replace('path = "auto"', f'path = "{tmp_path / "out"}"')
+    path = tmp_path / 'old.toml'
+    path.write_text(f'{text}\n[outgas.lavatmos]\nfO2_buffer_model = {value}\n')
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        if loader == 'inference':
+            _reject_bad_config(read_config(path), 'old.toml')
+        else:
+            if loader == 'read_config_object':
+                config = read_config_object(path)
+            else:
+                config = Proteus(config_path=path).config
+            assert config.outgas.iw_buffer == 'sastre27'
+    texts = [str(w.message) for w in seen if 'fO2_buffer_model' in str(w.message)]
+    assert len(texts) == 1
+    assert 'outgas.lavatmos.fO2_buffer_model' in texts[0] and 'ignored' in texts[0]
+    assert 'outgas.iw_buffer' in texts[0]
+
+
+def test_the_old_buffer_key_is_accepted_at_its_own_path_only():
+    """The name anywhere else is a typing error and stays refused."""
+    with pytest.warns(FutureWarning, match='outgas.iw_buffer'):
+        assert find_key_problems({'outgas': {'lavatmos': {'fO2_buffer_model': 1}}}) == ([], [])
+    misplaced = {'outgas': {'fO2_buffer_model': 'oneill'}, 'fO2_buffer_model': 'oneill'}
+    assert find_key_problems(misplaced)[0] == ['outgas.fO2_buffer_model', 'fO2_buffer_model']
+    quoted = {'outgas.lavatmos.fO2_buffer_model': 'oneill'}  # 1 key with dots, in quotes
+    assert find_key_problems(quoted)[0] == ['outgas.lavatmos.fO2_buffer_model']

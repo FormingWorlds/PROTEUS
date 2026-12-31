@@ -83,8 +83,8 @@ It carries three pieces of state between steps:
         5. Update $n^{2+}$, $n^{3+}$, $f$ and $R$ ([step 5](#5-update-the-reservoirs-and-redox-ratio)) and set $\phi_i^{\rm prev}\leftarrow\phi_i$.
     5. **With `metal_saturation = true`:** run the metal step in one melt cell (module docstring of `interior_chem/redox.py`).
     6. Evaluate the radial $\log_{10}f_{\rm O_2}$ profile at each melt cell's $T_i$, at 1 bar or, with the pressure term, at $P_i$, and store the index of the uppermost melt cell (diagnostic only).
-    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021)[^cite-hirschmann2021] buffer.
-    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE and the atmodeller wrapper apply it to the same Hirschmann (2021) buffer.
+    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the buffer `outgas.iw_buffer` of the run, by default the fit of Hirschmann (2021)[^cite-hirschmann2021].
+    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE and the atmodeller wrapper apply it to the same buffer.
 
 <figure markdown="span">
   ![Position of the redox tracker in one coupling step](../assets/redox/redox_flow.svg#only-light){ width="760" }
@@ -375,14 +375,14 @@ $$
 
 where `T_floor` is `outgas.T_floor`.
 
-The resulting $f_{\rm O_2}$ is converted to an offset from the Hirschmann (2021)[^cite-hirschmann2021] IW buffer at the same temperature and 1 bar:
+The resulting $f_{\rm O_2}$ is converted to an offset from the IW buffer $b$ of the run at the same temperature and 1 bar. The setting [`outgas.iw_buffer`](model.md#the-iron-wustite-buffer-of-both-modules) selects $b$; the default is the fit of Hirschmann (2021)[^cite-hirschmann2021]:
 
 $$
 \Delta{\rm IW}
 =
 \log_{10}f_{\rm O_2}(R,T_{\rm out},1\,{\rm bar})
 -
-\log_{10}f_{\rm O_2}^{\rm IW,H21}(T_{\rm out},1\,{\rm bar}).
+\log_{10}f_{\rm O_2}^{{\rm IW},b}(T_{\rm out},1\,{\rm bar}).
 $$
 
 This value is written as `fO2_shift_IW_mantle`.
@@ -395,7 +395,7 @@ At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises
 
 !!! warning "Temperature range of the IW buffer"
 
-    The Hirschmann (2021) IW buffer is calibrated from 1000 to 3000 K and up to 100 GPa.
+    The Hirschmann (2021) IW buffer is calibrated from 1000 to 3000 K and up to 100 GPa. The [other buffers](model.md#the-iron-wustite-buffer-of-both-modules) have their own ranges.
 
 ### Where the oxygen budget comes from
 
@@ -427,7 +427,7 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('sastre27')` at 1 bar for the surface, which there returns the Hirschmann (2021) value, and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. For atmodeller see [The IW buffer of atmodeller](#the-iw-buffer-of-atmodeller).
+The surface offset uses `outgas.iw_buffer` at 1 bar; the default, `"sastre27"`, returns the Hirschmann (2021) value there. The offset at depth uses the Hirschmann (2021) buffer at the cell pressure, `OxygenFugacity.hirschmann(T, P_bar)` (`_iw_buffer` in `redox.py`), for every `outgas.iw_buffer`. With `"fischer"` or `"oneill"` the two offsets thus have different references. CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. For atmodeller see [The IW buffer of atmodeller](#the-iw-buffer-of-atmodeller).
 
 The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
@@ -454,7 +454,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 
 ### The IW buffer of atmodeller
 
-The atmodeller wrapper evaluates the same CALLIOPE buffer, `OxygenFugacity(IW_BUFFER)`, at 1 bar and at the temperature of the solve. `IW_BUFFER` is `'sastre27'`, the name of a CALLIOPE buffer that gives the value of the Hirschmann (2021) fit at 1 bar. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 dex lower at 700 K (1 dex is a factor of 10 in $f_{\rm O_2}$) and switches to the hcp branch above 8148 K; the wrapper uses it only under `planet.fO2_source = "user_constant"` below 1000 K ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
+The atmodeller wrapper evaluates the same CALLIOPE buffer, `outgas.iw_buffer`, at 1 bar and at the temperature of the solve. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 dex below the Hirschmann (2021) fit at 700 K (1 dex is a factor of 10 in $f_{\rm O_2}$) and switches to the hcp branch above 8148 K; the wrapper uses it only below 1000 K, under `planet.fO2_source = "user_constant"` or for the [oxygen seed](fo2_start.md), with `outgas.iw_buffer` set to `"sastre27"` or `"hirschmann"` ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
 
 ## Outputs
 
@@ -532,7 +532,7 @@ The unit tests in `tests/interior_chem/test_redox.py` check that:
 - $D^{2+}$ and $D^{3+}$ switch between the two assemblages at 22 GPa, and `"bulk_BSE"` assigns each cell the coefficients of its Schaefer et al. layer;
 - the crystallization step reproduces an archived Schaefer et al. (2024) run when fed its coefficients, and both prescriptions give the fall and later rise of their Fe$^{3+}$/Fe$_{\rm T}$ ([validation page](../Validation/interior_chem/redox.md));
 - increasing $f_0$ increases surface $\Delta$IW at fixed temperature;
-- surface $\Delta$IW uses the Hirschmann (2022) relation at 1 bar and $T_{\rm out}$ minus the Hirschmann (2021) IW buffer;
+- surface $\Delta$IW uses the Hirschmann (2022) relation at 1 bar and $T_{\rm out}$ minus the IW buffer `outgas.iw_buffer`, for each of its 4 choices;
 - the real melt-fraction change determines how much iron crystallizes;
 - a step that freezes the whole melt of a cell moves all of that cell's iron into the solid for any $D$, the reservoirs stay non-negative, and the melt FeO + FeO$_{1.5}$ stays below the melt mass down to the 0.05 cutoff, below which the state is held;
 - at 1 bar and 1500 K, the Hirschmann (2021) IW buffer lies about 0.22 dex below the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002] (tolerance 0.3 dex), and at 2000 K its pressure slope is positive and agrees with the estimate from solid molar volumes to within 25%;

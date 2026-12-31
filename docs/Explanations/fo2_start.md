@@ -2,7 +2,7 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-The first chemistry solve sets the oxygen budget for a fully molten mantle at 2173 K by default. It holds the oxygen fugacity (fO$_2$) at the offset from the iron-wüstite (IW) buffer set by `outgas.fO2_shift_IW`. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
+The first chemistry solve sets the oxygen budget for a fully molten mantle at 2173 K by default. It holds the oxygen fugacity (fO$_2$) at the offset `outgas.fO2_shift_IW` from the iron-wüstite (IW) buffer. [`outgas.iw_buffer`](model.md#the-iron-wustite-buffer-of-both-modules) selects the fit of that buffer. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
 
 Later solves find the fO$_2$ that matches the available mass of free oxygen. Escape, the escape floor and desiccation can remove oxygen. A giant impact can both strip oxygen from the atmosphere and deliver oxygen to the planet.
 
@@ -43,7 +43,7 @@ Two more settings say where the start offset holds ([Where the start offset hold
 - `planet.elements.O_seed_at = "reference"` (default): the seed is made at `planet.elements.O_seed_T` \[K\], by default 2173 K, fully molten.
 - `planet.elements.O_seed_at = "start"`: the seed is made at the start state.
 
-The configuration check stops an `O_seed_T` outside 1000 to 3000 K, the range of the IW fit. With `O_seed_at = "reference"`, it also stops an `O_seed_T` below `outgas.T_floor`.
+The configuration check stops an `O_seed_T` outside 1000 to 3000 K, the range of the default IW fit, whatever `outgas.iw_buffer` is. With `O_seed_at = "reference"`, it also stops an `O_seed_T` below `outgas.T_floor`.
 
 The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing module has no chemistry to solve for fO$_2$, so the configuration check stops a run that combines it with this mode. The check also stops `volatile_mode = "gas_prs"` with this mode.
 
@@ -137,16 +137,16 @@ The code checks each solve after the seed. A warning does not stop the run.
 - **Start offset.** With `O_seed_at = "start"`, or after a reference seed falls back: in the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above). With atmodeller and a seed below 1000 K this warning can fire on a correct start ([why](../Reference/api/outgas_fo2_start.md#the-start-offset-warning)).
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
 - **Small seed.** The code warns when the seed is at or below `outgas.mass_thresh` \[kg\]. Lower the threshold below the seed mass to keep the oxygen budget as the constraint, or set `planet.fO2_source = "user_constant"` to fix the IW offset without conserving free oxygen ([why](../Reference/api/outgas_fo2_start.md#the-small-seed-warning)).
-- **Extrapolated seed.** The code warns once, at the first output row, when the seed was made outside the data range of its IW buffer: 1000 to 3000 K, or 833 to 3000 K with atmodeller, which uses its own buffer below 1000 K (data from 833 to 1184 K).
+- **Extrapolated seed.** The code warns once, at the first output row, when the seed was made outside the [stated range](model.md#the-iron-wustite-buffer-of-both-modules) of its IW buffer: 1000 to 3000 K with `"sastre27"` (the default) and `"hirschmann"`, 1000 to 2500 K with `"fischer"`. With atmodeller and one of the first 2 the lower limit is 833 K, because atmodeller uses its own buffer below 1000 K (data from 833 to 1184 K). `"oneill"` has no stated range, so its seed gives no warning.
 - **Errors.** The run stops when the seed at the start state is not a finite mass above 0 (a reference seed that is not falls back to the start state first), or when a later `O_kg_total` is not finite or is below 0. It also stops when `O_kg_seed` is not finite and above 0 at a resume in this mode, or at a chemistry solve after the initialisation stage, as a seed made then would hold the O of a later state. Start a new run; with `O_mode = "kg"`, a resumed run keeps the O of its last row.
 
 ## Limits
 
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
 - The seed is made at the first call. A later step of the initialisation stage can change the other budgets. For example, a budget in ppmw (parts per million by weight of the mantle) changes with the mantle mass of the structure solve. The gravity, the melt mass and the temperature also change. The derived offset then moves; with a start-state seed, the start offset warning reports a move above its limit. The [Reference page](../Reference/api/outgas_fo2_start.md#the-start-offset-warning) gives an example.
-- The IW buffer of both modules is a fit over 1000 to 3000 K.
+- The default IW buffer of both modules, and `"hirschmann"`, is a fit over 1000 to 3000 K; `"fischer"` has data from 1000 to 2500 K, and `"oneill"` states no range.
 - The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
-- A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
+- A start-state seed above the range of its buffer (3000 K for the default) is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
 - CALLIOPE searches the derived offset from IW$-$12 up to the offset at which O$_2$ reaches $10^7$ bar. At a fixed O$_2$ pressure this offset rises as the gas cools: the 1 M$_\oplus$ planet seeded at IW+2 at 4227 K holds 85 bar of O$_2$, which is IW+13.55 at 1500 K. The setting `outgas.fO2_shift_IW` has a range of its own, IW$-$12 to IW+12.
 - When no offset in that search range holds the O budget, the run stops; if this happens during a reference seed, the code makes the seed at the start state instead. The error names the budget and the nearest offset only if every solve of the search succeeded; otherwise it gives the number of attempts (`max attempts`).
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
