@@ -136,10 +136,31 @@ def test_a_start_outside_the_range_can_complete_the_long_window():
     runner, interior, row = _step(1481.0, step=1e6)
     previous = [(750.0, 1e5, 1500.0)] * 199
     interior.aragog_step_progress = previous.copy()
-    with pytest.raises(InteriorStalledError, match='last 200 steps'):
+    with pytest.raises(InteriorStalledError, match='last 200 steps') as error:
         runner.run_solver(row, interior, {}, write_data=False)
+    assert '200 of them started outside or ended at' in str(error.value)
     assert interior.aragog_step_progress == previous
     assert not interior.lid_started_outside
+
+
+def test_a_retry_outside_the_range_counts_only_the_accepted_interval():
+    """A failed short solve halves the interval but the request stays at 1000 yr."""
+    runner, interior, row = _step(1481.0)
+    solver = interior.aragog_solver
+    solve = solver.solve
+
+    def refuse_short_step():
+        """Reject the first solve without a surface range."""
+        solve()
+        if len(solver.solves) == 2:
+            raise entropy_solver.AcceptedStateRangeError('Outside the EOS table')
+
+    solver.solve = refuse_short_step
+    solver.reset = lambda: None
+    end, _ = runner.run_solver(row, interior, {}, write_data=False)
+    assert [s[0] for s in solver.solves] == pytest.approx([1000.0, SHORTEST, SHORTEST / 2])
+    assert end == pytest.approx(AGE + SHORTEST / 2, rel=1e-14)
+    assert interior.aragog_step_progress == [(SHORTEST / 2, 1000.0, 1500.0)]
 
 
 @pytest.mark.parametrize('surface', [1482.0, 1500.0, 1508.9])
