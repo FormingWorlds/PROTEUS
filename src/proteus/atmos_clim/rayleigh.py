@@ -5,6 +5,9 @@ as the weight. A band in which the spectrum holds no flux gets the coefficient 0
 a hot surface emits there would cross the atmosphere unscattered. PHOENIX spectra start at
 300 nm. `fill_dark_bands` gives such bands the average over the Planck function at the effective
 temperature of the star, and changes neither the stellar spectrum nor the spectral file.
+
+`add_missing_gases` sets the coefficients of 5 gases that SOCRATES leaves at 0 and corrects the
+one of methane. It runs after `fill_dark_bands`, which writes the methane of the dark bands too.
 """
 
 from __future__ import annotations
@@ -199,12 +202,13 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
 # A and B [1e27 Hz2] of the fits of Cuthbertson & Cuthbertson (1910, 1914, 1920), polarised
 # depolarisation ratio [1] of Bridge & Buckingham (1966) and Bogaard et al. (1978), and the
 # molar volume of the fit [m3 mol-1]: ideal gas for CO, hydrogen for the others.
+_V_H2 = 0.0224288
 _DISPERSION = {
     'CO': (3.64067, 11124, 0.00480, const_R * 273.15 / 101325),
-    'SO2': (5.728, 8929, 0.01850, 0.0224288),
-    'H2S': (4.834, 7808, 0.00061, 0.0224288),
-    'NH3': (2.9658, 8135.3, 0.00108, 0.0224288),
-    'S2': (4.808, 4600, 0.0, 0.0224288),  # taken as isotropic, no measured ratio
+    'SO2': (5.728, 8929, 0.01850, _V_H2),
+    'H2S': (4.834, 7808, 0.00061, _V_H2),
+    'NH3': (2.9658, 8135.3, 0.00108, _V_H2),
+    'S2': (4.808, 4600, 0.0, _V_H2),  # taken as isotropic, no measured ratio
 }
 
 
@@ -246,21 +250,21 @@ def mass_scattering(gas: str, wl):
 def _band_weights(star_file, basic, t_star):
     """Yield wavelengths [m] and normalised trapezoid weights for each band.
 
-    The weight is the stellar spectrum in the part of the band that it covers, as SOCRATES
-    does below the first wavelength. A band without stellar power uses the Planck function
-    at t_star [K]. `basic` holds the band limits [m].
+    The weight is the stellar spectrum in the part of the band that it covers. SOCRATES also
+    counts the rest of such a band, with a weight that rises from 0 at the band edge. A band
+    without stellar power uses the Planck function at t_star [K]. `basic` holds the band
+    limits [m].
     """
-    wave, flux = np.loadtxt(star_file, ndmin=2, unpack=True)
-    ascending = np.all(np.diff(wave) >= 0)
-    wave, first = np.unique(wave * 1e-9, return_index=True)  # nm to m; AGNI keeps the first too
-    flux = flux[first]
+    wave_nm, flux = np.loadtxt(star_file, ndmin=2, unpack=True)
+    wave, first = np.unique(wave_nm / 1e9, return_index=True)  # [m]; AGNI keeps the first too
     if (
         wave.size < 2
-        or not ascending
+        or not np.all(np.diff(wave_nm) >= 0)
         or not np.all(np.isfinite(wave) & (wave > 0))
-        or not np.all(np.isfinite(flux) & (flux >= 0))
+        or not np.all(np.isfinite(flux))
     ):
         raise ValueError(f'Invalid stellar spectrum in {star_file}')
+    flux = np.maximum(flux[first], 0)  # AGNI raises negative flux to almost 0
     for lo, hi in np.column_stack((basic.wavelength_short, basic.wavelength_long)):
         if not 0 < lo < hi < np.inf:
             raise ValueError(f'Invalid wavelength limits {lo}, {hi} m')
@@ -271,7 +275,8 @@ def _band_weights(star_file, basic, t_star):
         if left >= right or not w.any():
             wl = np.geomspace(lo, hi, 513)
             w = planck_weights(wl, t_star)
-        # Each interval contributes half its width to each endpoint.
+        # Each interval contributes half its width to each endpoint. Dividing by the largest
+        # weight first keeps the products of a very faint star above 0.
         weights = w / w.max() * (np.diff(wl, prepend=wl[0]) + np.diff(wl, append=wl[-1]))
         yield wl, weights / weights.sum()
 
@@ -313,11 +318,8 @@ def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
     ):
         raise RuntimeError('Invalid Rayleigh gas indices in SOCRATES')
     rows = {names[index - 1]: row for row, index in enumerate(indices)}
-    new = {}
-    if gases:
-        bands = list(_band_weights(star_file, atmos.spectrum.Basic, t_star))
-        for gas in gases:
-            new[gas] = np.array([w @ mass_scattering(gas, wl) for wl, w in bands])
+    bands = list(_band_weights(star_file, atmos.spectrum.Basic, t_star)) if gases else []
+    new = {gas: np.array([w @ mass_scattering(gas, wl) for wl, w in bands]) for gas in gases}
     if 'CH4' in names:
         # Loria (1909) measured the index at 273.15 K. SOCRATES takes the number density N of
         # 293.15 K for it, and the coefficient goes as N**-2.
