@@ -870,3 +870,37 @@ def test_only_agni_refuses_a_zero_transparent_limit(module):
     else:
         atm = AtmosClim(module=module, rayleigh=False, agni=agni)
         assert atm.agni.psurf_thresh == 0
+
+
+@hypothesis.given(st.one_of(st.booleans(), st.floats(), st.integers(), st.text(), st.none()))
+@hypothesis.example(0)
+@hypothesis.example(1)
+@hypothesis.example(float('nan'))
+@hypothesis.example(float('inf'))
+@hypothesis.example('false')
+def test_extra_rayleigh_gases_require_a_boolean(value):
+    """Only explicit booleans select the extra gases, both in TOML and in Python."""
+    from proteus.config import converter
+
+    assert AtmosClim().agni.scatter_missing_gases is False
+    if isinstance(value, bool):
+        options = converter.structure({'scatter_missing_gases': value}, Agni)
+        assert AtmosClim(agni=options).agni.scatter_missing_gases is value
+    else:
+        with pytest.raises(TypeError, match='scatter_missing_gases'):
+            Agni(scatter_missing_gases=value)
+        with pytest.raises(TypeError, match='true or false'):
+            converter.structure(value, bool)
+
+
+@pytest.mark.parametrize(
+    'module,rayleigh,spectral_file',
+    [('agni', False, None), ('dummy', False, None), ('janus', True, None),
+     ('agni', False, 'greygas'), ('agni', True, __file__)],
+)
+def test_extra_gases_require_agni_to_build_a_rayleigh_table(module, rayleigh, spectral_file):
+    """Reject an unused switch and protect a user-supplied spectral file."""
+    agni = Agni(spectral_file=spectral_file, scatter_missing_gases=True)
+    with pytest.raises(ValueError, match='scatter_missing_gases'):
+        AtmosClim(module=module, agni=agni, rayleigh=rayleigh)
+    assert agni.spectral_file == spectral_file

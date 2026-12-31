@@ -681,6 +681,7 @@ def _build_greygas_config():
             agni=SimpleNamespace(
                 spectral_file='greygas',
                 verbosity=2,
+                scatter_missing_gases=False,
                 oceans=False,
                 rainout=False,
                 chemistry='none',
@@ -1551,6 +1552,9 @@ def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
         key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=True, aerosols=None)
         for suffix in ('', '_k'):
             (cache / f'{key}.sf{suffix}').write_text('from an earlier run')
+    extra = []
+    ctx.config.atmos_clim.agni.scatter_missing_gases = True
+    monkeypatch.setattr(agni_mod, 'add_missing_gases', lambda *args: extra.append(args))
     ctx.hf_row['star_spec_temp'] = 3250.0
 
     atmos = init_agni_atmos(
@@ -1562,6 +1566,7 @@ def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
     spectrum, spectral_file, t_star = ctx.filled[0]
     assert spectrum is atmos.spectrum
     assert spectral_file == str(ctx.base_sf)
+    assert extra == [(atmos, str(ctx.sflux), t_star)]
     assert t_star == pytest.approx(3250.0, rel=1e-12)
     assert ctx.hf_row['T_star'] == pytest.approx(3300.0, rel=1e-12)
 

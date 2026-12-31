@@ -425,3 +425,86 @@ def _dense_column_figure(limits, ground, top, top_clear):
     )
     ax.minorticks_off()
     return _finish(fig, ax, 'Wavelength [$\\mu$m]', 'Upward light [W m$^{-2}$ $\\mu$m$^{-1}$]')
+
+
+# Cross section [m2] at 500 nm, dispersion denominator and molar mass [kg/mol].
+# Cuthbertson & Cuthbertson (1910, 1914, 1920), with the polarised ratios in the API reference.
+_EXTRA = {
+    'CO': (8.519971e-31, 11124, 0.028010),
+    'SO2': (3.486448e-30, 8929, 0.064058),
+    'H2S': (3.097643e-30, 7808, 0.034076),
+    'NH3': (1.071681e-30, 8135.3, 0.017031),
+    'S2': (9.434989e-30, 4600, 0.064120),
+}
+
+
+def _dispersive_law(gas, wl):
+    """Dilute limit [m2/kg] normalised at 500 nm, neglecting terms of order n minus 1."""
+    sigma, denominator, mass = _EXTRA[gas]
+    ratio = (denominator - 360) / (denominator - 90 / (wl * 1e6)**2)
+    return sigma * constants.N_A / mass * (500e-9 / wl)**4 * ratio**2
+
+
+def _stellar_means(gas, short, long):
+    """Integrate over the part of each band covered by the measured wavelengths [m]."""
+    with np.load(DATA / 'star_0.npz') as star:
+        wave, flux = star['wl'] * 1e-9, star['fl']
+    means = []
+    for lo, hi in zip(short, long, strict=True):
+        left, right = max(lo, wave[0]), min(hi, wave[-1])
+        if left < right:
+            inside = wave[(wave > left) & (wave < right)]
+            wl = np.r_[left, inside, right]
+            weight = np.interp(wl, wave, flux)
+        else:
+            wl = np.geomspace(lo, hi, 4097)
+            weight = _planck(wl, T_STAR)
+        means.append(np.trapezoid(weight * _dispersive_law(gas, wl), wl) / np.trapezoid(weight, wl))
+    return np.array(means)
+
+
+def _extra_figure(short, long, table):
+    """Show the mass coefficients and the direct CO cross section at 532.2 nm."""
+    fig, ax = plt.subplots(figsize=(8.4, 4.8))
+    wl = np.geomspace(short[0], 1.1e-6, 100)
+    centre = np.sqrt(short * long)
+    visible = centre <= wl[-1]
+    for i, gas in enumerate(_EXTRA):
+        ax.loglog(wl * 1e9, _dispersive_law(gas, wl), color=f'C{i}', lw=1, label=gas)
+        ax.plot(centre[visible] * 1e9, table[gas][visible], 'o', ms=4, mfc='none', color=f'C{i}')
+    scale = constants.N_A / _EXTRA['CO'][2]
+    ax.errorbar(532.2, 6.19e-31 * scale, yerr=0.4e-31 * scale, fmt='s', ms=3, capsize=3,
+                color=plt.rcParams['text.color'], label='CO measurement')
+    return _finish(fig, ax, 'Wavelength [nm]', r'Scattering coefficient [m$^2$ kg$^{-1}$]')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validation_plot):
+    """Check all 64 bands against visible dispersion and reuse the unmodified cache."""
+    mix = {'N2': 0.5, 'CO': 0.4, 'SO2': 0.1}
+    with _atmosphere(mix, 1.0, 1000.0, cache=str(tmp_path)) as atmos:
+        before = _coefficients(atmos)
+        flux = np.array(atmos.spectrum.Solar.solar_flux_band)
+    with _atmosphere(mix, 1.0, 1000.0, cache=str(tmp_path), scatter_missing_gases=True) as atmos:
+        short, long = _band_limits(atmos)
+        names = list(atmos.gas_soc_names)
+        assert len(short) == len(long) == 64
+        assert set(_EXTRA) | {'CH4'} <= set(names)
+        indices = np.array(atmos.spectrum.Rayleigh.index_rayleigh)[:len(names)]
+        np.testing.assert_array_equal(indices, np.arange(1, len(names)+1))
+        after = _coefficients(atmos)
+        np.testing.assert_array_equal(atmos.spectrum.Solar.solar_flux_band, flux)
+    table = {}
+    for i, gas in enumerate(names):
+        if gas in _EXTRA:
+            assert np.all(before[i] == 0)
+            table[gas] = after[i]
+            np.testing.assert_allclose(after[i], _stellar_means(gas, short, long), rtol=1e-3, err_msg=gas)
+        elif gas == 'CH4':
+            assert np.all(before[i] > 0)
+            np.testing.assert_allclose(after[i], before[i] * (273.15 / 293.15)**2, rtol=1e-12)
+        else:
+            np.testing.assert_array_equal(after[i], before[i])
+    assert_legend_clear(_extra_figure(short, long, table))
+    validation_plot(lambda: _extra_figure(short, long, table), 'atmos_clim_rayleigh_missing_gases')
