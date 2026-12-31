@@ -34,6 +34,16 @@ def valid_scatter_missing_gases(instance, attribute, value):
         )
 
 
+def valid_dense_gas(instance, attribute, value):
+    """Refuse agni.dense_scattering without Rayleigh scattering, and both dense gas options without the bands of AGNI."""
+    agni = instance.agni
+    bands = instance.module == 'agni' and str(agni.spectral_file).lower() != 'greygas'
+    if agni.dense_scattering and not (bands and value):
+        raise ValueError('dense_scattering requires AGNI with rayleigh = true')
+    if agni.refraction and not bands:
+        raise ValueError('refraction requires AGNI with a spectral file')
+
+
 def valid_rayleigh(instance, attribute, value):
     """Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."""
     if not value:
@@ -323,6 +333,10 @@ class Agni:
         Numerical order of finite-difference for jacobian. 2 or 4.
     scatter_missing_gases: bool
         Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`.
+    dense_scattering: bool
+        Reduce the Rayleigh scattering of dense gas, whose molecules keep a distance from each other. Matters above about 1,000 bar. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.
+    refraction: bool
+        Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
@@ -430,6 +444,8 @@ class Agni:
         },
     )
     scatter_missing_gases: bool = field(default=False, validator=_valid_bool)
+    dense_scattering: bool = field(default=False, validator=_valid_bool)
+    refraction: bool = field(default=False, validator=_valid_bool)
     spectral_file: str | None = field(default=None, converter=none_if_none)
     load_all_opacities: bool = field(default=True)
     grey_opacity_lw: float = field(default=1e1, validator=gt(0))
@@ -618,7 +634,7 @@ class AtmosClim:
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(
-        default=True, validator=[valid_scatter_missing_gases, valid_rayleigh]
+        default=True, validator=[valid_scatter_missing_gases, valid_rayleigh, valid_dense_gas]
     )
     continua: bool = field(default=True, validator=valid_continua)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
@@ -717,6 +733,8 @@ DOC_GROUPS = {
             None,
             (
                 'scatter_missing_gases',
+                'dense_scattering',
+                'refraction',
                 'spectral_file',
                 'load_all_opacities',
                 'grey_opacity_lw',

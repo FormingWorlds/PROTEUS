@@ -130,6 +130,56 @@ _REQUIRED_ATMOS_FIELDS = (
 )
 
 
+# Range of the dense gas law. Below 700 K it takes its values at 700 K, which matters deeper than
+# 100 bar. No data test it above 100,000 bar.
+DENSE_COLD_TMP, DENSE_COLD_P, DENSE_DEEP_P = 700.0, 1e7, 1e10  # [K], [Pa], [Pa]
+_DENSE_WARNED: set[tuple[str, str]] = set()  # output folder and name of each warning given
+
+
+def _check_dense_gas(atmos, config: Config, dirs: dict) -> None:
+    """Check a solved column for states outside the range of the dense gas law.
+
+    The solver of AGNI rejects a trial with an unusable state and goes on, so only the solved
+    column can stop the run.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Solved atmosphere
+    config : Config
+        Model configuration
+    dirs : dict
+        Paths of the run
+
+    Raises
+    ------
+    RuntimeError
+        A layer has no density or no refractive index. The text names the gas, T and p.
+    """
+    agni = config.atmos_clim.agni
+    if not (agni.dense_scattering or agni.refraction):
+        return
+    if fault := str(atmos.dense_fault):
+        UpdateStatusfile(dirs, 22)
+        raise RuntimeError(f'AGNI has no dense gas values for the solved column. {fault}')
+
+    tmp, p = np.asarray(atmos.tmp), np.asarray(atmos.p)
+    cold = (tmp < DENSE_COLD_TMP) & (p > DENSE_COLD_P)
+    for name, where, reason in (
+        ('cold', cold, 'is below 700 K: the dense gas law takes its values at 700 K'),
+        ('deep', p > DENSE_DEEP_P, 'is above 100000 bar: no data test the dense gas law there'),
+    ):
+        key = (str(dirs['output']), name)
+        if key in _DENSE_WARNED or not where.any():
+            continue
+        _DENSE_WARNED.add(key)
+        i = int(np.argmax(np.where(where, p, 0.0)))
+        gas = max(atmos.gas_names, key=lambda g: atmos.gas_vmr[g][i])
+        log.warning(
+            'Gas at %.0f K and %.0f bar (mostly %s) %s', tmp[i], p[i] / 1e5, gas, reason
+        )
+
+
 def _check_agni_schema(atmos, dirs) -> None:
     """Verify the live Atmos_t contains every field that PROTEUS expects.
 
@@ -920,6 +970,12 @@ def init_agni_atmos(
         transspec_ref_wl=config.atmos_clim.agni.wl_obs,
     )
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
+
+    # Light in dense gas; an AGNI without these options still runs when they are off
+    if config.atmos_clim.agni.dense_scattering:
+        setup_kwargs['flag_dense_scattering'] = True
+    if config.atmos_clim.agni.refraction:
+        setup_kwargs['flag_refraction'] = True
 
     # Surface CBL; setup! refuses a zero skin, so a fixed surface keeps AGNI's defaults
     if hf_row['boundary_layer_thickness'] > 0:
@@ -1937,6 +1993,7 @@ def run_agni(
         else:
             log.info('Using prescribed temperature profile')
             atmos = _solve_once(atmos, config)
+        _check_dense_gas(atmos, config, dirs)
 
     # Set default observed pressure
     atmos.transspec_p = atmos.transspec_ref_p

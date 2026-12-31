@@ -123,6 +123,8 @@ interior heat flux. The `fastchem_*` parameters apply when
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `scatter_missing_gases` | bool | `false` | Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`. |
+| `dense_scattering` | bool | `false` | Reduce the Rayleigh scattering of dense gas, whose molecules keep a distance from each other. Matters above about 1,000 bar. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas. |
+| `refraction` | bool | `false` | Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file. |
 | `spectral_file` | str or none | `none` | Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme. If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands. |
 | `load_all_opacities` | bool | `true` | Load the opacities of every gas in the spectral file into SOCRATES. If false, only the gases that PROTEUS models are loaded, which makes each radiative transfer calculation faster with spectral files that hold other gases. Has no effect with `chemistry = "eq"`, which loads every gas. |
 | `grey_opacity_lw` | float | `10.0` | Grey longwave opacity \[m2 kg-1\], used when `spectral_file='greygas'`. Must be > 0. |
@@ -274,6 +276,7 @@ Cross-field constraints enforced when the config file loads:
 - Aerosol scattering needs band-resolved RT.
 - Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file.
 - Refuse `continua = false` with JANUS, which always includes the continuum.
+- Refuse agni.dense_scattering without Rayleigh scattering, and both dense gas options without the bands of AGNI.
 - Refuse `escape_bc = true` unless the surface mixing ratios are fixed.
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
