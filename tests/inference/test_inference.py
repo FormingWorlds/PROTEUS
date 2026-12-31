@@ -678,13 +678,21 @@ _THREE_SIGMA = {'R_obs': 1.0e5, 'T_obs': 20.0, 'g_obs': 0.5}
             'core_frac',
             {'planet.mass_tot': 1, 'interior_struct.core_frac': 0.325},
         ),
+        ({}, 'observables', {'P_surf': 0.0}, 'P_surf', {'P_surf': 1.0}),
+        ({}, 'observables', {}, 'at least one', {'C/O_atm': 0.5}),
     ],
-    ids=['incomplete_sigma', 'indefinite_correlation', 'incomplete_truth'],
+    ids=[
+        'incomplete_sigma',
+        'indefinite_correlation',
+        'incomplete_truth',
+        'zero_target',
+        'no_observables',
+    ],
 )
 def test_run_inference_rejects_a_bad_table_before_emptying_output(
     monkeypatch, tmp_path, config, key, bad, match, good
 ):
-    """A bad ``[sigma]``, ``[correlation]`` or ``[truth]`` table is refused before
+    """A bad ``[sigma]``, ``[correlation]``, ``[truth]`` or ``[observables]`` table is refused before
     the output folder is emptied, so a typo does not cost the previous study's
     results. A valid table is stored back on the config as floats.
     """
@@ -930,6 +938,61 @@ def test_run_inference_passes_robust_loss_and_correlation_together(
     assert received['loss'][0] == objective
 
 
+@pytest.mark.parametrize(
+    'options',
+    [
+        {},
+        dict.fromkeys(('bo_per_observable', 'correlate_ratios', 'noise'), False)
+        | {'posterior_samples': 0, 'posterior_per_observable': False},
+    ],
+    ids=['omitted', 'off'],
+)
+def test_nicholls2026_reaches_the_workers_and_the_log(monkeypatch, tmp_path, options):
+    """A study without uncertainties can select the published score for all workers."""
+    config, _ = _validation_study(
+        monkeypatch, tmp_path, observables={'C/O_atm': 1.0}, objective='nicholls2026', **options
+    )
+    received = _worker_arguments(monkeypatch, config)
+    assert received['loss'][0] == 'nicholls2026'
+    assert received['sigma'] is None
+    assert inference_mod.objective_label(config) == 'Nicholls et al. (2026), archived score'
+
+
+@pytest.mark.parametrize(
+    'option, value, message',
+    [
+        ('sigma', {'T_obs': 3.0}, 'cannot use sigma'),
+        ('upper_limits', ['T_obs'], 'cannot use upper_limits'),
+        ('upper_limits', [], 'cannot use upper_limits'),
+        ('correlation', {'T_obs,P_surf': 0.5}, 'cannot use correlation'),
+        ('correlate_ratios', True, 'cannot use correlate_ratios'),
+        ('noise', True, 'cannot use noise'),
+        ('posterior_samples', 100, 'cannot use posterior_samples'),
+        ('posterior_per_observable', True, 'cannot use posterior_per_observable'),
+        ('bo_per_observable', True, 'cannot use bo_per_observable'),
+        ('huber_k', 1.0, 'huber_k needs objective = "huber"'),
+        ('student_t_dof', 4.0, 'student_t_dof needs objective = "student-t"'),
+    ],
+)
+def test_nicholls2026_rejects_incompatible_options_before_cleanup(
+    monkeypatch, tmp_path, option, value, message
+):
+    """An incompatible study must leave the existing initial sample intact, and the message must
+    not ask for the [sigma] that this score refuses."""
+    config, previous = _validation_study(
+        monkeypatch,
+        tmp_path,
+        observables={'T_obs': 300.0, 'P_surf': 10.0},
+        objective='nicholls2026',
+        **{option: value},
+    )
+    original = previous.read_bytes()
+    with pytest.raises(ValueError, match=message) as error:
+        inference_mod.run_inference(config)
+    assert 'needs [sigma]' not in str(error.value)
+    assert previous.read_bytes() == original
+
+
 def test_validate_truth_returns_ordered_floats_and_rejects_bad_tables():
     """A complete ``[truth]`` table comes back as floats in parameter order;
     a missing, unknown, non-finite, boolean or non-positive log-scaled entry
@@ -1113,7 +1176,10 @@ def test_objective_label_names_the_objective_as_the_log_reports_it():
     """Relative without sigma, chi-squared with it and a correlation suffix; a robust loss
     replaces the whole label, correlation included."""
     base = {'loss': None, 'sigma': None, 'correlation': {}}
-    assert inference_mod.objective_label(base) == 'relative'
+    assert (
+        inference_mod.objective_label(base)
+        == 'relative, ln(sim/true) for logarithmic quantities'
+    )
     chi2 = base | {'sigma': {'R_obs': 1.0}, 'correlation': {'a': {'b': 0.5}}}
     assert inference_mod.objective_label(chi2) == 'chi-squared, correlated'
     shared = chi2 | {'correlate_ratios': True}

@@ -8,7 +8,7 @@ purposes:
 
 1. **Testing and validation.** Running all modules in dummy mode exercises
    the full coupling architecture (helpfile data bus, timestep control,
-   convergence checks, output pipeline) without requiring external solvers,
+   convergence checks, output pipeline) without external solvers,
    compiled code, or reference data. This makes it possible to write fast
    unit tests, verify that a new module slot is wired correctly, and
    diagnose coupling bugs in isolation from solver bugs.
@@ -150,20 +150,35 @@ $\theta$ = 48.19° and $\alpha_s$ = 0.1. Then $F_\mathrm{OLR}$ = 56704,
 $F_\downarrow$ = 1089, the surface reflects 109, and
 $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 
-`atmos_clim.surf_state` sets how the code finds $T_\mathrm{surf}$:
+#### How the surface temperature is set
 
-- `"skin"` (default): a thin conductive layer lies on the melt. The code finds the
-  $T_\mathrm{surf}$ at which the heat conducted through this layer,
+`atmos_clim.surf_state` sets how the code finds the surface temperature
+$T_\mathrm{surf}$ (K). Use one of the 2 values below.
+
+- `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
+  finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
   $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$, equals the net flux. Here
   $T_\mathrm{magma}$ (K) is the magma temperature, $k$ (W m$^{-1}$ K$^{-1}$) the
   conductivity (`atmos_clim.surface_k`) and $d$ (m) the thickness
-  (`atmos_clim.surface_d`) of the layer. A [sub-grid lid](lid_coupling.md) changes
-  this balance.
+  (`atmos_clim.surface_d`). A [sub-grid lid](lid_coupling.md) changes this balance.
 - `"fixed"`: $T_\mathrm{surf}$ is the magma temperature. With
   `interior_energetics.module = "boundary"` it is the surface temperature of that
   module.
 
-2 further rules apply:
+**Why `"mixed_layer"` fails here.** A new run stops because the atmosphere needs a previous row, even in fixed-flux mode.
+Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`.
+With a previous row and a fixed flux, the code sets `T_surf` to `T_magma` and discards the mixed-layer temperature.
+
+The boundary interior requires `"fixed"` at configuration time.
+
+**Skin from condensates.** Use `outgas.module = "atmodeller"` with
+`outgas.atmodeller.include_condensates = true` to allow condensates to form.
+To use the condensates as the skin, set `surf_state = "skin"`, `surface_d = "saturation"` and
+`surface_k = "saturation"`. Then $k$ and $d$ come from the layers of condensate, for example
+graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
+below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
+
+#### Flux limit, albedo and transit radius
 
 - With `planet.prevent_warming`, the net flux is held at
   $10^{-8}\,\mathrm{W\,m^{-2}}$ or above.
@@ -173,7 +188,9 @@ $F_\mathrm{atm}$ = 55724 W m$^{-2}$.
 The transit radius lies `atmos_clim.dummy.height_factor` scale heights (default 3)
 above the surface.
 
-**Fixed-flux mode** (`atmos_clim.dummy.fixed_flux > 0`) skips the grey-body
+#### Fixed-flux mode
+
+A positive `atmos_clim.dummy.fixed_flux` skips the grey-body
 calculation and returns a constant atmospheric flux. The surface temperature is then
 the magma temperature, and the reported albedo is 0. The transit radius, and the
 gravity at that radius, follow as in the grey-body mode. This mode is useful for

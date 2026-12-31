@@ -470,9 +470,10 @@ def J(
     Transforms normalized `x` to raw parameters, runs the simulator,
     and computes the squared-error based objective:
 
-        J = -log_10(sum((1 - sim/true)^2) + eps)
+        J = -log_10(sum(r^2) + eps)
 
-    or, when `sigma` is given, the same with sum(((sim - true) / sigma)^2),
+    with r = ln(sim/true) for observables compared in log10 and (sim - true)/|true| for the
+    others (see `loss.observable_space`), or, when `sigma` is given, r = (sim - true)/sigma,
     correlated by `whitener` or replaced by the `loss` sum if given.
 
     Parameters

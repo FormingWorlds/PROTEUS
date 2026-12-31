@@ -47,12 +47,12 @@ The top-level settings are:
 
 | Setting | Meaning |
 |---|---|
-| `ref_config` | Base ("reference") config file, relative to the PROTEUS root. Every case starts from this file and overrides only the swept parameters. |
+| `ref_config` | Base configuration file. Use an absolute path or a path relative to the PROTEUS root. Every case starts from this file and overrides only the swept parameters. |
 | `output` | Output folder name created inside `output/`. Use `"auto"` for a timestamped `grid_YYYYMMDD_HHMMSS_xxxx` name, or any fixed string. |
 | `symlink` | Absolute path used to redirect the output to alternative storage (for example a scratch disk); set to `""` to disable. The grid empties this folder, so it may not lie inside the PROTEUS folder or inside `output/`, also where `output/` links to (for example `/scratch/$USER/proteus_output`); it may not lie inside the run output root that `PROTEUS_OUTPUT_PATH` names; it may not be your home folder, the PROTEUS folder, `output/` (or its link target) or the run output root, or a folder above one of them; it may not hold the grid file or the base config, also through a link inside it, and it may not itself be a link or a file. A sibling such as `/scratch/$USER/mygrid` is fine. On a file system that ignores letter case (macOS), a path in another case is the same folder. |
 | `use_slurm` | Whether to dispatch through Slurm (see below). |
 | `max_jobs` | Maximum number of cases that run at the same time (not Slurm jobs; see the warning after this table). |
-| `max_days`, `max_mem` | Walltime (days) and memory (GB) per case. Only the Slurm dispatch uses them. |
+| `max_days`, `max_mem` | Walltime (days) and memory (GiB) per case. Only the Slurm dispatch uses them. |
 | `cores_per_job` | CPU cores per Slurm job; each core runs one case at a time. Default 1. Only the Slurm dispatch uses it. |
 | `jax_cache` | Share a JAX compilation cache across Slurm array tasks (see below). Default `false`; only affects Slurm dispatch. |
 | `config_version` | Config format version, for example `"3.4"`. Accepted so that a grid file can state it; the grid manager does not read it. |
@@ -64,20 +64,34 @@ The top-level settings are:
 
     - `max_jobs` counts cases, not jobs. Without Slurm, it's the number of cases that run at the same time; PROTEUS uses at most the number of CPU cores of the machine and at most the number of cases. With Slurm, it sets the throttle: `max_jobs // cores_per_job` jobs run at the same time, at least 1. See [How the grid settings become Slurm settings](#how-the-grid-settings-become-slurm-settings).
     - `max_days` is the walltime per case, not per job. A job gets `max_days` times the number of waves. Without Slurm, PROTEUS reads `max_days` but doesn't use it.
-    - `max_mem` is the memory per case, so per core. A job gets `cores_per_job * max_mem` GB. Without Slurm, PROTEUS reads `max_mem` but doesn't use it.
+    - `max_mem` is the memory per case, so per core. A job gets `cores_per_job * max_mem` GiB. Without Slurm, PROTEUS reads `max_mem` but doesn't use it.
     - `cores_per_job` is the number of cores of one Slurm job, and so the number of cases that one job runs at the same time. Without Slurm, it has no effect.
     - `symlink` is the folder that holds the output, not the link. PROTEUS makes the output folder in `output/` a link to it.
 
-Each parameter axis is a TOML table whose **name is the dotted path of the config field to vary**. For example, `["planet.mass_tot"]` sweeps `config.planet.mass_tot`, and `["outgas.fO2_shift_IW"]` sweeps the mantle redox offset. Any field documented in `input/all_options.toml` (or the [configuration reference](config.md)) can serve as an axis. Every top-level key must be accounted for: it is either one of the settings above or the path of one configuration field, given as a table with one of the methods below and the keys that method requires. Any other key, a path that names a whole section, an unquoted dotted header such as `[planet.mass_tot]` (TOML reads it as the section `planet`), an axis table with an unknown method or a missing required key, or a `direct` axis whose `values` is not a non-empty list of numbers and booleans or of strings (an empty list, a NaN, a single value without brackets, a nested array or table) stops the grid at load, before an earlier output folder is removed, with an error that names the key and the grid file. The grid manager then builds every case config and reads it back with the config loader before it removes an earlier output folder of the same name; a value the configuration refuses (an unknown module, a value out of its range, a quoted boolean) stops the grid there with the case index, the key and the value. This check runs in a hidden folder `output/.grid-check-*` that the grid removes when the check ends; a check that is killed (for example at a time limit) can leave that folder behind, and it is safe to remove.
+Each parameter axis is a TOML table whose **name is the dotted path of the config field to vary**. For example, `["planet.mass_tot"]` sweeps `config.planet.mass_tot`, and `["outgas.fO2_shift_IW"]` sweeps the mantle redox offset. Choose fields from `input/all_options.toml` or the [configuration reference](config.md).
+Leave `params.out.path` to the grid manager. An axis on that field can send different cases to the same folder.
+Use `output` or `symlink` to select the grid folder.
+
+Each top-level key must be a grid setting or an axis for a single configuration field.
+Quote dotted paths. TOML reads `[planet.mass_tot]` as a table named `planet`, which is a whole section.
+The grid manager rejects unknown keys, whole sections, unknown methods and missing method arguments.
+For a `direct` axis, supply a non-empty list whose values all have the same type: integers, floats, booleans or strings.
+A NaN, a scalar, a nested array or a table fails this check. The error names the key and grid file.
+
+Before it removes an existing output folder, the manager writes each case and reads it back with the configuration loader.
+A value such as an unknown module, a number outside its range or a quoted boolean stops the grid.
+The error names the case index, key and value.
+The manager removes the temporary folder `output/.grid-check-*` after the check.
+If a time limit interrupts the check, you can remove the folder it leaves behind.
 
 Each axis declares a `method` that controls how its values are generated:
 
 | `method` | Required keys | Values produced |
 |---|---|---|
 | `direct` | `values = [...]` | Exactly the listed values, all of one type (the TOML parser refuses an array that mixes types, so write `[1.0, 2.5]`, not `[1, 2.5]`). Duplicates are removed at their first occurrence. Lists of numbers or booleans are then sorted; string lists keep their written order. |
-| `arange` | `start`, `stop`, `step` | Evenly stepped values from `start` to `stop`, **including** the `stop` endpoint. |
-| `linspace` | `start`, `stop`, `count` | `count` values evenly spaced between `start` and `stop` (both endpoints included). |
-| `logspace` | `start`, `stop`, `count` | `count` values logarithmically spaced between `start` and `stop`. Here `start` and `stop` are the actual endpoint values, not their base-10 exponents. |
+| `arange` | `start`, `stop`, `step` | Step from `start` towards `stop`. The axis includes `stop`, so the last interval can be shorter than `step`. |
+| `linspace` | `start`, `stop`, `count` | `count` evenly spaced values. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
+| `logspace` | `start`, `stop`, `count` | Give the positive values of `start` and `stop`. Do not enter base-10 exponents. The spacing is uniform in their logarithms. A count of 1 gives only `start`. Use at least 2 for both endpoints. |
 
 The following example sweeps planet mass and hydrogen inventory:
 
@@ -135,15 +149,31 @@ In this case, you will need to make sure that PROTEUS stays open in order to man
 
 ### With Slurm
 
-Alternatively, you can access high performance compute nodes through the Slurm workload manager (e.g. on Habrok and Snellius). This is a two-step process. To do this, set `use_slurm = true` in your grid's configuration file. Then set `max_mem` and `max_days` to the memory and the time that each case needs. The shipped example uses 12 GB and 1 day. Ensure that these values are within the limits of the server you are working on.
+Alternatively, you can access high performance compute nodes through the Slurm workload manager (e.g. on Habrok and Snellius). This is a two-step process. To do this, set `use_slurm = true` in your grid's configuration file. Then set `max_mem` and `max_days` to the memory and the time that each case needs. The shipped example uses 12 GiB and 1 day. Ensure that these values are within the limits of the server you are working on.
 
 With these options enabled, running PROTEUS will produce a script called `slurm_dispatch.sh` in the specified output folder, as well as write the required configuration files to a subfolder called `cfgs/`.
 
 To dispatch your grid via Slurm, you **must then run** the command `sbatch <path>` where `<path>` is the path to the dispatch script created by the `proteus grid` command. You will be prompted to do this in the terminal.
 
-Each Slurm job gets `cores_per_job` cores and `cores_per_job * max_mem` GB of memory, and runs that many cases at a time; when a case ends, its core takes the next case of the job. Each case runs as its own job step of one core and `max_mem` GB, named after the case, so `sacct -j <jobid> --format=JobName,Elapsed,MaxRSS,State` shows the time, peak memory and state of each case. Its output goes to `logs/case_NNNNNN.log`, and its temporary files go to its own folder `$TMPDIR/<job ID>_case_NNNNNN`, which is removed when the case ends. A case fails when it exits with an error code or ends with an error status from 20 to 28 (of these, PROTEUS writes 20 to 23 and 25 to 28). A case that fails does not stop the other cases of its job; the job then ends as failed, and the status file of each case tells which one. A case that was killed before PROTEUS could write a final status gets status 30 when srun reports in its log that the kernel killed it for memory, and status 25 otherwise; both count as failed. Slurm sends the job SIGTERM 15 minutes before the walltime (a tenth of it for jobs shorter than 150 minutes). The job script then logs the time of the signal in UTC, by the clock of the compute node, and the seconds since the job started, in `logs/proteus-<jobid>_<task>.log`, starts no further case, and sends SIGTERM on to its running cases, which write status 25. A `scancel` of the job logs its time the same way; Slurm then sends SIGTERM to the cases itself, so the log also shows the error `Invalid job id specified` from the forward. Slurm may send the early signal up to a minute early; without a signal, the job still starts no further case from a minute before the signal is due (for jobs shorter than 10 minutes, from one signal lead before it). Cases that the job didn't start stay not started. A job is not requeued: a requeued job would start its cases again from the beginning.
+Each Slurm job gets `cores_per_job` cores and `cores_per_job * max_mem` GiB of memory, and runs that many cases at a time. When a case ends, its core takes the next case of the job.
 
-Clusters that charge whole cores or whole node fractions waste their allocation on one-core jobs. On Snellius, for example, the smallest job on the `rome` partition is 16 cores and 28 GiB, charged whether used or not, so set `cores_per_job = 16` (or 128 for a whole node) and choose the partition with `sbatch -p rome`. Memory counts too: a job is charged for the larger of its core share and its memory share, so a `max_mem` above 1.75 GB per case on `rome` raises the charge. Set `max_mem` close to the measured peak memory of a case. A case still running at the early SIGTERM is stopped and gets status 25, so set `max_days` to cover the longest case.
+Each case runs as its own job step of one core and `max_mem` GiB, named after the case, so `sacct -j <jobid> --format=JobName,Elapsed,MaxRSS,State` shows the time, peak memory and state of each case. Its output goes to `logs/case_NNNNNN.log`, and its temporary files go to its own folder `$TMPDIR/<job ID>_case_NNNNNN`, which is removed when the case ends.
+
+#### Failed cases
+
+A case fails when it exits with an error code or ends with an error status from 20 to 28 (of these, PROTEUS writes 20 to 23 and 25 to 28). A case that fails does not stop the other cases of its job. The job then ends as failed, and the status file of each case tells which one. A case that was killed before PROTEUS could write a final status gets status 30 when srun reports in its log that the kernel killed it for memory, and status 25 otherwise. Both count as failed.
+
+#### Before the time limit
+
+Slurm sends the job SIGTERM 15 minutes before the walltime (a tenth of it for jobs shorter than 150 minutes). The job script then logs the time of the signal in UTC, by the clock of the compute node, and the seconds since the job started, in `logs/proteus-<jobid>_<task>.log`, starts no further case, and sends SIGTERM on to its running cases, which write status 25.
+
+A `scancel` of the job logs its time the same way. Slurm then sends SIGTERM to the cases itself, so the log also shows the error `Invalid job id specified` from the forward.
+
+Slurm can send the warning signal up to a minute before it is due. Without a signal, the job still starts no further case from a minute before the signal is due (for jobs shorter than 10 minutes, from one signal lead before it). Cases that the job didn't start stay not started. Slurm does not requeue the job because this would restart all its cases.
+
+#### Resource use and monitoring
+
+Clusters that charge whole cores or whole node fractions waste their allocation on one-core jobs. On Snellius, for example, the smallest job on the `rome` partition is 16 cores and 28 GiB, charged whether used or not, so set `cores_per_job = 16` (or 128 for a whole node) and choose the partition with `sbatch -p rome`. A job is charged for the larger of its core share and its memory share, so a `max_mem` above 1.75 GiB per case on `rome` raises the charge. Set `max_mem` close to the measured peak memory of a case. A case still running at the early SIGTERM is stopped and gets status 25, so set `max_days` to cover the longest case.
 
 Monitor your running jobs with `squeue -u $USER`. To cancel **all** of your running jobs, use `scancel -u $USER`.
 The original PROTEUS process does not need to stay open when using Slurm to manage the subprocesses.
@@ -160,11 +190,11 @@ The grid manager turns the grid settings into these Slurm settings in `slurm_dis
 |---|---|---|
 | `cores_per_job` | Cores per Slurm job. Each core runs 1 case at a time. | Cores per job (`--cpus-per-task`), so cases at a time within one job. |
 | `max_jobs` | Cases that run at the same time, over the whole grid. | Jobs at a time (the throttle, `%` in `--array`) = `max_jobs // cores_per_job`, at least 1 and at most the number of jobs. |
-| `max_mem` | Memory per case, in GB. | Memory per job (`--mem`) = `cores_per_job * max_mem`, as one request for the job. The job step of each case gets `max_mem` (`--mem-per-cpu` of its one core). |
+| `max_mem` | Memory per case, in GiB. | Memory per job (`--mem`) = `cores_per_job * max_mem`, as one request for the job. The job step of each case gets `max_mem` (`--mem-per-cpu` of its one core). |
 | `max_days` | Walltime per case, in days. | Walltime per job (`--time`) = `max_days * waves`, in whole minutes and at least 1 minute, because Slurm reads a walltime of 0 as no time limit. |
 | MaxArraySize (from Slurm) | Most jobs in one job array. The grid manager reads it with `scontrol show config`. Without `scontrol`, it uses the Slurm default of 1001. | Jobs (`--array`) = `min(ceil(cases / cores_per_job), MaxArraySize)`. |
 
-For example, 1000 cases with `cores_per_job = 16`, `max_jobs = 64`, `max_mem = 1.75` and `max_days = 1` give 63 jobs of 16 cores, 28 GB and 1 day each, in 1 wave. 4 jobs run at a time, so 64 cases run at a time. The script header then has `--cpus-per-task=16`, `--mem=28672M`, `--time=1440` and `--array=0-62%4`.
+For example, 1000 cases with `cores_per_job = 16`, `max_jobs = 64`, `max_mem = 1.75` and `max_days = 1` give 63 jobs of 16 cores, 28 GiB and 1 day each, in 1 wave. 4 jobs run at a time, so 64 cases run at a time. The script header then has `--cpus-per-task=16`, `--mem=28672M`, `--time=1440` and `--array=0-62%4`.
 
 If `max_jobs` is smaller than `cores_per_job`, one job still runs, so more cases run at the same time than `max_jobs` says. If `max_jobs` isn't a multiple of `cores_per_job`, the grid manager rounds the number of jobs at a time down.
 
@@ -248,7 +278,11 @@ output/<grid name>/
 └── ...
 ```
 
-Each `case_NNNNNN/` folder is a complete PROTEUS run directory, numbered in the same order as the grid points listed in `manager.log`. Because the reference config and grid definition are copied into the output folder, an ensemble can be regenerated or extended from its output directory alone. To run a grid again from these copies, copy them out of the output folder first: a grid whose output folder or symlink folder holds its grid file or base config, also through a link, stops before anything is removed. The per-case output files are described on the [Running and output](usage_running.md#output-and-results) page.
+Each `case_NNNNNN/` folder is a complete PROTEUS run directory, numbered in the same order as the grid points listed in `manager.log`. To repeat or extend a grid, copy `copy.grid.toml` and `ref_config.toml` outside the output and symlink folders.
+Set `ref_config` in the copied grid file to the absolute path of the copied base file.
+Choose a new `output` and, if applicable, a new `symlink` destination to preserve the original results.
+The manager rejects a destination that contains either input, even through a link.
+The per-case output files are described on the [Running and output](usage_running.md#output-and-results) page.
 
 ## Viewing grid status
 

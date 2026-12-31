@@ -116,7 +116,7 @@
         {
           "option": "aragog",
           "entry": "src/proteus/interior_energetics/aragog.py:AragogRunner",
-          "role": "T-P formalism (Python)"
+          "role": "T-S formalism (Python)"
         },
         {
           "option": "boundary",
@@ -126,7 +126,7 @@
         {
           "option": "dummy",
           "entry": "src/proteus/interior_energetics/dummy.py:run_dummy_int",
-          "role": "Prescribed cooling"
+          "role": "Energy balance at one mantle temperature"
         },
         {
           "option": "spider",
@@ -194,12 +194,12 @@
         {
           "switch": "`orbit.star_planet_model != none`",
           "entry": "src/proteus/orbit/orbit.py:evolve_orbit_star",
-          "doc": "evolves the star-planet orbit (sp0d/sp1d) each iteration"
+          "doc": "evolves the star-planet orbit (sp0d/sp1d/parameterized) each iteration after the first model year"
         },
         {
           "switch": "`orbit.planet_satellite_model != none`",
           "entry": "src/proteus/orbit/satellite.py:evolve_orbit_satellite",
-          "doc": "evolves the planet-satellite orbit (ps0d/ps1d/ps1d_evec) each iteration"
+          "doc": "evolves the planet-satellite orbit (ps0d/ps1d/ps1d_evec) each iteration after the first model year"
         }
       ]
     },
@@ -221,7 +221,7 @@
         {
           "option": "dummy",
           "entry": "src/proteus/outgas/dummy.py:calc_surface_pressures_dummy",
-          "role": "Prescribed pressures"
+          "role": "Volatile split by melt fraction, no chemistry"
         }
       ],
       "sub_dispatches": [
@@ -233,7 +233,7 @@
         {
           "switch": "`outgas.h2_binodal = true`",
           "entry": "src/proteus/outgas/binodal.py:apply_binodal_h2",
-          "doc": "applies the H2-silicate binodal miscibility limit"
+          "doc": "applies the H2-silicate binodal miscibility limit; not available yet, refused at load"
         }
       ]
     },

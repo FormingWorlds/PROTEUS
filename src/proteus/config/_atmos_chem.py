@@ -139,9 +139,9 @@ class Vulcan:
     Attributes
     ----------
     clip_fl : float
-        Stellar flux floor [ergs cm-2 s-1 nm-1].
+        VULCAN gets only the wavelengths where the flux at the stellar surface is above this value [ergs cm-2 s-1 nm-1].
     clip_vmr : float
-        Neglect species with surface VMR < clip_vmr.
+        A gas enters the initial mixture (`ini_mix = 'outgas'`) and the fixed surface composition (`fix_surf = true`) only if its surface volume mixing ratio (VMR) is above this value. The chemical network keeps every species.
     make_funs : bool
         Make functions from chemical network.
     ini_mix : str

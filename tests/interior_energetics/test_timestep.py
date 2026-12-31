@@ -1822,6 +1822,22 @@ def test_estimate_tau_drain_f_atm_near_zero_uses_f_min():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_estimate_tau_drain_allowance_follows_t_surf_not_t_magma():
+    """The allowance is a fraction of T_surf, also when the magma below is hotter."""
+    from proteus.interior_energetics.timestep import _estimate_tau_drain
+
+    config, interior_o, _ = _make_tau_drain_fixture(phi_top=0.0)
+    row = {'F_atm': 500.0, 'T_surf': 1000.0}
+    tau = _estimate_tau_drain(config, row, interior_o)
+    hot_magma = _estimate_tau_drain(config, {**row, 'T_magma': 2000.0}, interior_o)
+    hot_surface = _estimate_tau_drain(config, {**row, 'T_surf': 1500.0}, interior_o)
+
+    assert hot_magma == pytest.approx(tau, rel=1e-12)
+    assert hot_surface == pytest.approx(1.5 * tau, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_estimate_tau_drain_phi_outside_unit_interval_clamped():
     """Negative melt fraction is clamped at 0.0 and melt fraction above 1.0 saturates the ramp at 1.0."""
     from proteus.interior_energetics.timestep import _estimate_tau_drain
