@@ -255,6 +255,9 @@ _RHO_CORE_MAX = 30000.0
 # a rolling window of steps before raising an unrecoverable stall error.
 _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
+# Relative span of the lid surfaces of a window of steps that end at their temperature range,
+# below which the surface goes back and forth. With at most 1 turn it is 7.5 % or more.
+_LID_CYCLE_SPAN = 0.05
 
 
 def _resolve_step_cap(cap: float) -> float:
@@ -741,6 +744,14 @@ def _lid_prediction(row, temperature):
 def lid_resolve_skip(tangent: float, secant: float) -> bool:
     """True where the secant equals the tangent within ``LID_RESOLVE_RTOL``."""
     return abs(secant - tangent) <= LID_RESOLVE_RTOL * max(abs(secant), abs(tangent))
+
+
+def _surface_of_a_range_stop(solver) -> float | None:
+    """Return the surface temperature [K] at the start of the last solve if this solve ended at
+    the temperature range of the lid surface, else None."""
+    if not getattr(getattr(solver, '_solution', None), 'lid_surface_stop', False):
+        return None
+    return float(solver.parameters.boundary_conditions.surface_temperature)
 
 
 def _call_start(solver, interior_o=None) -> dict:
@@ -3071,15 +3082,14 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score against dt_requested, not against a halved retry interval.
-                        # A stop at the lid surface range is full progress.
-                        dt_asked = dt_requested
-                        if getattr(
-                            getattr(solver, '_solution', None), 'lid_surface_stop', False
-                        ):
-                            dt_asked = float(out.dt_actual)
+                        # Score progress against dt_requested rather than the halved
+                        # retry interval to prevent false progress during stalls.
                         self._track_step_progress(
-                            interior_o, float(out.dt_actual), dt_asked, hf_row
+                            interior_o,
+                            float(out.dt_actual),
+                            dt_requested,
+                            hf_row,
+                            _surface_of_a_range_stop(solver),
                         )
                         if attempt > 1:
                             log.info(
@@ -3235,7 +3245,9 @@ class AragogRunner:
 
         return out
 
-    def _track_step_progress(self, interior_o, dt_actual, dt_attempted, hf_row) -> None:
+    def _track_step_progress(
+        self, interior_o, dt_actual, dt_attempted, hf_row, lid_surface=None
+    ) -> None:
         """Refuse to keep taking steps that leave the run where it started.
 
         A step the terminal event cuts short is a valid solve, and one of them
@@ -3254,6 +3266,12 @@ class AragogRunner:
         terms, which is what lets a stiff patch the interior works through
         leave nothing behind.
 
+        A step that ends at the temperature range of the lid surface counts in
+        full, however short it is: the next atmosphere starts at the new
+        surface. That holds as long as the surface moves. A window of such
+        steps whose surfaces all lie within :data:`_LID_CYCLE_SPAN` of each
+        other goes back and forth, and counts like any other short step.
+
         The wrapper absorbs an ordinary solver failure by keeping the previous
         interior state for that step, on the expectation that the run steps
         past whatever caused it. A stall is not that: it repeats for as long
@@ -3269,10 +3287,12 @@ class AragogRunner:
             Interval the step advanced [yr].
         dt_attempted : float
             Interval the coupling asked this step to cover [yr], before any
-            shortening the retry ladder applied. ``dt_actual`` for a step that ends at the
-            temperature range of the lid surface: the next atmosphere starts at the new surface.
+            shortening the retry ladder applied.
         hf_row : dict
             Current helpfile row, read for the time to report.
+        lid_surface : float, optional
+            Surface temperature at the start of the step [K], for a step that
+            ended at the temperature range of the lid surface.
 
         Raises
         ------
@@ -3284,11 +3304,12 @@ class AragogRunner:
         if window is None:
             window = []
             interior_o.aragog_step_progress = window
-        window.append((float(dt_actual), float(dt_attempted)))
+        at_range = () if lid_surface is None else (float(lid_surface),)
+        window.append((float(dt_actual), float(dt_attempted), *at_range))
         del window[:-_STEP_PROGRESS_WINDOW]
 
         share = dt_actual / dt_attempted if dt_attempted > 0.0 else 0.0
-        if share < _STEP_PROGRESS_MIN_SHARE:
+        if share < _STEP_PROGRESS_MIN_SHARE and not at_range:
             log.warning(
                 '    that is %.2f%% of the interval this step asked for',
                 100.0 * share,
@@ -3296,8 +3317,14 @@ class AragogRunner:
 
         if len(window) < _STEP_PROGRESS_WINDOW:
             return
-        advanced = sum(step for step, _ in window)
-        requested = sum(asked for _, asked in window)
+        surfaces = [entry[2] for entry in window if len(entry) == 3]
+        cycle = len(surfaces) == len(window) and (
+            max(surfaces) - min(surfaces) < _LID_CYCLE_SPAN * max(surfaces)
+        )
+        advanced = sum(entry[0] for entry in window)
+        requested = sum(
+            entry[0] if len(entry) == 3 and not cycle else entry[1] for entry in window
+        )
         covered = advanced / requested if requested > 0.0 else 0.0
         if covered >= _STEP_PROGRESS_MIN_SHARE:
             return
@@ -3309,8 +3336,14 @@ class AragogRunner:
             f'Over its last {_STEP_PROGRESS_WINDOW} steps the interior advanced '
             f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
             f'({100.0 * covered:.3f}%), reaching t={hf_row.get("Time", 0.0):.3e} yr. '
-            'The run is not crossing the phase change, it is stopping at it. '
-            + self._stall_remedy()
+            + (
+                'Each step ended at the temperature range of the lid surface, which stayed '
+                f'between {min(surfaces):.1f} and {max(surfaces):.1f} K: the atmosphere moves '
+                'the surface back after each step.'
+                if cycle
+                else 'The run is not crossing the phase change, it is stopping at it. '
+                + self._stall_remedy()
+            )
         )
 
     def _stall_remedy(self) -> str:
