@@ -439,10 +439,15 @@ _EXTRA = {
 
 
 def _dispersive_law(gas, wl):
-    """Dilute limit [m2/kg] normalised at 500 nm, neglecting terms of order n minus 1."""
+    """Dilute limit [m2/kg] normalised at 532 nm for methane and 500 nm for the other gases."""
+    if gas == 'CH4':
+        # He et al. (2021), Table 2, at 532 nm, with the SOCRATES dispersion across the band.
+        index = 0.00042607 + 6.1396687e-6 / np.clip(wl * 1e6, 0.529, 0.6585) ** 2
+        at_532 = 0.00042607 + 6.1396687e-6 / 0.532**2
+        return 1.13e-30 * constants.N_A / 0.016043 * (532e-9 / wl) ** 4 * (index / at_532) ** 2
     sigma, denominator, mass = _EXTRA[gas]
-    ratio = (denominator - 360) / (denominator - 90 / (wl * 1e6)**2)
-    return sigma * constants.N_A / mass * (500e-9 / wl)**4 * ratio**2
+    ratio = (denominator - 360) / (denominator - 90 / (wl * 1e6) ** 2)
+    return sigma * constants.N_A / mass * (500e-9 / wl) ** 4 * ratio**2
 
 
 def _stellar_means(gas, short, long):
@@ -459,22 +464,48 @@ def _stellar_means(gas, short, long):
         else:
             wl = np.geomspace(lo, hi, 4097)
             weight = _planck(wl, T_STAR)
-        means.append(np.trapezoid(weight * _dispersive_law(gas, wl), wl) / np.trapezoid(weight, wl))
+        means.append(
+            np.trapezoid(weight * _dispersive_law(gas, wl), wl) / np.trapezoid(weight, wl)
+        )
     return np.array(means)
 
 
 def _extra_figure(short, long, table):
-    """Show the mass coefficients and the direct CO cross section at 532.2 nm."""
+    """Compare the mass coefficients with molecular data and a direct measurement."""
     fig, ax = plt.subplots(figsize=(8.4, 4.8))
-    wl = np.geomspace(short[0], 1.1e-6, 100)
+    wl = np.geomspace(short[0], 1.1e-6, 24)
     centre = np.sqrt(short * long)
-    visible = centre <= wl[-1]
+    visible = np.flatnonzero(centre <= wl[-1])
     for i, gas in enumerate(_EXTRA):
-        ax.loglog(wl * 1e9, _dispersive_law(gas, wl), color=f'C{i}', lw=1, label=gas)
-        ax.plot(centre[visible] * 1e9, table[gas][visible], 'o', ms=4, mfc='none', color=f'C{i}')
+        label = gas.replace('2', '$_2$').replace('3', '$_3$')
+        ax.loglog(wl * 1e9, _dispersive_law(gas, wl), color=f'C{i}', lw=1, label=label)
+        # Leave the band with the laboratory measurements clear for CO and SO2.
+        bands = visible[1::2] if gas in ('CO', 'SO2') else visible[::2]
+        ax.plot(centre[bands] * 1e9, table[gas][bands], 'o', ms=4, mfc='none', color=f'C{i}')
+    # Cross sections [m2] from the polarisabilities at 514.5 nm (Bogaard et al. 1978).
+    for gas, sigma in (('CO', 7.56761e-31), ('SO2', 3.08274e-30)):
+        ax.plot(
+            514.5,
+            sigma * constants.N_A / _EXTRA[gas][2],
+            '+',
+            ms=8,
+            color=plt.rcParams['text.color'],
+            label='Polarisability' if gas == 'CO' else None,
+        )
     scale = constants.N_A / _EXTRA['CO'][2]
-    ax.errorbar(532.2, 6.19e-31 * scale, yerr=0.4e-31 * scale, fmt='s', ms=3, capsize=3,
-                color=plt.rcParams['text.color'], label='CO measurement')
+    ax.errorbar(
+        532.2,
+        6.19e-31 * scale,
+        yerr=0.4e-31 * scale,
+        fmt='s',
+        ms=3,
+        capsize=3,
+        color=plt.rcParams['text.color'],
+        label='CO measurement',
+    )
+    ax.set_xlim(185, 1180)
+    ax.set_xticks([200, 300, 500, 700, 1000], ['200', '300', '500', '700', '1000'])
+    ax.minorticks_off()
     return _finish(fig, ax, 'Wavelength [nm]', r'Scattering coefficient [m$^2$ kg$^{-1}$]')
 
 
@@ -486,13 +517,15 @@ def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validat
     with _atmosphere(mix, 1.0, 1000.0, cache=str(tmp_path)) as atmos:
         before = _coefficients(atmos)
         flux = np.array(atmos.spectrum.Solar.solar_flux_band)
-    with _atmosphere(mix, 1.0, 1000.0, cache=str(tmp_path), scatter_missing_gases=True) as atmos:
+    with _atmosphere(
+        mix, 1.0, 1000.0, cache=str(tmp_path), scatter_missing_gases=True
+    ) as atmos:
         short, long = _band_limits(atmos)
         names = list(atmos.gas_soc_names)
         assert len(short) == len(long) == 64
         assert set(_EXTRA) | {'CH4'} <= set(names)
-        indices = np.array(atmos.spectrum.Rayleigh.index_rayleigh)[:len(names)]
-        np.testing.assert_array_equal(indices, np.arange(1, len(names)+1))
+        indices = np.array(atmos.spectrum.Rayleigh.index_rayleigh)[: len(names)]
+        np.testing.assert_array_equal(indices, np.arange(1, len(names) + 1))
         after = _coefficients(atmos)
         np.testing.assert_array_equal(atmos.spectrum.Solar.solar_flux_band, flux)
     table = {}
@@ -500,11 +533,27 @@ def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validat
         if gas in _EXTRA:
             assert np.all(before[i] == 0)
             table[gas] = after[i]
-            np.testing.assert_allclose(after[i], _stellar_means(gas, short, long), rtol=1e-3, err_msg=gas)
+            np.testing.assert_allclose(
+                after[i], _stellar_means(gas, short, long), rtol=1e-3, err_msg=gas
+            )
         elif gas == 'CH4':
             assert np.all(before[i] > 0)
-            np.testing.assert_allclose(after[i], before[i] * (273.15 / 293.15)**2, rtol=1e-12)
+            np.testing.assert_allclose(after[i], before[i] * (273.15 / 293.15) ** 2, rtol=1e-12)
+            band = (short < 532e-9) & (long > 532e-9)
+            (target,) = _stellar_means(gas, short[band], long[band])
+            assert after[i, band].item() == pytest.approx(target, rel=0.05, abs=0)
+            assert before[i, band].item() > 1.05 * target
         else:
             np.testing.assert_array_equal(after[i], before[i])
-    assert_legend_clear(_extra_figure(short, long, table))
-    validation_plot(lambda: _extra_figure(short, long, table), 'atmos_clim_rayleigh_missing_gases')
+    fig = _extra_figure(short, long, table)
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    vertices = np.concatenate([line.get_xydata() for line in ax.lines])
+    labels = [ax.xaxis.label, ax.yaxis.label, ax.get_legend(), *ax.texts]
+    for label in labels:
+        box = label.get_window_extent()
+        assert not any(box.contains(x, y) for x, y in ax.transData.transform(vertices))
+    assert_legend_clear(fig)
+    validation_plot(
+        lambda: _extra_figure(short, long, table), 'atmos_clim_rayleigh_missing_gases'
+    )

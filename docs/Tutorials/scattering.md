@@ -134,3 +134,28 @@ The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#heat
 
 - [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light): how the coefficients are set.
 - [Atmosphere configuration](../Reference/config/atmosphere.md): the other settings of `[atmos_clim]`.
+
+## Check the scattering optical depth of carbon monoxide
+
+Use the configuration from step 1 with Rayleigh scattering on.
+In its existing `[atmos_clim.agni]` section set `scatter_missing_gases = true`.
+This option also changes the coefficients of methane and [4 other gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
+Leave `spectral_file` unset so AGNI can build the table.
+
+To check the size of the effect before a run, calculate the scattering optical depth of a pure CO column.
+For a surface pressure of 1 bar and constant gravity of 10 m s$^{-2}$, the mass per unit area is pressure divided by gravity.
+
+```python
+from proteus.atmos_clim.rayleigh import mass_scattering
+
+column_mass = 1e5 / 10  # kg per square metre
+for wavelength_nm in (500, 1000):
+    coefficient = mass_scattering('CO', wavelength_nm * 1e-9)
+    print(wavelength_nm, round(float(coefficient * column_mass), 3))
+```
+
+At 500 nm the optical depth is 0.183.
+At 1000 nm it is 0.011.
+The second value extrapolates the visible data.
+This calculation uses a single wavelength at a time.
+AGNI uses the [average in each band](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases).

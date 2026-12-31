@@ -12,7 +12,7 @@ from attrs.validators import ge, gt, in_, le
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
-from ._interior import _finite_number, _number_as_float
+from ._interior import _finite_number, _number_as_float, _valid_bool
 from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
@@ -25,7 +25,13 @@ def warn_if_dummy(instance, attribute, value):
 
 
 def valid_rayleigh(instance, attribute, value):
-    """Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."""
+    """Check the atmosphere module and spectrum for the selected scattering laws."""
+    if instance.agni.scatter_missing_gases and (
+        instance.module != 'agni' or not value or instance.agni.spectral_file is not None
+    ):
+        raise ValueError(
+            'scatter_missing_gases requires AGNI with rayleigh = true and no spectral_file'
+        )
     if not value:
         return
 
@@ -311,6 +317,9 @@ class Agni:
         Update the jacobian with Broyden's method between finite-difference evaluations, to reduce the number of radiative transfer calculations. Intended for use with `ls_default = 3`. Disabled when PROTEUS retries a failed solve.
     fdo: int
         Numerical order of finite-difference for jacobian. 2 or 4.
+    scatter_missing_gases: bool
+        Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where present and
+        correct the methane coefficient. Requires Rayleigh scattering and no spectral_file.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
@@ -417,6 +426,7 @@ class Agni:
             ),
         },
     )
+    scatter_missing_gases: bool = field(default=False, validator=_valid_bool)
     spectral_file: str | None = field(default=None, converter=none_if_none)
     load_all_opacities: bool = field(default=True)
     grey_opacity_lw: float = field(default=1e1, validator=gt(0))
@@ -701,6 +711,7 @@ DOC_GROUPS = {
             'Spectral and gas allocation',
             None,
             (
+                'scatter_missing_gases',
                 'spectral_file',
                 'load_all_opacities',
                 'grey_opacity_lw',

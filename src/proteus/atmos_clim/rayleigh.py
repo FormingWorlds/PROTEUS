@@ -1,4 +1,4 @@
-"""Rayleigh scattering in the spectral bands below the first wavelength of the stellar spectrum.
+"""Rayleigh scattering by dilute gases in the spectral bands of AGNI.
 
 SOCRATES averages the scattering coefficient of each gas over a band with the stellar spectrum
 as the weight. A band in which the spectrum holds no flux gets the coefficient 0, and light that
@@ -18,7 +18,8 @@ from pathlib import Path
 
 import numpy as np
 
-from proteus.utils.constants import const_c, const_h, const_k
+from proteus.utils.constants import const_c, const_h, const_k, const_Nav, const_R
+from proteus.utils.helper import eval_gas_mmw
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -193,3 +194,142 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
         t_star,
         ', '.join(map(str, dark + 1)),
     )
+
+
+# A, B and the polarised depolarisation ratio. Dispersion fits of Cuthbertson &
+# Cuthbertson (1910, 1914, 1920), ratios of Bridge & Buckingham (1966) and Bogaard et al. (1978).
+_DISPERSION = {
+    'CO': (3.64067, 11124, 0.00480),
+    'SO2': (5.728, 8929, 0.01850),
+    'H2S': (4.834, 7808, 0.00061),
+    'NH3': (2.9658, 8135.3, 0.00108),
+    'S2': (4.808, 4600, 0.0),  # isotropic, no measured ratio
+}
+
+
+def mass_scattering(gas: str, wl):
+    """Rayleigh mass coefficient of a dilute gas.
+
+    Parameters
+    ----------
+    gas : str
+        CO, SO2, H2S, NH3 or S2.
+    wl : array_like
+        Positive vacuum wavelengths [m]. Outside the visible range the dispersion
+        fits are extrapolations. Below 200 nm only the refractive index stays fixed.
+
+    Returns
+    -------
+    float or numpy.ndarray
+        Scattering cross section per unit mass [m2 kg-1].
+
+    Notes
+    -----
+    Sneep & Ubachs (2005), Eqs. 2 and 7. The fits use frequency squared in units
+    of 1e27 Hz2. The reference volume for CO is that of an ideal gas at 273.15 K
+    and 101325 Pa. The other fits use the molar volume of hydrogen in m3 mol-1
+    from Cuthbertson & Cuthbertson (1914), pp. 5 to 6.
+    """
+    wl = np.asarray(wl, dtype=float)
+    if not np.all(np.isfinite(wl) & (wl > 0)):
+        raise ValueError('Rayleigh scattering needs positive finite wavelengths in metres')
+    a, b, p = _DISPERSION[gas]
+    d = a / (b - 90 / np.maximum(wl * 1e6, 0.2) ** 2)
+    n2_minus_one = d * (2 + d)
+    lorentz = n2_minus_one / (3 + n2_minus_one)
+    king = (3 + 6 * p) / (3 - 4 * p)
+    volume = const_R * 273.15 / 101325 if gas == 'CO' else 0.0224288
+    sigma = 24 * np.pi**3 * (lorentz * volume / const_Nav) ** 2 * king / wl**4
+    return sigma * const_Nav / eval_gas_mmw(gas)
+
+
+def _band_weights(star_file, short, long, t_star):
+    """Yield wavelengths [m] and normalised trapezoid weights for each band.
+
+    Interpolate flux at the two limits of the overlap with the stellar spectrum.
+    An interval without stellar power uses the Planck function at t_star [K].
+    """
+    wave, flux = np.loadtxt(star_file, ndmin=2, unpack=True)
+    wave *= 1e-9  # nm to m
+    if (
+        wave.size < 2
+        or not np.all(np.isfinite(wave) & (wave > 0))
+        or not np.all(np.diff(wave) > 0)
+        or not np.all(np.isfinite(flux) & (flux >= 0))
+    ):
+        raise ValueError(f'Invalid stellar spectrum in {star_file}')
+    for lo, hi in zip(short, long, strict=True):
+        if not 0 < lo < hi < np.inf:
+            raise ValueError(f'Invalid wavelength limits {lo}, {hi} m')
+        left, right = max(lo, wave[0]), min(hi, wave[-1])
+        if left < right:
+            inside = wave[(wave > left) & (wave < right)]
+            wl = np.concatenate(([left], inside, [right]))
+            w = np.interp(wl, wave, flux)
+        if left >= right or not w.any():
+            wl = np.geomspace(lo, hi, 513)
+            w = planck_weights(wl, t_star)
+        # Each interval contributes half its width to each endpoint.
+        weights = w * (np.diff(wl, prepend=wl[0]) + np.diff(wl, append=wl[-1]))
+        yield wl, weights / weights.sum()
+
+
+def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
+    """Set the coefficients of 5 gases and rescale methane once per allocation.
+
+    Parameters
+    ----------
+    atmos : AGNI.Atmos_t
+        Newly allocated atmosphere with the dark bands filled.
+    star_file : str
+        Stellar spectrum with wavelengths [nm] and flux [erg s-1 cm-2 nm-1].
+    t_star : float
+        Stellar temperature at the last spectrum update [K].
+
+    Raises
+    ------
+    RuntimeError
+        A gas has no unique index, a coefficient is invalid or the SOCRATES
+        table does not retain the coefficients.
+    """
+    names = list(atmos.gas_soc_names)
+    gases = set(names).intersection(_DISPERSION)
+    if not gases and 'CH4' not in names:
+        return
+    spec = atmos.spectrum
+    ray = spec.Rayleigh
+    n = len(names)
+    indices = np.asarray(ray.index_rayleigh)[:n]
+    if (
+        len(set(names)) != n
+        or ray.n_gas_rayleigh != n
+        or not np.array_equal(np.sort(indices), np.arange(1, n + 1))
+    ):
+        raise RuntimeError('Invalid Rayleigh gas indices in SOCRATES')
+    rows = {names[index - 1]: row for row, index in enumerate(indices)}
+    new = {}
+    if gases:
+        bands = list(
+            _band_weights(
+                star_file,
+                np.asarray(spec.Basic.wavelength_short),
+                np.asarray(spec.Basic.wavelength_long),
+                t_star,
+            )
+        )
+        for gas in gases:
+            new[gas] = np.array([w @ mass_scattering(gas, wl) for wl, w in bands])
+    if 'CH4' in names:
+        # Loria (1909) gives refractivity at 273.15 K. SOCRATES uses 293.15 K.
+        methane = np.asarray(ray.rayleigh_coeff_gas)[rows['CH4']]
+        new['CH4'] = methane * (273.15 / 293.15) ** 2
+    for gas, values in new.items():
+        if not np.all(np.isfinite(values) & (values > 0)):
+            raise RuntimeError(f'Invalid Rayleigh coefficient for {gas}')
+    table = ray.rayleigh_coeff_gas
+    for gas, values in new.items():
+        table[rows[gas], :] = values
+    stored = np.asarray(ray.rayleigh_coeff_gas)
+    for gas, values in new.items():
+        if not np.array_equal(stored[rows[gas]], values):
+            raise RuntimeError(f'SOCRATES did not take the Rayleigh coefficients of {gas}')

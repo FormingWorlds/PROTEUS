@@ -23,7 +23,7 @@ from proteus.atmos_clim.common import (
 )
 from proteus.atmos_clim.flux_slope import solved_flux_slope
 from proteus.atmos_clim.gas_shell import agni_mass_factor
-from proteus.atmos_clim.rayleigh import fill_dark_bands, spectrum_temperature
+from proteus.atmos_clim.rayleigh import add_missing_gases, fill_dark_bands, spectrum_temperature
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -975,7 +975,10 @@ def init_agni_atmos(
 
     # The spectral file, cached or new, holds the coefficient 0 where the star has no flux
     if config.atmos_clim.rayleigh and spectral_file is None:
-        fill_dark_bands(atmos.spectrum, base_sf, spectrum_temperature(hf_row))
+        t_star = spectrum_temperature(hf_row)
+        fill_dark_bands(atmos.spectrum, base_sf, t_star)
+        if config.atmos_clim.agni.scatter_missing_gases:
+            add_missing_gases(atmos, star_file, t_star)
 
     # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)

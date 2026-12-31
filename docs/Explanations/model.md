@@ -236,6 +236,25 @@ With `atmos_clim.rayleigh = true` (the default), SOCRATES averages the scatterin
 
 **Where this is checked.** [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md) compares the flux through a gas with the two-stream solution. The [tutorial](../Tutorials/scattering.md) shows the effect in a run.
 
+### Scattering by carbon monoxide and sulphur gases
+
+CO molecules can scatter thermal radiation back towards the surface.
+By default the CO in the spectral file absorbs light but does not scatter it.
+With `atmos_clim.agni.scatter_missing_gases = true`, CO, SO$_2$, H$_2$S, NH$_3$ and S$_2$ scatter where the file contains them.
+The same option adjusts methane scattering for the temperature at which its refractive index was measured.
+
+The refractive index tells us how strongly the electric field of the light distorts a molecule.
+The molecule then radiates in several directions.
+The [mass scattering coefficient](../Reference/api/atmos_clim_rayleigh.md#scattering-by-the-additional-gases) gives the scattering area of 1 kg of gas.
+At 500 nm, a column of pure CO at 1 bar in a constant gravity of 10 m s$^{-2}$ contains 10,000 kg m$^{-2}$.
+Its coefficient of about $1.83 \times 10^{-5}$ m$^2$ kg$^{-1}$ gives a scattering optical depth of 0.183.
+
+- The option requires AGNI with `rayleigh = true` and no `agni.spectral_file`. Other configurations raise an error.
+- The calculation uses dilute gas data. It extrapolates the visible measurements beyond their wavelength range.
+- The gas abundances, absorption coefficients and stellar flux do not change when the code sets the scattering table.
+
+**Where this is checked.** [The gas measurements and band averages](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) test the cross sections and their transfer to AGNI.
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN

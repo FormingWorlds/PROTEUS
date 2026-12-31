@@ -390,7 +390,15 @@ def _from_polarisability(alpha, ratio):
     """Cross section [m2] at 514.5 nm from SI polarisability and polarised ratio."""
     volume = alpha / (4 * np.pi * constants.epsilon_0)
     delta = 2 * ratio / (1 + ratio)
-    return 8 * np.pi / 3 * (2 * np.pi / 514.5e-9)**4 * volume**2 * (6+3*delta)/(6-7*delta)
+    return (
+        8
+        * np.pi
+        / 3
+        * (2 * np.pi / 514.5e-9) ** 4
+        * volume**2
+        * (6 + 3 * delta)
+        / (6 - 7 * delta)
+    )
 
 
 @pytest.mark.reference_pinned
@@ -420,11 +428,16 @@ def _gas_table(gases):
     table[gases[::-1].index('CH4')] = (0.001, 4.96027171904576e-5)
     table[gases[::-1].index('N2')] = (0.002, 2e-5)
     spec = SimpleNamespace(
-        Basic=SimpleNamespace(wavelength_short=np.array([200e-9, 500e-9]),
-                              wavelength_long=np.array([240e-9, 550e-9])),
-        Solar=SimpleNamespace(solar_flux_band=np.array([0., 1.])),
-        Rayleigh=SimpleNamespace(index_rayleigh=np.arange(len(gases), 0, -1),
-                                 rayleigh_coeff_gas=_JuliaArray(table)),
+        Basic=SimpleNamespace(
+            wavelength_short=np.array([200e-9, 500e-9]),
+            wavelength_long=np.array([240e-9, 550e-9]),
+        ),
+        Solar=SimpleNamespace(solar_flux_band=np.array([0.0, 1.0])),
+        Rayleigh=SimpleNamespace(
+            n_gas_rayleigh=len(gases),
+            index_rayleigh=np.arange(len(gases), 0, -1),
+            rayleigh_coeff_gas=_JuliaArray(table),
+        ),
     )
     return SimpleNamespace(gas_soc_names=gases, spectrum=spec), table
 
@@ -439,7 +452,7 @@ def test_stellar_and_planck_weights_follow_the_rayleigh_indices(tmp_path):
     star.write_text('# nm flux\n510 1\n520 3\n530 5\n540 7\n560 11\n')
     rayleigh.add_missing_gases(atmos, star, T_STAR)
     np.testing.assert_array_equal(table[0], before[0])
-    np.testing.assert_allclose(table[-1], before[-1] * (273.15 / 293.15)**2, rtol=1e-13)
+    np.testing.assert_allclose(table[-1], before[-1] * (273.15 / 293.15) ** 2, rtol=1e-13)
     # He et al. (2021), Table 2, CH4 at 532 nm, with the SOCRATES coefficient at this wavelength.
     sigma = table[-1, 1] * 0.016043 / constants.N_A
     assert sigma == pytest.approx(1.13e-30, rel=0.05, abs=0)
@@ -460,9 +473,9 @@ def test_stellar_and_planck_weights_follow_the_rayleigh_indices(tmp_path):
 @pytest.mark.parametrize('bad', [0.0, -1.0, np.inf, np.nan])
 def test_short_waves_keep_the_inverse_fourth_power_to_the_grid_limit(bad):
     """Below 200 nm only the refractivity stays constant, down to positive wavelengths."""
-    uv = rayleigh.mass_scattering('S2', np.array([100, 200, 500])*1e-9)
+    uv = rayleigh.mass_scattering('S2', np.array([100, 200, 500]) * 1e-9)
     assert uv[0] / uv[1] == pytest.approx(16, rel=1e-12)
-    assert uv[1] / uv[2] > (500 / 200)**4
+    assert uv[1] / uv[2] > (500 / 200) ** 4
     with pytest.raises(ValueError, match='wavelength'):
         rayleigh.mass_scattering('CO', [500e-9, bad])
 
@@ -478,7 +491,9 @@ def test_bad_rayleigh_indices_leave_the_table_untouched(tmp_path, bad):
     np.testing.assert_array_equal(table, before)
 
 
-@pytest.mark.parametrize('data', ['500 0\n500 2', '500 1\n550 nan', '500 -1\n550 1', '0 1\n550 2'])
+@pytest.mark.parametrize(
+    'data', ['500 0\n500 2', '500 1\n550 nan', '500 -1\n550 1', '0 1\n550 2']
+)
 def test_invalid_stellar_spectrum_cannot_change_scattering(tmp_path, data):
     """An invalid weight or wavelength must leave the methane factor intact."""
     atmos, table = _gas_table(['N2', 'CH4', 'CO'])
@@ -506,8 +521,10 @@ def test_gas_table_writes_reach_socrates(tmp_path, monkeypatch):
 def test_water_only_spectrum_needs_no_extra_data():
     """A water-only file has no per-gas table and keeps its total coefficient."""
     values = np.array([3e-4, 2e-6])
-    atmos = SimpleNamespace(gas_soc_names=['H2O'], spectrum=SimpleNamespace(
-        Rayleigh=SimpleNamespace(rayleigh_coeff=values)))
+    atmos = SimpleNamespace(
+        gas_soc_names=['H2O'],
+        spectrum=SimpleNamespace(Rayleigh=SimpleNamespace(rayleigh_coeff=values)),
+    )
     rayleigh.add_missing_gases(atmos, 'unused', T_STAR)
     np.testing.assert_array_equal(values, [3e-4, 2e-6])
     assert not hasattr(atmos.spectrum.Rayleigh, 'rayleigh_coeff_gas')

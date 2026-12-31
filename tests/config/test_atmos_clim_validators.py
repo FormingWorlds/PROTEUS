@@ -63,7 +63,9 @@ def test_valid_rayleigh_rejects_dummy_module():
     module; the validator raises with an 'incompatible with Rayleigh
     scattering' message.
     """
-    instance = SimpleNamespace(module='dummy', agni=SimpleNamespace(spectral_file=None))
+    instance = SimpleNamespace(
+        module='dummy', agni=SimpleNamespace(scatter_missing_gases=False, spectral_file=None)
+    )
     with pytest.raises(ValueError, match='incompatible with Rayleigh scattering'):
         valid_rayleigh(instance, attribute=None, value=True)
     # Discrimination: the same instance with value=False must NOT raise,
@@ -79,7 +81,10 @@ def test_valid_rayleigh_rejects_agni_greygas():
     (no band structure to scatter in); the validator raises with a
     'grey gas is incompatible' message.
     """
-    instance = SimpleNamespace(module='agni', agni=SimpleNamespace(spectral_file='greygas'))
+    instance = SimpleNamespace(
+        module='agni',
+        agni=SimpleNamespace(scatter_missing_gases=False, spectral_file='greygas'),
+    )
     with pytest.raises(ValueError, match='grey gas is incompatible with Rayleigh scattering'):
         valid_rayleigh(instance, attribute=None, value=True)
     # Discrimination: swapping the spectral_file from greygas to a real
@@ -97,7 +102,10 @@ def test_valid_rayleigh_passes_when_disabled():
     Both module='dummy' and the AGNI-greygas combination would normally
     raise; passing value=False must short-circuit before either guard.
     """
-    instance = SimpleNamespace(module='dummy', agni=SimpleNamespace(spectral_file='greygas'))
+    instance = SimpleNamespace(
+        module='dummy',
+        agni=SimpleNamespace(scatter_missing_gases=False, spectral_file='greygas'),
+    )
     result = valid_rayleigh(instance, attribute=None, value=False)
     assert result is None  # contract: validator returns None silently on the pass path
     assert instance.module == 'dummy'  # validator must not mutate the input instance
@@ -895,8 +903,13 @@ def test_extra_rayleigh_gases_require_a_boolean(value):
 
 @pytest.mark.parametrize(
     'module,rayleigh,spectral_file',
-    [('agni', False, None), ('dummy', False, None), ('janus', True, None),
-     ('agni', False, 'greygas'), ('agni', True, __file__)],
+    [
+        ('agni', False, None),
+        ('dummy', False, None),
+        ('janus', True, None),
+        ('agni', False, 'greygas'),
+        ('agni', True, __file__),
+    ],
 )
 def test_extra_gases_require_agni_to_build_a_rayleigh_table(module, rayleigh, spectral_file):
     """Reject an unused switch and protect a user-supplied spectral file."""

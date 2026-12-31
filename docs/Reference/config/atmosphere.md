@@ -122,6 +122,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
+| `scatter_missing_gases` | bool | `false` | Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where present and correct the methane coefficient. Requires Rayleigh scattering and no spectral_file. |
 | `spectral_file` | str or none | `none` | Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme. If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands. |
 | `load_all_opacities` | bool | `true` | Load the opacities of every gas in the spectral file into SOCRATES. If false, only the gases that PROTEUS models are loaded, which makes each radiative transfer calculation faster with spectral files that hold other gases. Has no effect with `chemistry = "eq"`, which loads every gas. |
 | `grey_opacity_lw` | float | `10.0` | Grey longwave opacity \[m2 kg-1\], used when `spectral_file='greygas'`. Must be > 0. |
@@ -279,7 +280,7 @@ Cross-field constraints enforced when the config file loads:
 - Refuse coupled chemistry, and automatic chemistry without a module.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
-- Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
+- Check the atmosphere module and spectrum for the selected scattering laws.
 - surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'.
 - Reject enabling this option when the dummy atmos_clim module is selected.
 <!-- END GENERATED: config-constraints atmosphere -->
