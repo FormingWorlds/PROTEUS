@@ -17,7 +17,7 @@ Invariants asserted:
 - ``lid_stop_with_melt`` is 0 or 1 in every row, and 0 in a row without cover.
 - The heat of the column closes to 1e-4 of its change over the run.
 
-Wall time: about 330 s on a busy Mac (M-series).
+Wall time: from 5 to 10 min on a busy Mac (M-series).
 
 See also:
 - docs/How-to/testing.md
