@@ -3039,10 +3039,15 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls.
+                        # Score against dt_requested, not against a halved retry interval.
+                        # A stop at the lid surface range is full progress.
+                        dt_asked = dt_requested
+                        if getattr(
+                            getattr(solver, '_solution', None), 'lid_surface_stop', False
+                        ):
+                            dt_asked = float(out.dt_actual)
                         self._track_step_progress(
-                            interior_o, float(out.dt_actual), dt_requested, hf_row
+                            interior_o, float(out.dt_actual), dt_asked, hf_row
                         )
                         if attempt > 1:
                             log.info(
@@ -3232,7 +3237,8 @@ class AragogRunner:
             Interval the step advanced [yr].
         dt_attempted : float
             Interval the coupling asked this step to cover [yr], before any
-            shortening the retry ladder applied.
+            shortening the retry ladder applied. ``dt_actual`` for a step that ends at the
+            temperature range of the lid surface: the next atmosphere starts at the new surface.
         hf_row : dict
             Current helpfile row, read for the time to report.
 
