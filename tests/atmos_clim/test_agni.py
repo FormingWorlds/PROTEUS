@@ -862,7 +862,7 @@ def test_gas_data_line_without_s2(caplog, tmp_path):
 def test_init_agni_atmos_forwards_switches(
     monkeypatch, tmp_path, chemistry, requested, continua, helium_table
 ):
-    """The opacity, continuum and helium switches reach AGNI's setup! unchanged, as bools.
+    """Pass the helium keyword only on request and the opacity and continuum flags as bools.
 
     With `chemistry = "eq"` AGNI loads every opacity itself, because
     `use_all_gases` is true, so the configured value is passed as it is. The
@@ -879,8 +879,7 @@ def test_init_agni_atmos_forwards_switches(
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
     config.atmos_clim.agni.real_gas = True
-    if helium_table:
-        fake_jl.seval = lambda _expr: True
+    fake_jl.seval = MagicMock(return_value=True)
     config.atmos_clim.agni.helium_table = helium_table
     config.atmos_clim.continua = continua
     hf_row = {
@@ -909,8 +908,13 @@ def test_init_agni_atmos_forwards_switches(
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
     if helium_table:
-        assert kwargs['helium_table'] is True
+        fake_jl.seval.assert_called_once()
+        probe = fake_jl.seval.call_args.args[0]
+        assert ':helium_table' in probe.split()
+        assert 'methods(AGNI.atmosphere.setup!)' in probe
+        assert kwargs.get('helium_table') is True
     else:
+        fake_jl.seval.assert_not_called()
         assert 'helium_table' not in kwargs
     assert kwargs['flag_gcontinuum'] is continua
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
@@ -935,10 +939,14 @@ def test_init_agni_atmos_refuses_unsupported_helium_table(monkeypatch, tmp_path)
     ctx.config.atmos_clim.agni.helium_table = True
     monkeypatch.setattr(agni_mod.jl, 'seval', lambda _expr: False, raising=False)
 
-    with pytest.raises(RuntimeError, match=r'atmos_clim\.agni\.helium_table'):
+    with pytest.raises((ValueError, RuntimeError, TypeError)) as excinfo:
         init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert isinstance(excinfo.value, RuntimeError)
+    assert 'atmos_clim.agni.helium_table' in str(excinfo.value)
     assert ctx.fake_agni.last_setup_kwargs is None
-    assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '22'
+    status = ctx.output_dir / 'status'
+    assert status.is_file()
+    assert status.read_text().splitlines()[:1] == ['22']
 
 
 @pytest.mark.unit

@@ -128,9 +128,13 @@ def test_helium_table_round_trip(tmp_path):
         st.dates(),
         st.lists(st.integers(), max_size=2),
         st.just({}),
-        st.none(),
+        st.datetimes(),
+        st.times(),
     )
 
+    @hypothesis.example(enabled=True, bad=1)
+    @hypothesis.example(enabled=False, bad=1.0)
+    @hypothesis.example(enabled=True, bad='true')
     @hypothesis.settings(max_examples=20, deadline=None, derandomize=True)
     @hypothesis.given(enabled=st.booleans(), bad=invalid)
     def check(enabled, bad):

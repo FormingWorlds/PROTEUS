@@ -282,7 +282,8 @@ class Agni:
         Use real gas equations of state in atmosphere, where possible.
     helium_table: bool
         Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the
-        Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table.
+        Van der Waals equation. Requires ``real_gas=true``, the table in ``He.nc`` and an AGNI version
+        that accepts ``helium_table`` in ``atmosphere.setup!``. The pinned AGNI lacks this keyword.
     thermo_functions: bool
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float

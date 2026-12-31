@@ -82,7 +82,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 | `oceans` | bool | `true` | Enable volatile ocean formation at the surface. |
 | `latent_heat` | bool | `false` | Account for latent heat from condense/evap when solving temperature profile. Requires `condensation=true`. |
 | `real_gas` | bool | `false` | Use real gas equations of state in atmosphere, where possible. |
-| `helium_table` | bool | `false` | Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the Van der Waals equation. Needs ``real_gas`` and a ``He.nc`` file with the table. |
+| `helium_table` | bool | `false` | Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the Van der Waals equation. Requires ``real_gas=true``, the table in ``He.nc`` and an AGNI version that accepts ``helium_table`` in ``atmosphere.setup!``. The pinned AGNI lacks this keyword. |
 | `thermo_functions` | bool | `true` | Use temperature-dependent thermodynamic properties. |
 | `chemistry` | str or none | `none` | Atmospheric chemistry treatment. Choices: `none`, `"eq"`. |
 | `mlt_criterion` | str | `"s"` | Convection criterion. Options: (l)edoux, (s)chwarzschild. Choices: `"l"`, `"s"`. |
