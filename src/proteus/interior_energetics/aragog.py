@@ -262,6 +262,33 @@ _STEP_PROGRESS_LONG_WINDOW = 200
 _LID_SUPPLY_FLOOR_MAX = 0.1
 
 
+def _covered(steps: list) -> tuple[float, float, float]:
+    """Time that the steps advanced and were given [yr], and the mean share per step [1]."""
+    shares = [entry[0] / entry[1] for entry in steps if entry[1] > 0.0]
+    advanced, requested = (sum(entry[n] for entry in steps) for n in (0, 1))
+    return advanced, requested, sum(shares) / len(steps)
+
+
+def _stalled_steps(window: list) -> list:
+    """Return the steps of a full window that covered less than 1 % of their time, or none.
+
+    The steps that did not end at the temperature range of the lid surface count by the sum of
+    their years. In the long window each step counts alike: 1 step of 1e7 yr that a closure ends
+    early does not outweigh 199 full steps of 200 yr.
+    """
+    others = [entry for entry in window if len(entry) == 2][-_STEP_PROGRESS_WINDOW:]
+    if len(others) == _STEP_PROGRESS_WINDOW:
+        advanced, requested, _ = _covered(others)
+        if not requested or advanced < _STEP_PROGRESS_MIN_SHARE * requested:
+            return others
+    if (
+        len(window) < _STEP_PROGRESS_LONG_WINDOW
+        or _covered(window)[2] >= _STEP_PROGRESS_MIN_SHARE
+    ):
+        return []
+    return window
+
+
 def _resolve_step_cap(cap: float) -> float:
     """Map a configured per-call step cap to the value Aragog receives.
 
@@ -1131,6 +1158,7 @@ class AragogRunner:
             if config.interior_energetics.aragog.lid_base_supply:
                 bc = interior_o.aragog_solver.parameters.boundary_conditions
                 bc.outer_boundary_value = hf_row['F_atm']
+                bc.surface_temperature = _surface_temperature_of_row(hf_row)
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -3302,8 +3330,8 @@ class AragogRunner:
         Raises
         ------
         InteriorStalledError
-            When a window is full and the interior covered less than
-            :data:`_STEP_PROGRESS_MIN_SHARE` of the time its steps were given.
+            When a window is full and its steps covered less than
+            :data:`_STEP_PROGRESS_MIN_SHARE` of their time (:func:`_stalled_steps`).
         """
         window = getattr(interior_o, 'aragog_step_progress', None)
         if window is None:
@@ -3320,32 +3348,24 @@ class AragogRunner:
                 100.0 * share,
             )
 
-        others = [entry for entry in window if len(entry) == 2][-_STEP_PROGRESS_WINDOW:]
-        for steps, length in (
-            (others, _STEP_PROGRESS_WINDOW),
-            (window, _STEP_PROGRESS_LONG_WINDOW),
-        ):
-            advanced = sum(entry[0] for entry in steps)
-            requested = sum(entry[1] for entry in steps)
-            covered = advanced / requested if requested > 0.0 else 0.0
-            if len(steps) == length and covered < _STEP_PROGRESS_MIN_SHARE:
-                break
-        else:
+        steps = _stalled_steps(window)
+        if not steps:
             return
 
         # Cleared so a resumed run starts its own window rather than
         # inheriting a verdict it cannot check.
         interior_o.aragog_step_progress = []
+        advanced, requested, mean = _covered(steps)
         surfaces = [entry[2] for entry in steps if len(entry) == 3]
         raise InteriorStalledError(
-            f'Over its last {length} steps the interior advanced '
-            f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
-            f'({100.0 * covered:.3f}%), reaching t={hf_row.get("Time", 0.0):.3e} yr. '
+            f'Over its last {len(steps)} steps the interior advanced '
+            f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given, on average '
+            f'{100.0 * mean:.3f}% of a step, reaching t={hf_row.get("Time", 0.0):.3e} yr. '
             + (
                 f'{len(surfaces)} of them ended at the temperature range of the lid surface, '
                 f'which stayed between {min(surfaces):.1f} and {max(surfaces):.1f} K: the '
                 'atmosphere moves the surface back.'
-                if surfaces
+                if 2 * len(surfaces) > len(steps)
                 else 'The run is not crossing the phase change, it is stopping at it. '
                 + self._stall_remedy()
             )

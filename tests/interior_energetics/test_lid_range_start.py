@@ -308,7 +308,9 @@ def test_a_long_step_that_ends_early_does_not_outweigh_the_full_ones(window):
     assert sum(row[0] for row in window) < 0.01 * sum(row[1] for row in window)
     assert len(_short_steps([1090.0], window=window).aragog_step_progress) == 200
     still = [(10.0, 10.0)] + [(0.01, 1000.0, 1500.0)] * 198
-    with pytest.raises(InteriorStalledError, match=r'last 200 steps.*0\.501% of a step'):
+    with pytest.raises(
+        InteriorStalledError, match=r'last 200 steps.*average 0\.501% of a step'
+    ):
         _short_steps([1500.0], window=still)
 
 
