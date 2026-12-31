@@ -263,21 +263,23 @@ def _coefficient_figure(short, long, table):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(validation_plot):
-    """Below 290 nm N2 and H2 only scatter, and so does CO below 264 nm. The share of the light
-    of a black ground at 3500 K that leaves is 1 / (1 + 0.83 tau) per band, the exact two-stream
-    solution with the Elsasser diffusivity 1.66, within 1 %. The extra column at 0.02 bar gives
-    optically thin H2. With the coefficient 0, as CO has without its option, the share is 1."""
+    """Below 290 nm N2 and H2 only scatter, and so does CO at 1000 K, while hot CO also absorbs.
+    The share of the light of a black ground at 3500 K that leaves is 1 / (1 + 0.83 tau) per
+    band, the exact two-stream solution with the Elsasser diffusivity 1.66, within 1 %. The extra
+    column at 0.02 bar gives optically thin H2. With the coefficient 0, as CO has without its
+    option, the share is 1."""
     tau, share = {}, {}
-    for gas, pressures, n_clear, law in [
-        ('N2', (0.1, 1.0, 10.0), N_DARK, _law),
-        ('H2', (0.02, 0.1, 1.0, 10.0), N_DARK, _law),
-        ('CO', (0.1, 1.0, 10.0), N_DARK - 1, _dispersive_law),
+    for gas, pressures, t_gas, law in [
+        ('N2', (0.1, 1.0, 10.0), 3500.0, _law),
+        ('H2', (0.02, 0.1, 1.0, 10.0), 3500.0, _law),
+        ('CO', (0.1, 1.0, 10.0), 1000.0, _dispersive_law),
     ]:
         tau[gas], share[gas] = [], []
         for p_surf in pressures:
             options = {'scatter_missing_gases': gas == 'CO'}
             with _atmosphere({gas: 1.0}, p_surf, 3500.0, **options) as atmos:
                 short, long = _band_limits(atmos)
+                assert agni_mod.jl.AGNI.setpt.isothermal_b(atmos, t_gas)
                 agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
                 column = np.array(getattr(atmos, 'layer_σ')).sum()  # [kg m-2]
@@ -286,11 +288,11 @@ def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(val
                 for wl in np.linspace(short[:N_DARK], long[:N_DARK], 5001).T
             ]
             np.testing.assert_allclose(up[-1], ground, rtol=2e-3)
-            for band in range(n_clear):
+            for band in range(N_DARK):
                 wl = np.linspace(short[band], long[band], 5001)
                 mean = np.average(law(gas, wl), weights=_planck(wl, T_STAR))
                 tau[gas].append(column * mean)
-            share[gas].extend((up[0] / up[-1])[:n_clear])
+            share[gas].extend(up[0] / up[-1])
         exact = 1 / (1 + 0.83 * np.array(tau[gas]))
         np.testing.assert_allclose(share[gas], exact, rtol=1e-2)
         assert min(tau[gas]) < 1 and max(tau[gas]) > 40
