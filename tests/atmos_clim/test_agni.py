@@ -878,6 +878,9 @@ def test_init_agni_atmos_forwards_switches(
     config = _build_greygas_config()
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
+    config.atmos_clim.agni.real_gas = True
+    if helium_table:
+        fake_jl.seval = lambda _expr: True
     config.atmos_clim.agni.helium_table = helium_table
     config.atmos_clim.continua = continua
     hf_row = {
@@ -905,7 +908,10 @@ def test_init_agni_atmos_forwards_switches(
     # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
-    assert kwargs['helium_table'] is helium_table
+    if helium_table:
+        assert kwargs['helium_table'] is True
+    else:
+        assert 'helium_table' not in kwargs
     assert kwargs['flag_gcontinuum'] is continua
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
@@ -919,6 +925,20 @@ def test_init_agni_atmos_forwards_switches(
         with pytest.raises(RuntimeError, match='Could not allocate') as excinfo:
             init_agni_atmos(dirs, config, hf_row, _NO_STAR)
         assert ('block 19' in str(excinfo.value)) is hinted, source
+
+
+@pytest.mark.unit
+def test_init_agni_atmos_refuses_unsupported_helium_table(monkeypatch, tmp_path):
+    """Refuse a table request before setup! if AGNI lacks the keyword."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, '')
+    ctx.config.atmos_clim.agni.real_gas = True
+    ctx.config.atmos_clim.agni.helium_table = True
+    monkeypatch.setattr(agni_mod.jl, 'seval', lambda _expr: False, raising=False)
+
+    with pytest.raises(RuntimeError, match=r'atmos_clim\.agni\.helium_table'):
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert ctx.fake_agni.last_setup_kwargs is None
+    assert (ctx.output_dir / 'status').read_text().splitlines()[0] == '22'
 
 
 @pytest.mark.unit

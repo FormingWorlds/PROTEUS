@@ -115,6 +115,40 @@ def test_every_bool_field_keeps_true_and_false():
     }
 
 
+def test_helium_table_round_trip(tmp_path):
+    """Preserve both helium options in TOML and refuse non-boolean values."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    path = 'atmos_clim.agni.helium_table'
+    target = tmp_path / 'helium.toml'
+    invalid = st.one_of(
+        st.integers(),
+        st.floats(),
+        st.text(max_size=12),
+        st.dates(),
+        st.lists(st.integers(), max_size=2),
+        st.just({}),
+        st.none(),
+    )
+
+    @hypothesis.settings(max_examples=20, deadline=None, derandomize=True)
+    @hypothesis.given(enabled=st.booleans(), bad=invalid)
+    def check(enabled, bad):
+        """Check the file and the loader on the same real gas configuration."""
+        raw = _with(path, enabled)
+        agni = raw['atmos_clim']['agni']
+        agni['real_gas'] = True
+        config = structure_config(raw, 'helium.toml')
+        config.write(str(target))
+        assert read_config_object(target).atmos_clim.agni.helium_table is enabled
+        agni['helium_table'] = bad
+        with pytest.raises(ValueError) as err:
+            structure_config(raw, 'helium.toml')
+        assert f'{path}: must be true or false' in str(err.value)
+
+    check()
+
+
 def test_any_value_that_is_not_a_bool_is_refused():
     """Every TOML type other than a boolean (zero, one, nan, inf, the empty string, a
     list, a table, a date) is refused at any bool field, naming the field."""
