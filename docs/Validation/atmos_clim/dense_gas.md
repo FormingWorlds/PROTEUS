@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks how AGNI, the atmosphere model, treats light in dense gas with the options `dense_scattering` and `refraction` ([what they do](../../Explanations/model.md#scattering-and-refraction-in-dense-gas)). Dense gas scatters another amount of light per kilogram than thin gas, often much less, and its refractive index is larger than 1. We compare the code with published equations of state, a simulation of molecules, and exact solutions for light in gas. If this part is wrong, the heat loss `F_atm` of a deep atmosphere and its cooling time are wrong. Each case says why it exists, what it tests, how we know the answer and why it matters. Its "Test details" box holds the reference, the tolerance and the command.
+This page checks how AGNI, the atmosphere model, treats light in dense gas with the options `dense_scattering` and `refraction` ([what they do](../../Explanations/model.md#scattering-and-refraction-in-dense-gas)). Dense gas scatters a different amount of light per kilogram than thin gas, often much less, and its refractive index is larger than 1. We compare the code with published equations of state, a simulation of molecules, and exact solutions for light in gas. If this part is wrong, the heat loss `F_atm` of a deep atmosphere and its cooling time are wrong. Each case says why it exists, what it tests, how we know the answer and why it matters. Its "Test details" box holds the reference, the tolerance and the command.
 
 ## Source under test
 `light_factors` and `volume_structure` in the AGNI module `fluid` (`src/phys/fluid.jl`), used by `radtrans!` in `src/energy/radtrans.jl`, with the options `agni.dense_scattering` and `agni.refraction` that `init_agni_atmos` in `src/proteus/atmos_clim/agni.py` hands over
@@ -17,6 +17,7 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
 | `test_hot_nitrogen_follows_its_second_virial_coefficient` | Interaction of 2 N$_2$ molecules | The first correction to the ideal gas law at 1,500 to 3,000 K, within 4 cm$^3$ mol$^{-1}$ |
 | `test_hot_and_deep_gas_stays_near_other_descriptions` | Other equations of state and a molecular simulation | $S(0)$ of 4 gases to 100,000 bar, within 10 % |
 | `test_gas_colder_than_the_floor_has_a_known_miss` | The same references at 500 to 650 K | The size of the known error for cold gas |
+| `test_steam_near_its_critical_point_has_a_known_miss` | Reference equation of state of water | $S(0)$ of steam at 700 to 1,200 K |
 | `test_the_density_law_is_stable_for_each_gas` | Definition of $S(0)$ | Density rises with pressure in 300 states drawn from the 16 gases, 200 to 6,000 K, to 250,000 bar |
 | `test_at_1_bar_dense_gas_changes_nothing` | The same column without the options | Each band flux at 1 bar within 0.5 % |
 | `test_dense_nitrogen_lets_more_light_through` | Exact solution of the two-stream equations | Light through N$_2$ from 10 to 10,000 bar, within 1 % |
@@ -32,7 +33,7 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
 
 **What it tests.** The test compares $S(0)$ in AGNI with published values: 48 states of N$_2$ at 700, 800, 900 and 1,000 K up to 21,900 bar, and 60 states of CO$_2$ at 700 to 1,100 K up to 8,000 bar. Over this range $S(0)$ falls from 1 to about 0.03 for N$_2$ and 0.06 for CO$_2$.
 
-**How we know the right answer.** The references are the equations of state of Span et al. (2000)[^cite-span2000] for N$_2$ and of Span & Wagner (1996)[^cite-span1996] for CO$_2$. They follow laboratory measurements of the density and the speed of sound. We take the values from the program CoolProp and store them in `tests/validation/data/dense_gas/reference.csv`. The constants of AGNI are fits that used these equations, so this case shows the quality of the fit. The next case uses data that the fit did not use.
+**How we know the right answer.** The references are the equations of state of Span et al. (2000)[^cite-span2000] for N$_2$ and of Span & Wagner (1996)[^cite-span1996] for CO$_2$. They follow laboratory measurements of the density and the speed of sound. We take the values from the program CoolProp and store them in `tests/validation/data/dense_gas/reference.csv`. The constants of AGNI are fits that used these equations, so this case shows the quality of the fit. The next case also has 2 sets of data that the fit did not use.
 
 **Why it matters.** $S(0)$ sets how much ultraviolet and visible light the deep gas sends back to a magma ocean.
 
@@ -72,29 +73,30 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
 | CO$_2$ | 550 | 50 to 300 | -6.5 to -2.2 % | 4 of 4 |
 | CO$_2$ | 500 | 50 to 300 | -13.8 to -4.9 % | 2 of 4 |
 
-At 600 K the equation itself stays within 10 % for CO; only the limit of 700 K causes the larger difference.
+The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So the limit of 700 K causes the larger difference.
 
-**Known limit: steam near its critical point.** Just above 700 K steam is still close to its critical point (647 K and 221 bar), where its density changes strongly from place to place. At 700 K and 300 bar the reference equation of water (Wagner & Pruss 2002, from CoolProp)[^cite-wagner2002] gives $S(0) = 4.9$ and AGNI 2.2. At 1,000 K the difference is 4 % or less at 1,000 and 3,000 bar.
+**Known limit: steam near its critical point.** Just above 700 K steam is still close to its critical point (647 K and 221 bar), where its density changes strongly from place to place. We compare AGNI with the reference equation of water of Wagner & Pruß (2002)[^cite-wagner2002], taken from CoolProp, at 100, 300, 1,000, 3,000 and 8,000 bar. At 700 K and 300 bar it gives $S(0) = 4.9$ and AGNI 2.2.
+
+| Steam at | Difference in $S(0)$ |
+|---|---:|
+| 700 K, 300 bar | -55 % |
+| 700 K, other pressures | -10 to +16 % |
+| 800 K | -12 to +10 % |
+| 900 to 1,200 K | -4 to +7 % |
 
 ??? info "Test details"
-    - Reference: Hellmann et al. (2026), Eq. 15 and Table 2; Belonoshko & Saxena (1992), Eqs. 3 and 4; Zhang & Duan (2009), Eqs. 8 to 11; simulations with the interaction on p. 5678 of Zaug et al. (2013), where repeated runs differ by at most 3.8 %.
-    - Tolerance: 4 cm$^3$ mol$^{-1}$ for $B$, where the differences are -3.6 to -1.0; relative 10 % for $S(0)$, where the differences are -9.1 to +5.4 %. Cold gas: -7 to +2 % for CO$_2$ at 550 to 650 K, -14 to -4 % at 500 K, and +8 to +26 % for CO.
-    - Test ids: `test_hot_nitrogen_follows_its_second_virial_coefficient`, `test_hot_and_deep_gas_stays_near_other_descriptions` and `test_gas_colder_than_the_floor_has_a_known_miss` in `tests/integration/test_slow_agni_dense_gas.py`
+    - Reference: Hellmann et al. (2026), Eq. 15 and Table 2; Belonoshko & Saxena (1992), Eqs. 3 and 4; Zhang & Duan (2009), Eqs. 8 to 11; simulations with the interaction on p. 5678 of Zaug et al. (2013), where repeated runs differ by at most 3.8 %; Wagner & Pruß (2002), from CoolProp 8.2.0.
+    - Tolerance: 4 cm$^3$ mol$^{-1}$ for $B$, where the differences are -3.6 to -1.0; relative 10 % for $S(0)$, where the differences are -9.1 to +5.4 %. Cold gas: -7 to +2 % for CO$_2$ at 550 to 650 K, -14 to -4 % at 500 K, and +8 to +26 % for CO. Steam: 7 % at 900 to 1,200 K, 13 % at 800 K, 16 % at 700 K, and -56 to -54 % at 700 K and 300 bar.
+    - Test ids: `test_hot_nitrogen_follows_its_second_virial_coefficient`, `test_hot_and_deep_gas_stays_near_other_descriptions`, `test_gas_colder_than_the_floor_has_a_known_miss` and `test_steam_near_its_critical_point_has_a_known_miss` in `tests/integration/test_slow_agni_dense_gas.py`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_slow_agni_dense_gas.py --validation-plots`
 
 ## Light from thin to dense nitrogen
 
-**Why this check exists.** A correct factor has no effect if AGNI does not use it for the light, or uses it in the wrong layer.
+**Why this check exists.** A correct factor has no effect if AGNI does not use it for the light of the ground.
 
-**What it tests.** A black ground at 3500 K lies below N$_2$ of 10 to 10,000 bar, all at 3500 K. Below 290 nm N$_2$ only scatters. The test compares the share of the light of the ground that leaves the gas, with and without the 2 options, in 4 bands.
+**What it tests.** A black ground at 3500 K lies below N$_2$ with 10 to 10,000 bar at the ground, all at 3500 K. Below 290 nm N$_2$ only scatters. The test compares the share of the light of the ground that leaves the gas, with and without the 2 options, in 4 bands.
 
-A second test uses the same solution. It sets the factors 0.25 and 0.75 in alternate layers by hand and reads each factor back: across a layer the upward light grows with the optical depth of this layer. A third test sends starlight of 300 to 500 nm down through 10,000 bar of N$_2$ and compares the share that reaches a black ground.
-
-A fourth test needs no solution. At 1 bar it runs N$_2$, CO and steam with CO$_2$ with and without the options. Each band flux changes by less than 0.5 % or 1e-5 W m$^{-2}$, the round-off of the smallest fluxes.
-
-**How we know the right answer.** For a gas that only scatters, the two-stream equations have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$. The optical depth $\tau$ sums the scattering coefficient times the mass of each layer. In dense gas we multiply each layer by the factor $f$. For heat radiation we also divide it by the squared refractive index $n_\mathrm{r}^2$. The test calculates both with its own solution of the density equation. It uses the gas constants of AGNI, so this case does not test these constants.
-
-For starlight with the cosine $c$ of the zenith angle the exact share is $[1 - (1 - e^{-\tau/c})(1/2 - 3c/4)] / (1 + 3\tau/4)$. The factors 3/4 and 1/2 belong to the 2-stream scheme PIFM80 that AGNI uses for starlight.
+**How we know the right answer.** For a gas that only scatters, the two-stream equations have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$, where $F_\mathrm{ground}$ and $F_\mathrm{top}$ are the upward light at the ground and at the top. The optical depth $\tau$ says how strongly the column scatters. It sums the scattering coefficient times the mass of each layer. In dense gas we multiply each layer by the [scattering factor](../../Explanations/model.md#the-scattering-factor-of-dense-gas) $f$. For heat radiation we also divide it by the squared refractive index $n_\mathrm{r}^2$. The test calculates both with its own solution of the density equation. It uses the gas constants of AGNI, so this case does not test these constants.
 
 **Why it matters.** This share decides how much light of a hot ground leaves a deep atmosphere.
 
@@ -104,10 +106,64 @@ For starlight with the cosine $c$ of the zenith angle the exact share is $[1 - (
 **How to read the plot.** The x-axis is the pressure at the ground in bar and the y-axis the share of the light between 264 and 290 nm that leaves, both on log scales. Lines are the exact solution, marks AGNI. "Dilute" is the result without the 2 options, "Dense" the result with both. The lines meet at low pressure. At 10,000 bar 1.7 times more light leaves with the 2 options.
 
 ??? info "Test details"
-    - Reference: exact solution of the two-stream equations, with the diffusivity 1.66 of the Elsasser scheme for heat radiation and PIFM80 for starlight.
-    - Tolerance: relative 1 % for each band and column.
-    - Test ids: `test_dense_nitrogen_lets_more_light_through`, `test_the_second_gas_array_acts_in_each_layer`, `test_starlight_follows_the_two_stream_solution_in_dense_nitrogen` and `test_at_1_bar_dense_gas_changes_nothing` in `tests/integration/test_slow_agni_dense_gas.py`
-    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py -k "lets_more_light or second_gas_array or starlight or at_1_bar" --validation-plots`
+    - Reference: exact solution of the two-stream equations, with the diffusivity 1.66 of the Elsasser scheme.
+    - Tolerance: relative 1 % for each band and column. The options change the share by less than 2 % at 10 bar, and by a factor of 1.6 to 1.8 at 10,000 bar.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_lets_more_light_through`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_lets_more_light_through --validation-plots`
+
+## A factor in each layer
+
+**Why this check exists.** AGNI could use a factor in the wrong layer.
+
+**What it tests.** The test sets the factors 0.25 and 0.75 in alternate layers by hand. It then reads each factor back from the light.
+
+**How we know the right answer.** The exact solution of the last case also holds inside the gas: the upward light grows across a layer with the optical depth of this layer. So the growth across 1 layer gives its factor.
+
+**Why it matters.** The factor changes with depth, so each layer needs its own.
+
+No plot: the test compares each layer with the value that it set.
+
+??? info "Test details"
+    - Reference: exact solution of the two-stream equations.
+    - Tolerance: relative 1 %.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_the_second_gas_array_acts_in_each_layer`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_the_second_gas_array_acts_in_each_layer`
+
+## Starlight in dense nitrogen
+
+**Why this check exists.** AGNI treats starlight with another scheme than heat radiation, and without the refractive index.
+
+**What it tests.** Starlight of 300 to 500 nm goes down through 10,000 bar of N$_2$ to a black ground. N$_2$ only scatters this light. The test compares the share that reaches the ground, with and without the 2 options. With them, more light must get through.
+
+**How we know the right answer.** For starlight with the cosine $c$ of the zenith angle, the exact share is $[1 - (1 - e^{-\tau/c})(1/2 - 3c/4)] / (1 + 3\tau/4)$. The optical depth $\tau$ holds the scattering factor $f$, but not $n_\mathrm{r}^2$. The test calculates $f$ with its own solution of the density equation. The factors 3/4 and 1/2 belong to the two-stream scheme PIFM80 that AGNI uses for starlight.
+
+**Why it matters.** This share decides how much starlight reaches the ground below a deep atmosphere.
+
+No plot: the test compares 1 number per band.
+
+??? info "Test details"
+    - Reference: exact solution of the two-stream equations (PIFM80).
+    - Tolerance: relative 1 % for each band. The share with the options is more than 1.5 times the share without them.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_starlight_follows_the_two_stream_solution_in_dense_nitrogen`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_starlight_follows_the_two_stream_solution_in_dense_nitrogen`
+
+## Thin gas keeps its fluxes
+
+**Why this check exists.** A run with a thin atmosphere must keep its results when the options are on.
+
+**What it tests.** At 1 bar the test runs N$_2$, CO and steam with CO$_2$, with and without the options.
+
+**How we know the right answer.** A gas at 1 bar is close to an ideal gas. So the column without the options is the reference.
+
+**Why it matters.** The options stay on for a whole run, also after the planet has lost most of its gas.
+
+No plot: each band flux is compared with 1 other number.
+
+??? info "Test details"
+    - Reference: the same column without the options.
+    - Tolerance: each band flux changes by less than 0.5 % or 1e-5 W m$^{-2}$, the round-off of the smallest fluxes.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
 
 ## Heat flow through thick gas
 
@@ -150,14 +206,18 @@ No plot: both checks are identities of the code.
 
 ## What remains uncertain
 
-With both options the heat loss still has an uncertainty of about 20 percent. This is an estimate, not a test: we changed each input of the law in columns of 2 planets, one with much N$_2$ and one with much CO. The doubts in the density law, in $f$ and in $n_\mathrm{r}^2 - 1$ (10 % each) and in the effect of the neighbours on the absorption together change the heat loss by 9 to 10 %. Pairs of molecules (below) come on top. A planet with CO gas has more if CO breaks up into CO$_2$ and carbon at depth.
+With both options the heat loss still has an uncertainty of about 20 percent. This is an estimate, not a test.
 
-- No measurement gives $S(0)$ of any gas at 2,000 K and more than 10,000 bar.
-- Pairs of close molecules also scatter light. AGNI does not include this. A simple upper estimate lowers the heat loss by 5 % in the planet with N$_2$ and by 18 % in the planet with CO.
-- With `refraction` the exchange of heat between a layer and the light is too weak, except in gas that is thick to light or that only scatters. The exact form changes the heat loss of 4 deep atmospheres by 0.3 % or less in another radiation code. Two partial tests in AGNI gave 0.4 and 1.1 %.
-- Starlight keeps the full mass of each layer. For starlight that is only scattered and never absorbed this is wrong where $n_\mathrm{r}^2$ is above 1: AGNI then lets too little of it through. We looked at 6 atmospheres of hot rocky planets, with 700 to 105,000 bar of mostly CO or N$_2$. At the depth where 1 % of the starlight is left, $n_\mathrm{r}^2$ is between 1.02 and 1.30.
-- In a mixture AGNI adds the volumes of the pure gases.
-- Almost pure S$_2$ has no value in this law above about 9,000 bar at 700 K, 18,300 bar at 1,500 K, 32,700 bar at 3,000 K and 49,700 bar at 5,000 K, because its refractive index then comes close to a singularity of the equation. A run with such gas stops. All other gases have values to 300,000 bar.
+For it, we changed each input of the law in columns of 2 planets, one with much N$_2$ and one with much CO: the density law, $f$ and $n_\mathrm{r}^2 - 1$ (10 % each), and the effect of the neighbours on the absorption. Together these change the heat loss by 9 to 10 %. Pairs of molecules come on top.
+
+- **Pairs of molecules.** Pairs of close molecules also scatter light. AGNI does not include this. A simple upper estimate lowers the heat loss by 5 % in the planet with N$_2$ and by 18 % in the planet with CO.
+- **CO at depth.** A planet with CO gas has a larger uncertainty if CO breaks up into CO$_2$ and carbon at depth.
+- **No data.** No measurement gives $S(0)$ of any gas at 2,000 K and more than 10,000 bar.
+- **Refraction.** With `refraction` the exchange of heat between a layer and the light is too weak, except in gas that is thick to light or that only scatters. The exact form changes the heat loss of 4 deep atmospheres by 0.3 % or less in another radiation code. Two partial tests in AGNI gave 0.4 and 1.1 %.
+- **Starlight that is only scattered.** Starlight keeps the full mass of each layer. For starlight that is never absorbed this is wrong where $n_\mathrm{r}^2$ is above 1: AGNI then lets too little of it through. We looked at 6 atmospheres of hot rocky planets, with 700 to 105,000 bar of mostly CO or N$_2$. At the depth where 1 % of the starlight is left, $n_\mathrm{r}^2$ is between 1.02 and 1.30.
+- **Slanted starlight.** The beam of the star bends towards the vertical in dense gas. AGNI keeps its direction. With the default angle of 48 degrees the way of the beam through a layer is then 1 % too long where $n_\mathrm{r}^2$ is 1.02, and 12 % too long where it is 1.30.
+- **Mixtures.** In a mixture AGNI adds the volumes of the pure gases.
+- **Sulphur vapour.** Almost pure S$_2$ has no value in this law above about 9,000 bar at 700 K, 18,300 bar at 1,500 K, 32,700 bar at 3,000 K and 49,700 bar at 5,000 K, because its refractive index then comes close to a singularity of the equation. A run with such gas stops. All other gases have values to 300,000 bar.
 
 [^cite-span2000]: R. Span, E. W. Lemmon, R. T. Jacobsen, W. Wagner, A. Yokozeki, *[A Reference Equation of State for the Thermodynamic Properties of Nitrogen for Temperatures from 63.151 to 1000 K and Pressures to 2200 MPa](https://doi.org/10.1063/1.1349047)*, Journal of Physical and Chemical Reference Data, 29, 1361-1433, 2000.
 [^cite-span1996]: R. Span, W. Wagner, *[A New Equation of State for Carbon Dioxide Covering the Fluid Region from the Triple-Point Temperature to 1100 K at Pressures up to 800 MPa](https://doi.org/10.1063/1.555991)*, Journal of Physical and Chemical Reference Data, 25, 1509-1596, 1996.

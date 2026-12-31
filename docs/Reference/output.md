@@ -40,6 +40,9 @@ output/<run_name>/
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
 
+## Atmosphere snapshots
+
+`data/<time>_atm.nc` holds the profiles of 1 atmosphere in NetCDF format.
 With `atmos_clim.agni.dense_scattering`, `<time>_atm.nc` holds `scatter_fac`, the Rayleigh scattering relative to a dilute gas. With `atmos_clim.agni.refraction` it holds `refract_sq`, the squared refractive index. Both have 1 value per layer and no unit.
 
 ## Stellar spectrum files

@@ -290,9 +290,11 @@ $$
 f = \frac{S(0) + F - 1}{F\,(1-y)^4}, \qquad y = \frac{4\pi}{3}\,\alpha\,n .
 $$
 
-Here $\alpha$ is the polarisability volume of a molecule in m$^3$, and the King factor $F$ accounts for molecules that are not round.
+Here $\alpha$ is the polarisability volume of a molecule in m$^3$: it says how strongly light shifts the charge in the molecule. The King factor $F$ accounts for molecules that are not round. The number $y$ grows with the density of the gas.
 The factor $(1-y)^{-4}$ is there because the light also acts on a molecule through its neighbours. It makes the scattering stronger and is 1 in a dilute gas.
 The factor $f$ is above 1 where the attraction between the molecules is strong or $y$ is large. Steam at 1,000 K and 1,000 bar has $f = 1.7$.
+
+For example, N$_2$ at 1,000 K and 10,000 bar has $S(0) = 0.094$, $y = 0.132$ and $F = 1.035$. So $f = (0.094 + 0.035) / (1.035 \times 0.868^4) = 0.22$.
 
 In a mixture, places with a different composition scatter too. With the mole fraction $x_i$, the volume per molecule $v_i$, the structure factor $S_i$, the polarisability $\alpha_i$ and the King factor $F_i$ of each gas, the factor is
 
@@ -300,7 +302,7 @@ $$
 f = \frac{\beta^2 \sum_i x_i v_i^2 S_i + \sum_i x_i (\alpha_i - \beta v_i)^2 + \sum_i x_i \alpha_i^2 (F_i - 1)}{(1-y)^4 \sum_i x_i \alpha_i^2 F_i}, \qquad \beta = \frac{\sum_i x_i \alpha_i}{\sum_i x_i v_i}, \qquad y = \frac{4\pi}{3}\,\beta .
 $$
 
-The 3 sums in the numerator are the scattering by changes of density, of composition and of the direction of the molecules.
+Here $\beta$ is the mean polarisability volume divided by the mean volume per molecule. The 3 sums in the numerator are the scattering by changes of density, of composition and of the direction of the molecules.
 The factor acts on the gases that scatter in the run. CO and the sulphur gases scatter only with [`scatter_missing_gases`](#scattering-by-carbon-monoxide-and-sulphur-gases).
 
 #### Refraction
@@ -316,10 +318,11 @@ With `refraction = true`, AGNI divides the mass of each layer in the transport o
 In deep gas that is thick to light, the heat flow of light then grows by $n_\mathrm{r}^2$ at the same temperatures[^cite-kowalski2004].
 
 The division is exact for gas that is thick to light and for gas that only scatters.
-Between these limits a layer exchanges too little heat with the light. In [tests with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
+Between these limits a layer exchanges too little heat with the light. In [trial calculations with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
+
 Starlight keeps the full mass of each layer.
-The index does not change how fast starlight fades with depth: a vertical beam does not bend, and in the equations of scattered light the index cancels.
-This holds for starlight that the gas also absorbs. Starlight that is only scattered [would need the factor](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain).
+This is right for scattered starlight that the gas also absorbs: in the equations of scattered light the index cancels, so it does not change how fast such light fades with depth.
+Two effects are missing: starlight that is only scattered would need the factor, and a slanted beam of the star bends towards the vertical. [What remains uncertain](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) gives their size.
 
 #### The density behind both options
 
@@ -330,23 +333,25 @@ $$
 p = n k_\mathrm{B} T\, Z(\eta) - a n^2, \qquad Z = \frac{1 + \eta + \eta^2 - \eta^3}{(1-\eta)^3} .
 $$
 
-$Z$ is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969].
-The spheres fill the share $\eta_0 = (\pi/6)\,n\,d^3$ of the volume, and the law uses $\eta = \eta_0/(1 + s\,\eta_0)$, because real molecules are softer than spheres.
-The diameter is $d = d_0\,(T/1500\,\mathrm{K})^{-q}$, so the spheres shrink when the gas gets hotter.
+Here $a$, in J m$^3$, is the strength of the attraction.
+$Z$ corrects for the volume of the spheres: it is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969].
+The spheres fill the share $\eta_0 = (\pi/6)\,n\,d^3$ of the volume, where $d$ is their diameter in m.
+Real molecules are softer than spheres, so the law uses $\eta = \eta_0/(1 + s\,\eta_0)$, where $s$ sets the softness.
+The diameter is $d = d_0\,(T/1500\,\mathrm{K})^{-q}$, so the spheres shrink when the gas gets hotter. $d_0$ is the diameter at 1500 K, and $q$ sets how fast it shrinks.
 The table `GASES` of the AGNI module `fluid` holds $d_0$, $q$, $a$, $s$, $\alpha$ and $F$. For 12 gases, helium included, the first 4 are fits to published equations of state. Neon, argon, krypton and xenon are hard spheres with sizes from their viscosities.
 This density sets only the scattering and the refraction. The heights and masses of the layers keep the density that `real_gas` selects.
 
 #### Limits of the dense gas options
 
 - **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
-- **Steam near its critical point.** At 700 K and 300 bar the law gives less than half of the $S(0)$ of the reference equation of water, so such steam scatters even more light than AGNI calculates. At 1,000 K and 1,000 bar the difference is 3 %.
+- **Steam near its critical point.** At 700 K and 300 bar the law gives less than half of the $S(0)$ of the reference equation of water, so such steam scatters more light than AGNI calculates ([numbers](../Validation/atmos_clim/dense_gas.md#hot-and-deep-gas)).
 - **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
-- **Sulphur vapour.** The equations for $n_\mathrm{r}$ and for the scattering grow without limit when $y$ comes close to 1. AGNI therefore gives no value above $y = 0.7$, where $n_\mathrm{r}^2 = 8$. Almost pure S$_2$ gets there at about 18,000 bar when it is at 1,500 K. All other gases stay below this limit up to 300,000 bar.
+- **Sulphur vapour.** The equations for $n_\mathrm{r}$ and for the scattering grow without limit when $y$ comes close to 1. AGNI therefore gives no value above $y = 0.7$, where $n_\mathrm{r}^2 = 8$. Up to 300,000 bar only almost pure S$_2$ gets there ([pressures](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain)).
 - **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.
 - **No usable value.** The solver rejects a trial temperature without a usable density or index. If the final state has none, the run stops with the gas, the temperature and the pressure.
 - **AGNI version.** An AGNI without these options stops the run at the start when one of them is on.
 
-With both options the heat loss still has an uncertainty of [about 20 percent](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain), and a planet with CO gas has more if CO breaks up into CO$_2$ and carbon at depth.
+With both options the heat loss still has an uncertainty of [about 20 percent](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain). For a planet with CO gas it is larger if CO breaks up into CO$_2$ and carbon at depth.
 
 **Where this is checked.** [Light in dense gas](../Validation/atmos_clim/dense_gas.md) compares the density law with reference data and the light in AGNI with exact solutions. The [tutorial](../Tutorials/scattering.md#step-7-light-in-dense-gas) shows both options in a run.
 

@@ -127,7 +127,12 @@ A resumed run that warns `no pressure limits of the melting curves` holds entrop
 
 ### A run stops on the dense gas options {#a-run-stops-on-the-dense-gas-options}
 
-`AGNI has no dense gas values for the solved column` names the gas, the temperature and the pressure of a layer without a density or a refractive index. Compare them with the [limits of the dense gas options](../Explanations/model.md#limits-of-the-dense-gas-options). `need a newer AGNI` means that the installed AGNI does not have these options.
+The run stops with 1 of 2 messages:
+
+- `AGNI has no dense gas values for the solved column`: a layer has no density or no refractive index. The message names the gas, the temperature and the pressure. Compare them with the [limits of the dense gas options](../Explanations/model.md#limits-of-the-dense-gas-options).
+- `need a newer AGNI`: the installed AGNI does not have these options.
+
+A solver that gets close to such a state can also end without a balance. The log then has warnings that start with `Dense gas:`, and PROTEUS treats the failed solve like any other one.
 
 To run without the dense gas law, set `dense_scattering` and `refraction` in `[atmos_clim.agni]` to `false`.
 
