@@ -116,7 +116,7 @@ When the entropy fits, PROTEUS restores the lid before it sets the entropy (`res
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
 - Otherwise PROTEUS calls the Aragog `set_initial_lid` with the thickness, energy and hand-over time of the snapshot, and with the cover and the remnant heat of the last row. A stored thickness and energy of 0 is a state whose lid was handed over to the mesh: the run goes on without a lid, with one warning, and its surface heat flow can be several times too low until the crust is thicker than the top cell. If Aragog refuses the stored lid, the resume stops with an error that names the snapshot time.
 
-For a new lid with its base in the mush, Aragog checks the initial profile after the entropy restore and any structure update. It uses the same heat balance and tolerance as for an accepted step. It checks only the heat. If the profile cannot hold the heat of the lid, the run stops before the first integration. The error gives the time, the ground temperature of the last atmosphere, the top cell temperature, the solidus, the surface temperature of the new lid and the missing heat with its limit. A lid surface at or below 0 K means that no surface temperature balances this loss. Such a lid can still hold its heat if the skin conducts less than the default; the first step then fails with the error `No physical equilibrium of the lid surface`. Start from an earlier row. A ground temperature below the solidus alone does not exclude a start.
+For a new lid with its base in the mush, Aragog checks the initial profile after the entropy restore and any structure update. It uses the same heat balance and tolerance as for an accepted step. If the profile cannot hold the heat of the lid, or if the lid surface is not above 0 K, the run stops before the first integration. The error gives the time, the ground temperature of the last atmosphere, the top cell temperature, the solidus, the surface temperature of the new lid and, where the heat does not fit, the missing heat with its limit. A lid surface at or below 0 K means that no surface temperature balances this loss. Such a lid can still hold its heat, so this is a check of its own. Start from an earlier row. A ground temperature below the solidus alone does not exclude a start.
 
 A helpfile written without the lid columns resumes with them read as zero, which means no lid.
 
@@ -137,9 +137,11 @@ A run with a lid can also stop, or warn, after it has started. The status file g
 | Stop | Status |
 |---|---|
 | [Clipped magma temperature](#clipped-magma-temperature), [cold remnant](#cold-remnant-below-open-melt), [lost lid](#lost-lid), [partly open cold lid](#partly-open-cold-lid) | 21 |
-| [Zero skin](#zero-skin-with-the-lid), [a new lid on resume that cannot hold its heat](#resume-of-a-run-with-the-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
+| [Zero skin](#zero-skin-with-the-lid), [a new lid on resume that cannot hold its heat or has no surface above 0 K](#resume-of-a-run-with-the-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
 | [Lid columns that are not finite](#the-open-part-diagnostic) | 22 |
 | [A lid without a surface](#structure-update-under-a-lid) after a structure update | 20 |
+
+A failed interior call keeps the interior of the last solved step, and the third failure in a row stops the run. If the run reaches its stop time in a row with a failed call, the status is 21 and not 13.
 
 ### Clipped magma temperature
 

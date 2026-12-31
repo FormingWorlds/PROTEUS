@@ -234,6 +234,11 @@ def _check_maxtime(handler: Proteus) -> bool:
     log.debug('Check maximum time')
 
     if handler.hf_row['Time'] >= handler.config.params.stop.time.maximum:
+        if handler.hf_row.get('interior_converged', 0.0) == -1.0:
+            # The row keeps the interior of the last solved step, so the run is not complete.
+            UpdateStatusfile(handler.directories, 21)
+            _msg_termination('Target time reached after a failed interior solve')
+            return True
         UpdateStatusfile(handler.directories, 13)
         _msg_termination('Target time reached')
         return True
