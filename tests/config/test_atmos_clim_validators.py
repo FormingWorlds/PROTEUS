@@ -904,3 +904,36 @@ def test_extra_gases_require_agni_to_build_a_rayleigh_table(module, rayleigh, sp
     with pytest.raises(ValueError, match='scatter_missing_gases'):
         AtmosClim(module=module, agni=agni, rayleigh=rayleigh)
     assert agni.spectral_file == spectral_file
+
+
+@pytest.mark.parametrize('name', ['dense_scattering', 'refraction'])
+@hypothesis.given(st.one_of(st.booleans(), st.floats(), st.integers(), st.text(), st.none()))
+@hypothesis.example(1)
+@hypothesis.example('false')
+def test_dense_gas_options_require_a_boolean(name, value):
+    """Only true and false are accepted, and both options are off by default."""
+    assert getattr(AtmosClim().agni, name) is False
+    if isinstance(value, bool):
+        assert getattr(Agni(**{name: value}), name) is value
+    else:
+        with pytest.raises(TypeError, match=name):
+            Agni(**{name: value})
+
+
+@pytest.mark.parametrize('name', ['dense_scattering', 'refraction'])
+@pytest.mark.parametrize('module', ['agni', 'janus', 'dummy'])
+@pytest.mark.parametrize(
+    'spectral_file', [None, 'greygas', __file__], ids=['default_file', 'greygas', 'own_file']
+)
+@pytest.mark.parametrize('rayleigh', [True, False])
+def test_dense_gas_options_need_the_light_that_they_change(
+    name, module, spectral_file, rayleigh
+):
+    """Dense scattering needs the Rayleigh scattering of AGNI, and refraction only its bands."""
+    agni = Agni(spectral_file=spectral_file, **{name: True})
+    works = module == 'agni' and spectral_file != 'greygas'
+    if works and (rayleigh or name == 'refraction'):
+        assert getattr(AtmosClim(module=module, agni=agni, rayleigh=rayleigh).agni, name)
+    else:
+        with pytest.raises(ValueError, match=f'{name}|incompatible with Rayleigh'):
+            AtmosClim(module=module, agni=agni, rayleigh=rayleigh)
