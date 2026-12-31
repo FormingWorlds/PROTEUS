@@ -17,7 +17,11 @@ Invariants asserted:
 - ``lid_stop_with_melt`` is 0 or 1 in every row, and 0 in a row without cover.
 - The heat of the column closes to 1e-4 of its change over the run.
 
-Wall time: from 5 to 10 min on a busy Mac (M-series).
+Two short starts of a cooler planet under a grey skin check the limit itself. At 80 kW/m2 the
+error gives the ground temperature, the loss and the limit, and the row is not converged. At
+4.9 kW/m2 the first real call and a resume without a stored lid both succeed.
+
+Wall time: from 5 to 10 min on a busy Mac (M-series) for the long run.
 
 See also:
 - docs/How-to/testing.md
@@ -27,7 +31,10 @@ See also:
 from __future__ import annotations
 
 import inspect
+import math
+import re
 
+import netCDF4 as nc
 import pandas as pd
 import pytest
 import tomlkit
@@ -98,3 +105,81 @@ def test_a_coupled_run_with_the_supply_law_grows_a_lid_and_closes_its_energy(tmp
     assert last['lid_weight'] > 0.99
     assert last['lid_delta'] > 5.0 * rows['lid_delta'].iloc[0]
     assert abs(last['E_residual_cons_frac']) < 1.0e-4
+
+
+def _cool_start(folder, gamma):
+    """The same planet with a core at 4000 K, whose first atmosphere closes the surface."""
+    path = _config_file(folder)
+    doc = tomlkit.parse(path.read_text())
+    doc['planet']['tcmb_init'] = 4000.0  # [K]
+    doc['atmos_clim']['dummy']['gamma'] = gamma
+    doc['params']['dt'].update(initial=1.0e-3, minimum=1.0e-4, maximum=2.0e-3)  # [yr]
+    doc['params']['stop']['time'].update(minimum=0.0, maximum=4.0e-3)  # [yr]
+    path.write_text(tomlkit.dumps(doc))
+    return path
+
+
+def test_a_cool_start_above_the_loss_limit_names_its_ground_loss_and_limit(tmp_path):
+    """At 80 kW/m2 the first real call fails with an error, and its row is not converged."""
+    from aragog.lid_balance import LidFluxError
+
+    with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
+        Proteus(config_path=_cool_start(tmp_path, 0.2)).start(resume=False, offline=True)
+    rows = pd.read_csv(tmp_path / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
+    loss = rows['F_atm'].iloc[0]
+    assert loss == pytest.approx(8.0e4, rel=1e-3)
+    base, ground, lost, limit = (
+        float(re.search(pattern, str(caught.value)).group(1))
+        for pattern in (
+            r'base ([\d.]+) K',
+            r'lid surface ([\d.]+) K',
+            r'would lose ([\d.e+]+) W/m²',
+            r'largest loss is about ([\d.e+]+) W/m²',
+        )
+    )
+    # The skin conducts 200 W/m2/K, and a new lid holds a drop of at most 50 K.
+    assert base - ground == pytest.approx(loss / 200.0, abs=0.01)
+    assert (lost, limit) == pytest.approx((loss, 1.0e4), rel=1e-4)
+    calls = rows[rows['Time'] > rows['Time'].iloc[3]]
+    assert len(calls) >= 1
+    assert (calls['interior_converged'] == -1.0).all()
+    assert (calls['step_dE_F_int_J'] == 0.0).all()
+
+
+def test_a_cool_start_below_the_loss_limit_runs_and_resumes_without_a_stored_lid(tmp_path):
+    """At 4.9 kW/m2 the first real call succeeds. A resume without the lid of the snapshot checks
+    the heat of its new lid once and goes on."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    from proteus.utils.coupler import _interior_snapshot_names
+
+    path = _cool_start(tmp_path, 0.672)
+    checked, check = [], EntropySolver.check_new_lid_heat
+
+    def _record(solver):
+        check(solver)
+        checked.append(solver.parameters.solver.start_time)
+
+    def _rows():
+        return pd.read_csv(tmp_path / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(EntropySolver, 'check_new_lid_heat', _record)
+        Proteus(config_path=path).start(resume=False, offline=True)
+        rows = _rows()
+        end = rows['Time'].iloc[-1]
+        assert not checked
+        name = _interior_snapshot_names(end, 'aragog')[0]
+        with nc.Dataset(tmp_path / 'run' / 'data' / name, 'a') as ds:
+            ds['lid_delta_state'][...] = ds['lid_E_state'][...] = math.nan
+        doc = tomlkit.parse(path.read_text())
+        doc['params']['stop']['time']['maximum'] = end + 1.0e-3  # [yr]
+        path.write_text(tomlkit.dumps(doc))
+        Proteus(config_path=path).start(resume=True, offline=True)
+    assert checked == pytest.approx([end], rel=1e-9)
+    resumed = _rows()
+    assert len(resumed) > len(rows)
+    calls = resumed[resumed['Time'] > rows['Time'].iloc[3]]
+    assert calls['F_atm'].between(1.0e3, 5.0e3).all()
+    assert (calls['interior_converged'] >= 0.0).all()
+    assert (calls['step_dE_F_int_J'] < 0.0).all()
