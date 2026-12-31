@@ -119,6 +119,29 @@ def test_a_start_outside_the_range_runs_the_shortest_step_without_the_range(surf
     assert len(_warnings(caplog)) == 1
 
 
+def test_a_start_outside_the_range_does_not_complete_the_short_window():
+    """Only 19 steps count towards the sum of years when the next starts outside."""
+    runner, interior, row = _step(1481.0, step=1e6)
+    previous = [(1.0, 1e5)] * 19
+    interior.aragog_step_progress = previous.copy()
+    end, _ = runner.run_solver(row, interior, {}, write_data=False)
+    assert end == pytest.approx(AGE + SHORTEST)
+    assert interior.aragog_step_progress == [*previous, (SHORTEST, 1e6, 1500.0)]
+
+
+def test_a_start_outside_the_range_can_complete_the_long_window():
+    """The last step covers 200 of 1 million years. A full step puts the mean above 1 %."""
+    from proteus.interior_energetics.aragog import InteriorStalledError
+
+    runner, interior, row = _step(1481.0, step=1e6)
+    previous = [(750.0, 1e5, 1500.0)] * 199
+    interior.aragog_step_progress = previous.copy()
+    with pytest.raises(InteriorStalledError, match='last 200 steps'):
+        runner.run_solver(row, interior, {}, write_data=False)
+    assert interior.aragog_step_progress == previous
+    assert not interior.lid_started_outside
+
+
 @pytest.mark.parametrize('surface', [1482.0, 1500.0, 1508.9])
 def test_a_start_inside_the_range_runs_the_whole_step(surface, caplog):
     """Within 1.25 percent colder and 0.6 percent warmer nothing changes and no heat is booked."""
