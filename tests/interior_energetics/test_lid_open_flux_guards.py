@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -572,6 +574,19 @@ def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
     if value is None:
         del target[key]
     assert _magma_reference(pd.Series(row), cover) == HOT_BASE['T_magma']
+
+
+@pytest.mark.physics_invariant
+def test_the_rise_reference_is_the_temperature_of_stored_partial_covers():
+    """At an unchanged cover the reference equals ``T_magma`` of the coupled Aragog rows."""
+    path = Path(__file__).parents[1] / 'data' / 'lid_open_flux' / 'coupled_rows.json'
+    runs = json.loads(path.read_text())
+    rows = pd.concat([pd.DataFrame(run) for name, run in runs.items() if name != 'provenance'])
+    rows = rows[rows['lid_weight'].between(1.0e-3, 0.999)]
+    assert len(rows) == 5
+    for _, row in rows.iterrows():
+        reference = _magma_reference(row.where(row.index != 'T_magma', 0.0), row)
+        assert reference == pytest.approx(row['T_magma'], rel=1e-12)
 
 
 @pytest.mark.physics_invariant

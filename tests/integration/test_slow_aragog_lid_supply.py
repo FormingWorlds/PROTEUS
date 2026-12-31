@@ -111,12 +111,11 @@ def test_a_coupled_run_with_the_supply_law_grows_a_lid_and_closes_its_energy(tmp
     assert (start['lid_lost'] == 0.0).all()
     assert rows['lid_stop_with_melt'].isin([0.0, 1.0]).all()
     assert (rows.loc[rows['lid_weight_max'] == 0.0, 'lid_stop_with_melt'] == 0.0).all()
-    # At an unchanged cover the reference of the rise limit is the blend that Aragog reports.
-    covered = rows[rows['lid_weight'] > 0.0]
-    assert ((covered['lid_weight'] > 1.0e-3) & (covered['lid_weight'] < 0.999)).any()
-    for _, row in covered.iterrows():
-        blend = _magma_reference(row.where(row.index != 'T_magma', 0.0), row)
-        assert blend == pytest.approx(row['T_magma'], rel=1e-12)
+    # The reference of the rise limit at the cover of a row is the temperature Aragog reports.
+    assert rows['lid_weight'].min() == 0.0
+    for _, row in rows.iterrows():
+        covered = pd.Series(dict(row, T_magma=0.0, lid_weight=1.0))
+        assert _magma_reference(covered, row) == pytest.approx(row['T_magma'], rel=1e-12)
     last = rows.iloc[-1]
     assert last['lid_weight'] > 0.99
     assert last['lid_delta'] > 5.0 * rows['lid_delta'].iloc[0]
