@@ -128,7 +128,9 @@ The spectra start at 300 nm and hold no light below. With
 `atmos_clim.rayleigh = true`, AGNI still scatters the ultraviolet light of the
 planet itself; see
 [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light).
-For a CO atmosphere, see [scattering by additional gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
+With any spectrum, CO scatters no light unless you set
+`atmos_clim.agni.scatter_missing_gases = true`; see
+[scattering by carbon monoxide and sulphur gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
 
 ```toml
 [star.mors]

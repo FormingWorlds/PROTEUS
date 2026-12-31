@@ -2,7 +2,7 @@
 
 This module computes Rayleigh scattering in bands with zero stellar flux and for gases with no scattering data in SOCRATES. SOCRATES has scattering data for H$_2$O, H$_2$, CO$_2$, N$_2$, O$_2$, CH$_4$, He and Ar. By default the other gases get 0. The default spectral file does not contain He and Ar, so these 2 gases do not scatter in AGNI.
 
-For how this part works, see [Scattering of ultraviolet light](../../Explanations/model.md#scattering-of-ultraviolet-light).
+For how this part works, see [Scattering of ultraviolet light](../../Explanations/model.md#scattering-of-ultraviolet-light) and [Scattering by carbon monoxide and sulphur gases](../../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
 
 When AGNI reads a spectral file, `init_agni_atmos` calls `fill_dark_bands` if Rayleigh scattering is on and `atmos_clim.agni.spectral_file` is unset. The same rule applies on a restart and when the file comes from `atmos_clim.spectral_cache`. The weight uses `star_spec_temp` (K), the effective temperature of the star at the last update of its spectrum. A resumed run reads it from the row and gets the same coefficients as a run in one go. The helpfile of an older run lacks this column; the resumed run then takes the temperature of the star at `star_spec_age`. The log lists the affected bands in file order, starting at 1.
 
@@ -22,10 +22,16 @@ The numbers are for the default spectral file with 64 bands.
 With `atmos_clim.agni.scatter_missing_gases = true`, PROTEUS computes the mass scattering coefficient $\kappa$ (m$^2$ kg$^{-1}$) of each gas in the table that occurs in the spectral file.
 It uses the stellar spectrum where it covers the band and a black body at `star_spec_temp` where the band has no starlight.
 The calculation runs after each allocation, also when the file comes from the cache.
+The new coefficients exist in memory only: `runtime.sf` holds 0 for the 5 gases and the methane coefficient without the correction.
+In a band that the stellar spectrum covers only in part, only the covered part counts. PHOENIX spectra start at 300 nm, so in the band at 290 to 318 nm the CO coefficient is 2 to 7 % lower than the average over the whole band.
+O$_3$, OCS and HCN are also in the default spectral file and keep the coefficient 0.
 
-For vacuum wavelength $\lambda$ (m), write $u=\max(10^6\lambda,0.2)$ for the wavelength in micrometres used in the dispersion fit.
+The calculation has 2 steps: a dispersion fit gives the refractive index, and the index gives $\kappa$.
+
+For vacuum wavelength $\lambda$ (m), write $u=\max(10^6\lambda,0.2)$ for the wavelength in micrometres used in the fit.
 The refractive index is $n=1+A/(B-90/u^2)$ at number density $N$ (m$^{-3}$).
-The ratio $p$ of the two scattered intensities at right angles is for polarised incident light.
+The term $90/u^2$ is the square of the light frequency in units of $10^{27}$ Hz$^2$, and $A$ and $B$ have the same unit.
+The depolarisation ratio $p$ compares the 2 polarisations of the light that is scattered at right angles. The incident light is polarised perpendicular to the plane of scattering.
 With molar mass $M$ (kg mol$^{-1}$) and Avogadro's constant $N_A$ (mol$^{-1}$), Eqs. 2 and 7 of Sneep & Ubachs (2005)[^cite-sneep2005] give
 
 $$
@@ -39,7 +45,7 @@ $$
 | SO$_2$ | 5.728 | 8929 | 0.01850 | Cuthbertson & Cuthbertson (1910a)[^cite-cuthbertson1910a], p. 172 |
 | H$_2$S | 4.834 | 7808 | 0.00061 | Same paper, p. 174 |
 | NH$_3$ | 2.9658 | 8135.3 | 0.00108 | Cuthbertson & Cuthbertson (1914)[^cite-cuthbertson1914], Table XII |
-| S$_2$ | 4.808 | 4600 | 0 | Cuthbertson & Cuthbertson (1910b)[^cite-cuthbertson1910b], p. 171 |
+| S$_2$ | 4.808 | 4600 | 0 | Cuthbertson & Cuthbertson (1910b)[^cite-cuthbertson1910b], p. 168 |
 
 For CO, $N$ is the ideal gas value at 101325 Pa and 273.15 K.
 For the other fits, the reference molar volume is 0.0224288 m$^3$ mol$^{-1}$ (1914 paper, pp. 5 to 6).
@@ -49,11 +55,11 @@ The code holds $p$ constant and assumes that the sulphur vapour is pure, isotrop
 The fits extend visible measurements into the ultraviolet and infrared.
 Below 200 nm the refractive index stays constant, but the $\lambda^{-4}$ factor still changes.
 
-For methane the code multiplies each SOCRATES coefficient by $(273.15/293.15)^2$.
+For methane the code multiplies each SOCRATES coefficient by $(273.15/293.15)^2 = 0.868$.
 Loria (1909)[^cite-loria1909] gives the refractive index at 273.15 K and 760 mm Hg.
 SOCRATES uses 293.15 K to infer the number density at the same pressure.
 The square follows from the factor $N^{-2}$ in the equation.
-This factor does not extend the dispersion fit. SOCRATES holds the refractive index at its nearest limit outside 529 to 658.5 nm.
+The correction does not extend the range of the fit: outside 529 to 658.5 nm, SOCRATES keeps the index of the nearest limit.
 
 ## Functions
 

@@ -3,6 +3,7 @@
 This tutorial shows how a dense atmosphere holds back the ultraviolet light of a magma ocean.
 You run the same planet twice, with and without Rayleigh scattering, and read how much light of each wavelength band leaves the planet.
 The second run has no scattering at any wavelength, not only in the 4 ultraviolet bands where PROTEUS sets the coefficients itself.
+Step 6 shows the same for an atmosphere of carbon monoxide, which needs an option to scatter light.
 [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light) explains the physics.
 
 ## Prerequisites
@@ -130,20 +131,16 @@ The column `T_surf` of `runtime_helpfile.csv` shows why: without scattering the 
 Without scattering, the 4 bands below 290 nm, where the star spectrum holds no light, carry 2911 W m$^{-2}$. Most of the difference between the 2 runs therefore comes from longer wavelengths.
 The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#heat-loss-of-a-hot-planet-with-a-dense-atmosphere) shows the effect of these 4 bands alone, for a planet with 150,000 bar of gas.
 
-## Where to go next
+## Step 6: an atmosphere of carbon monoxide
 
-- [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light): how the coefficients are set.
-- [Atmosphere configuration](../Reference/config/atmosphere.md): the other settings of `[atmos_clim]`.
+Which gas scatters the light when the planet has almost no steam?
+With little hydrogen and little oxygen in the mantle, the atmosphere is almost pure CO.
+By default AGNI lets CO absorb light but not scatter it.
+The option `atmos_clim.agni.scatter_missing_gases = true` [adds the scattering of CO and 4 other gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases) and corrects that of methane.
 
-## Check the scattering optical depth of carbon monoxide
-
-Use the configuration from step 1 with Rayleigh scattering on.
-In its existing `[atmos_clim.agni]` section set `scatter_missing_gases = true`.
-This option also changes the coefficients of methane and [4 other gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
-Leave `spectral_file` unset so AGNI can build the table.
-
-To check the size of the effect before a run, calculate the scattering optical depth of a pure CO column.
-For a surface pressure of 1 bar and constant gravity of 10 m s$^{-2}$, the mass per unit area is pressure divided by gravity.
+First estimate the size of the effect.
+The scattering optical depth is the scattering coefficient times the mass of gas above 1 m$^2$ of ground, which is the pressure divided by the gravity.
+This block calculates it for 1 bar of pure CO and a gravity of 10 m s$^{-2}$:
 
 ```python
 from proteus.atmos_clim.rayleigh import mass_scattering
@@ -154,8 +151,95 @@ for wavelength_nm in (500, 1000):
     print(wavelength_nm, round(float(coefficient * column_mass), 3))
 ```
 
-At 500 nm the optical depth is 0.183.
-At 1000 nm it is 0.011.
-The second value extrapolates the visible data.
-This calculation uses a single wavelength at a time.
-AGNI uses the [average in each band](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases).
+It prints 0.183 at 500 nm and 0.011 at 1000 nm. The value at 1000 nm lies outside the wavelengths of the measurements.
+A gas with a pressure of 600 bar thus has an optical depth of about 110 at 500 nm, and almost no light crosses it without a change of direction.
+
+Now run the planet with CO, without and with the option.
+This script writes both configurations. CALLIOPE calculates the gas from the hydrogen (2 ppm of the mantle mass), the carbon (400 ppm) and an oxygen fugacity 2 log units below the iron-wüstite buffer.
+
+```python
+import tomlkit
+
+cfg = tomlkit.parse(open('input/tutorials/tutorial_scattering.toml').read())
+cfg['outgas'].update(module='calliope', fO2_shift_IW=-2)  # gas with little oxygen
+cfg['planet']['elements'].update(H_budget=2.0, C_mode='ppmw', C_budget=400.0)
+for name, scatter in (('tutorial_co_absorbs', False), ('tutorial_co_scatters', True)):
+    cfg['params']['out']['path'] = name
+    cfg['atmos_clim']['agni']['scatter_missing_gases'] = scatter
+    open(f'input/tutorials/{name}.toml', 'w').write(tomlkit.dumps(cfg))
+```
+
+```console
+proteus start -c input/tutorials/tutorial_co_absorbs.toml
+proteus start -c input/tutorials/tutorial_co_scatters.toml
+```
+
+This block prints the light in the first 12 bands, as in step 4.
+
+```python
+from pathlib import Path
+
+import netCDF4
+import pandas as pd
+
+for name in ('tutorial_co_absorbs', 'tutorial_co_scatters'):
+    run = Path('output') / name
+    rows = pd.read_csv(run / 'runtime_helpfile.csv', sep=r'\s+')
+    row = rows[rows['Time'] >= 1].iloc[0]
+    print(f'{name}: {row["P_surf"]:.0f} bar, {100 * row["CO_vmr"]:.0f} % CO')
+    print(f'ground {row["T_surf"]:.0f} K, heat loss {row["F_atm"]:.0f} W m-2')
+    snapshot = min(
+        (run / 'data').glob('*_atm.nc'),
+        key=lambda f: float(f.name.split('_')[0].replace('p', '.')),
+    )
+    with netCDF4.Dataset(snapshot) as ds:
+        short, long, up = ds['bandmin'][:] * 1e9, ds['bandmax'][:] * 1e9, ds['ba_U_LW'][:]
+    print(f'{"band [nm]":>12} {"ground":>10} {"leaves":>10}  [W m-2]')
+    for b in short.argsort()[:12]:
+        print(f'{short[b]:7.0f}-{long[b]:4.0f} {up[-1, b]:10.1f} {up[0, b]:10.1f}')
+```
+
+```text
+tutorial_co_absorbs: 619 bar, 99 % CO
+ground 3500 K, heat loss 2213680 W m-2
+   band [nm]     ground     leaves  [W m-2]
+    200- 219       58.2        0.0
+    219- 241      225.2        0.0
+    241- 264      748.7        0.1
+    264- 290     2150.8        3.2
+    290- 318     5477.3       73.5
+    318- 349    12567.6      654.2
+    349- 383    25740.6     2344.5
+    383- 421    47711.4     6485.2
+    421- 462    80896.0    15109.3
+    462- 507   126514.3    31207.2
+    507- 556   183534.2    60349.8
+    556- 610   249128.2   103090.3
+tutorial_co_scatters: 620 bar, 99 % CO
+ground 3500 K, heat loss 387101 W m-2
+   band [nm]     ground     leaves  [W m-2]
+    200- 219       58.6        0.0
+    219- 241      226.8        0.0
+    241- 264      754.8        0.0
+    264- 290     2187.7        0.0
+    290- 318     5584.9        0.4
+    318- 349    12704.5        4.1
+    349- 383    26016.3       32.8
+    383- 421    48411.0      171.1
+    421- 462    82517.7      474.4
+    462- 507   129855.8     1119.6
+    507- 556   189966.0     2457.5
+    556- 610   260044.5     4838.5
+```
+
+CO absorbs only part of the visible light. Without the option, 41 % of the light between 556 and 610 nm leaves the planet. With the option it is 2 %.
+The heat loss falls from 2213680 to 387101 W m$^{-2}$, to about 1/6.
+The planet then cools more slowly: after about 1050 yr the ground is at 2931 K with the option and at 2281 K without it.
+In both runs the 1 % of CO$_2$ in the gas scatters light. So even without the option, less than 10 % of the light below 383 nm leaves.
+
+The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) compares the coefficients with measurements.
+
+## Where to go next
+
+- [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light): how the coefficients are set.
+- [Atmosphere configuration](../Reference/config/atmosphere.md): the other settings of `[atmos_clim]`.
