@@ -129,6 +129,21 @@ By default the core below the Aragog mantle is a heat reservoir of fixed heat ca
 
 Config section: `[interior_energetics]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
+### Buoyancy of partly molten rock
+
+How does a change in melt fraction affect convection?
+At a given pressure, a parcel becomes lighter as it melts if the melt is less dense than the crystals.
+The density change sets the buoyancy of the parcel and affects how much heat it carries.
+
+Aragog mixes the specific volumes (volume per unit mass) of melt and crystals in proportion to their mass fractions.
+With `mush_buoyancy = "local"`, Aragog uses the density change that follows from this mixture and the temperature of the cell.
+The default, `"mean"`, approximates the density change with the difference between the densities of the two phases.
+It uses the mean of the solidus and liquidus temperatures in the heat capacity for convection.
+Both choices retain the smooth transition to the properties of pure melt and solid rock.
+The [Earth example](../Tutorials/earth_analogue.md#compare-the-buoyancy-laws) shows how to select the law.
+
+**Where this is checked.** [Buoyancy in the Aragog solver](../Validation/interior_energetics/aragog.md#buoyancy-of-partly-molten-rock).
+
 ### Heat transfer by melt and crystals
 
 Melt and crystals in the mantle move past each other, because they have different densities. The melt carries latent heat with it. The densities alone set the direction of this flow, so melt can move into a layer that is warmer than the layer it leaves. Heat then goes from cold to hot rock.

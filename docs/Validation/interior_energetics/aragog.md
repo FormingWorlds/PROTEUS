@@ -21,6 +21,26 @@ The same field selects the SPIDER mixing length (`-mixing_length 1` for `nearest
 For either solver, a change at resume requires `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission does not override the restriction on the Aragog core boundary.
 
+### Buoyancy of partly molten rock
+
+Use `mush_buoyancy = "mean"` in `[interior_energetics.aragog]` to compare with SPIDER or continue a run that omits this field.
+This default uses the mean of the solidus and liquidus temperatures in the heat capacity for convection.
+Use `"local"` when the buoyancy must follow the [specific volume of the mixture](../../Explanations/model.md#buoyancy-of-partly-molten-rock).
+It requires Aragog with this option and the phase tables.
+Either choice works with or without the temperature limit on separation heat.
+
+??? info "Test details"
+    The first test reads both laws from TOML and checks the buoyancy coefficient at a melt fraction of 0.25.
+    The test tables give temperature proportional to entropy at fixed pressure.
+    The solid and melt densities are 4500 and 4050 kg/m³.
+    The test applies Aragog's positive map to the thermal expansivity before it compares the results.
+    The NumPy and JAX values must agree with the selected law to a relative tolerance of `1e-10`.
+    The second test checks that a change on resume requires explicit permission.
+
+    ```console
+    pytest tests/interior_energetics/test_aragog_rheology_settings.py::test_mush_buoyancy_from_toml_to_adiabat tests/interior_energetics/test_resume_laws.py::test_mush_buoyancy_and_contact_law_resume_independently
+    ```
+
 ### Separation heat
 
 The setting `interior_energetics.aragog.separation_follows_temperature` stops the heat of melt and crystals where it would flow from [cold to hot rock](../../Explanations/model.md#heat-transfer-by-melt-and-crystals).

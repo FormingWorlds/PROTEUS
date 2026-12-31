@@ -694,6 +694,11 @@ class Aragog:
     laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt
     drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
     takes the melt viscosity whatever this setting."""
+    mush_buoyancy: str = field(default='mean', validator=in_(('mean', 'local')))
+    """Buoyancy of partly molten rock in convection and the adiabatic gradient.
+    'mean' uses the mean of the solidus and liquidus temperatures in the heat capacity.
+    'local' uses the cell temperature and the density derivative of the mixture.
+    It requires Aragog with this option and const_properties = false."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
@@ -721,14 +726,14 @@ class Aragog:
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
-    mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy,
+    mixing_length for Aragog and SPIDER, and mush_buoyancy, separation_viscosity, separation_buoyancy,
     separation_subcell, separation_follows_temperature, rheology.enabled and lid_mush_base
     for Aragog. It covers
     the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
     with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
     exponent and pressure shift of a power law. A nonempty interior table without
     melt_viscosity means 'constant'. An Aragog table without separation_subcell or
-    separation_follows_temperature gives false for each absent option.
+    separation_follows_temperature gives false for each absent option. An absent mush_buoyancy means 'mean'.
     An absent or empty table leaves these laws unchecked. An unreadable or malformed
     init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
     solver_method: str = field(
@@ -1648,6 +1653,14 @@ class Interior:
 
         _check_top_cell_dt_rel_dT_pair(self.aragog)
         _check_aragog_top_cell_dt_limit_surface_bc(self)
+        if self.aragog.mush_buoyancy == 'local' and (
+            self.module != 'aragog' or self.const_properties
+        ):
+            raise ValueError(
+                "interior_energetics.aragog.mush_buoyancy = 'local' requires module = 'aragog' "
+                f'and const_properties = false, got module = {self.module!r} and '
+                f'const_properties = {self.const_properties!r}'
+            )
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
         _check_aragog_mixing_length(self)

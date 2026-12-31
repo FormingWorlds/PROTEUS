@@ -58,6 +58,7 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
     aragog.separation_subcell = False  # and with one melt fraction per cell
+    aragog.mush_buoyancy = 'mean'
     aragog.separation_follows_temperature = False
     aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh

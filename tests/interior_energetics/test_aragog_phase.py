@@ -87,6 +87,7 @@ def _make_full_config(
     ie.grain_size = 0.023
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity = separation_viscosity
+    ie.aragog.mush_buoyancy = 'mean'
     ie.aragog.separation_buoyancy = separation_buoyancy
     # Numpy mixed-phase parameters only.
     ie.latent_heat_of_fusion = 4.1e5
@@ -606,9 +607,10 @@ def test_cvode_factory_site_delegates_to_the_shared_jax_builder(tmp_path):
         patch(
             'proteus.interior_energetics.aragog.build_jax_phase_params',
             return_value=MagicMock(
+                mush_buoyancy='mean',
                 separation_buoyancy_mixture=_FLAG[
                     config.interior_energetics.aragog.separation_buoyancy
-                ]
+                ],
             ),
         ) as mock_builder,
     ):
@@ -663,9 +665,10 @@ def test_cvode_factory_reads_the_setup_solver_fallback_tables(tmp_path, spider_e
         patch(
             'proteus.interior_energetics.aragog.build_jax_phase_params',
             return_value=MagicMock(
+                mush_buoyancy='mean',
                 separation_buoyancy_mixture=_FLAG[
                     config.interior_energetics.aragog.separation_buoyancy
-                ]
+                ],
             ),
         ),
         patch(
@@ -705,9 +708,10 @@ def test_cvode_factory_reads_live_spider_eos_dir_on_each_call(tmp_path):
         patch(
             'proteus.interior_energetics.aragog.build_jax_phase_params',
             return_value=MagicMock(
+                mush_buoyancy='mean',
                 separation_buoyancy_mixture=_FLAG[
                     config.interior_energetics.aragog.separation_buoyancy
-                ]
+                ],
             ),
         ),
         patch(
@@ -877,9 +881,10 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
         patch(
             'proteus.interior_energetics.aragog.build_jax_phase_params',
             return_value=MagicMock(
+                mush_buoyancy='mean',
                 separation_buoyancy_mixture=_FLAG[
                     config.interior_energetics.aragog.separation_buoyancy
-                ]
+                ],
             ),
         ),
         patch(

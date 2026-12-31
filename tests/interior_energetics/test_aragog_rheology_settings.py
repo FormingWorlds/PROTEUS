@@ -265,6 +265,8 @@ def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
     """At 25% melt the 2 laws give distinct adiabatic gradients on the same tables."""
     import inspect
 
+    from aragog.jax.eos import EntropyEOS_JAX
+    from aragog.jax.phase import evaluate_phase
     from aragog.parser import _PhaseMixedParameters
 
     from proteus.interior_energetics.aragog_phase import check_solver_buoyancy
@@ -286,12 +288,28 @@ def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
     assert params.separation_follows_temperature is limited
     node = solver.state.phase_basic
     fraction = 0.25
-    node.set_entropy(np.full(np.size(node.pressure), S_SOL + fraction * (S_LIQ - S_SOL)))
+    pressure = np.ravel(node.pressure)
+    entropy = np.full(pressure.size, S_SOL + fraction * (S_LIQ - S_SOL))
+    node.set_entropy(entropy)
     node.update()
-    # The tables give densities of 4500 and 4050 kg/m³ and T proportional to S.
+    jax = evaluate_phase(EntropyEOS_JAX(tmp_path / 'tables'), params, pressure, entropy)
+
+    # At fixed pressure the tables give T proportional to S and constant phase densities.
     rho = 1 / ((1 - fraction) / 4500 + fraction / 4050)
-    local = rho * (1 / 4050 - 1 / 4500) / (S_LIQ - S_SOL)
-    mean = (4500 - 4050) / rho * (1 + fraction * 0.5) / 1.25 / (S_LIQ - S_SOL)
-    assert abs(mean / local - 1) > 0.01
+    delta_t = _solidus(pressure) * (S_LIQ - S_SOL) / S_SOL
+    local = rho * (1 / 4050 - 1 / 4500) / delta_t
+    mean = (4500 - 4050) / rho / delta_t
+
+    def coefficient(alpha, reference_entropy):
+        """Apply the positive map to expansivity [1/K] and return alpha T/Cp [kg K/J]."""
+        positive = 0.5 * (alpha + np.hypot(alpha, 1e-8))
+        return positive * delta_t / (S_LIQ - S_SOL) * entropy / reference_entropy
+
+    exact = coefficient(local, entropy)
+    approx = coefficient(mean, (S_SOL + S_LIQ) / 2)
+    assert np.all(np.abs(approx / exact - 1) > 0.01)
+    expected = exact if mode == 'local' else approx
     actual = -node.dTdrs() / node.gravitational_acceleration()
-    np.testing.assert_allclose(actual, local if mode == 'local' else mean, rtol=1e-6)
+    np.testing.assert_allclose(np.ravel(actual), expected, rtol=1e-10)
+    jax_value = jax.thermal_expansivity * jax.temperature / jax.flow_heat_capacity
+    np.testing.assert_allclose(np.ravel(jax_value), expected, rtol=1e-10)

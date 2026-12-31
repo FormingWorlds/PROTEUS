@@ -14,7 +14,8 @@ the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the sn
 fields of ``UNRECORDED_RHEOLOGY`` are laws like the two above when the rheology is on in the run
 and in the resume. ``separation_subcell`` is one too; a record without it ran with the cell means.
 ``separation_follows_temperature`` is another one; an Aragog record without it ran with no
-temperature limit. After a run with another interior module this law is unknown, and the resume
+temperature limit. An Aragog record without ``mush_buoyancy`` uses ``'mean'``.
+After a run with another interior module this law is unknown, and the resume
 logs the requested value.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
@@ -52,6 +53,7 @@ UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the fi
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SUBCELL_KEY = 'interior_energetics.aragog.separation_subcell'
+MUSH_KEY = 'interior_energetics.aragog.mush_buoyancy'
 TEMPERATURE_KEY = 'interior_energetics.aragog.separation_follows_temperature'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MELT_VISCOSITY_KEY = 'interior_energetics.melt_viscosity'
@@ -310,6 +312,13 @@ def check_resume_separation_laws(
         refusals.append(f'{TEMPERATURE_KEY} must be a Boolean in {stored_path}, got {old!r}')
     elif old != new:
         switch(field, TEMPERATURE_KEY, old, new)
+    old, new = stored.get('mush_buoyancy', 'mean'), aragog.mush_buoyancy
+    if blank_record or module not in (None, 'aragog'):
+        note_unrecorded(MUSH_KEY, new)
+    elif old not in ('mean', 'local'):
+        refusals.append(f"{MUSH_KEY} must be 'mean' or 'local' in {stored_path}, got {old!r}")
+    elif old != new:
+        switch('mush_buoyancy', MUSH_KEY, old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):

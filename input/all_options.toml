@@ -543,6 +543,7 @@ config_version = "3.4"
         phase_smoothing               = "tanh"   # phase-boundary smoothing: tanh | cubic_hermite
         separation_viscosity          = "mixture" # gravitational-separation drag viscosity: melt (SPIDER parity) | mixture (keeps the CMB temperature from collapsing in coupled caps-off runs)
         separation_buoyancy           = "mixture" # buoyancy of the separation velocity: mixture (McKenzie 1984) | solid (Abe 1995, SPIDER parity)
+        mush_buoyancy                 = 'mean'   # buoyancy of partly molten rock, mean | local (Aragog with phase tables)
         separation_subcell            = false    # melt fractions of the separation flux at a cell face: false = means of the 2 cells | true = profile inside the cells, with the height of a freezing front
         separation_follows_temperature = false    # limit separation heat to flow towards colder cells
         allow_resume_law_change       = false     # allow a change of a recorded law on resume

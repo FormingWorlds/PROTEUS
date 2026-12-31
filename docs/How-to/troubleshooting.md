@@ -310,6 +310,10 @@ A record that names the Aragog module and lacks `separation_viscosity` counts as
 
 The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`), the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) and the melt fractions of the separation flux (`interior_energetics.aragog.separation_subcell`) of the run, with the same allow switch. A record that names the Aragog module and lacks one of them counts as off. A missing record, or one that names no module and holds no Aragog table, leaves all 3 unchecked, with a note in the log.
 
+An Aragog record without `mush_buoyancy` counts as `"mean"`.
+To continue a run that used `"local"`, set `interior_energetics.aragog.mush_buoyancy = "local"`.
+A change requires `allow_resume_law_change = true`. An invalid recorded value stops the resume even with this permission.
+
 The check also keeps the temperature limit of the separation flux (`interior_energetics.aragog.separation_follows_temperature`). A record that names the Aragog module and lacks this option counts as off. A recorded value that is neither true nor false stops the resume, also with the allow switch. When the record is missing or names another interior module, the law of the run is unknown: the resume goes on, and the log names the requested value.
 
 If the option is on and the installed Aragog does not have it, the run stops at setup.

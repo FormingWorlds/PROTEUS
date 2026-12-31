@@ -120,6 +120,30 @@ PROTEUS_CI_NIGHTLY=1 pytest -q tests/integration/test_integration_agni_transpare
 
 The test checks that the full column reaches the surface at 0.0001 bar. A row just below this pressure uses a transparent column. To see the effect on heat loss, compare the [paired columns](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit).
 
+### Compare the buoyancy laws
+
+The example uses the default [buoyancy of partly molten rock](../Explanations/model.md#buoyancy-of-partly-molten-rock).
+To isolate the effect of the local law, make a second input file from the same example.
+Use an Aragog version that supports `mush_buoyancy`.
+
+```python
+from pathlib import Path
+
+import tomlkit
+
+config = tomlkit.parse(Path("input/tutorials/tutorial_earth.toml").read_text())
+config["params"]["out"]["path"] = "tutorial_earth_local"
+config["interior_energetics"]["aragog"]["mush_buoyancy"] = "local"
+Path("tutorial_earth_local.toml").write_text(tomlkit.dumps(config))
+```
+
+```console
+proteus start -c tutorial_earth_local.toml
+```
+
+Compare `Phi_global` at the same model age (`Time`, in years) in the two `runtime_helpfile.csv` files.
+Choose an age when the mantle still contains both melt and crystals.
+
 ### Choose the direction of separation heat
 
 Melt and crystals separate in this planet (`trans_grav_sep = true`), and the results below use the default law for their heat. A second run with the [temperature limit](../Explanations/model.md#heat-transfer-by-melt-and-crystals) shows how much this heat changes the cooling of the mantle. Run this Python code in the PROTEUS directory. It writes a second config file with its own output directory.

@@ -103,6 +103,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.aragog.phase_boundary_cap = 'fixed'
     config.interior_energetics.aragog.cmb_transition_levels = 32
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
+    config.interior_energetics.aragog.mush_buoyancy = 'mean'
     config.interior_energetics.aragog.separation_buoyancy = 'mixture'
     config.interior_energetics.spider = Spider()
     config.interior_energetics.const_properties = False
@@ -2817,9 +2818,12 @@ def test_the_built_solver_is_checked_for_the_config_buoyancy(built, monkeypatch)
     solver = MagicMock()
     solver.state.phase_staggered._separation_buoyancy = built
     solver.state.phase_basic._separation_buoyancy = built
+    solver.state.phase_basic._mush_buoyancy = 'mean'
+    solver.state.phase_staggered._mush_buoyancy = 'mean'
     interior_o = MagicMock()
     interior_o.aragog_solver = None
     config = MagicMock()
+    config.interior_energetics.aragog.mush_buoyancy = 'mean'
     config.interior_energetics.aragog.separation_buoyancy = 'mixture'
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.params.resume = False

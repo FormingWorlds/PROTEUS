@@ -80,6 +80,8 @@ class _PhaseParamsInputs:
         Buoyancy of the gravitational-separation velocity ('mixture' or
         'solid'). Shared: the numpy type stores the string, the JAX type
         stores it as the ``separation_buoyancy_mixture`` flag.
+    mush_buoyancy : str
+        Buoyancy of partly molten rock ('mean' or 'local') on both paths.
     melt_viscosity : str
         Viscosity of the melt ('constant' or 'mgsio3'). Shared by both types under the same
         name.
@@ -111,6 +113,7 @@ class _PhaseParamsInputs:
     matprop_smooth_width: float
     separation_viscosity: str
     separation_buoyancy: str
+    mush_buoyancy: str
     melt_viscosity: str
 
     # Numpy mixed-phase parameters only.
@@ -168,6 +171,7 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
         matprop_smooth_width=float(ie.spider.matprop_smooth_width),
         separation_viscosity=ie.aragog.separation_viscosity,
         separation_buoyancy=ie.aragog.separation_buoyancy,
+        mush_buoyancy=ie.aragog.mush_buoyancy,
         melt_viscosity=ie.melt_viscosity,
         latent_heat_of_fusion=float(ie.latent_heat_of_fusion),
         phase_transition_width=float(ie.phase_transition_width),
@@ -192,6 +196,18 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
         kappah_floor=float(ie.kappah_floor),
         phase_smoothing=ie.aragog.phase_smoothing,
     )
+
+
+def _mush_kwargs(mode: str, constructor: type) -> dict[str, str]:
+    """Pass the selected law to Aragog or require its implicit mean law."""
+    if 'mush_buoyancy' in inspect.signature(constructor).parameters:
+        return {'mush_buoyancy': mode}
+    if mode == 'local':
+        raise BuoyancyMismatchError(
+            "interior_energetics.aragog.mush_buoyancy = 'local' requires an Aragog "
+            "with this option. Install a compatible version or select 'mean'."
+        )
+    return {}
 
 
 def build_mixed_phase_params(
@@ -240,6 +256,7 @@ def build_mixed_phase_params(
         const_log10visc=inputs.const_log10visc,
         const_T_ref=inputs.const_T_ref,
         const_S_ref=inputs.const_S_ref,
+        **_mush_kwargs(inputs.mush_buoyancy, _PhaseMixedParameters),
     )
 
 
@@ -354,6 +371,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        **_mush_kwargs(inputs.mush_buoyancy, PhaseParams),
         **separation_subcell_kwargs(config),
         melt_viscosity=inputs.melt_viscosity,
         **solid_rheology_kwargs(config),
@@ -361,7 +379,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
 
 
 class BuoyancyMismatchError(RuntimeError):
-    """A built aragog solver uses another separation buoyancy than the config."""
+    """A built aragog solver uses a different buoyancy law than the config."""
 
 
 def check_solver_buoyancy(
@@ -370,13 +388,12 @@ def check_solver_buoyancy(
     solver: EntropySolver | None = None,
     jax_params: PhaseParams | None = None,
 ) -> None:
-    """Stop the run if a built aragog solver uses another separation buoyancy than the config.
+    """Stop the run if a built aragog solver uses a different buoyancy law than the config.
 
     Parameters
     ----------
     config : Config
-        The PROTEUS configuration; ``interior_energetics.aragog.separation_buoyancy`` is
-        the mode the solver must use.
+        The configured separation and mush buoyancy laws.
     solver : EntropySolver or None
         The numpy entropy solver after ``initialize()``, which builds its phase evaluators.
     jax_params : PhaseParams or None
@@ -391,17 +408,22 @@ def check_solver_buoyancy(
     """
     if solver is None and jax_params is None:
         raise ValueError('check_solver_buoyancy needs a solver or jax_params to check')
-    want = config.interior_energetics.aragog.separation_buoyancy
-    phases = () if solver is None else (solver.state.phase_staggered, solver.state.phase_basic)
-    found = [('numpy', p._separation_buoyancy) for p in phases]
-    if jax_params is not None:
-        # aragog takes a flag above 0.5 as 'mixture'.
-        found.append(
-            ('jax', 'mixture' if jax_params.separation_buoyancy_mixture > 0.5 else 'solid')
-        )
-    for site, mode in found:
-        if mode != want:
+    aragog = config.interior_energetics.aragog
+
+    def check(site, field, actual):
+        """Compare a solver law with its configured value."""
+        want = getattr(aragog, field)
+        if actual != want:
             raise BuoyancyMismatchError(
-                f'interior_energetics.aragog.separation_buoyancy is {want!r}, '
-                f'but the {site} aragog solver uses {mode!r}'
+                f'interior_energetics.aragog.{field} is {want!r}, '
+                f'but the {site} aragog solver uses {actual!r}'
             )
+
+    if solver is not None:
+        for phase in (solver.state.phase_staggered, solver.state.phase_basic):
+            check('numpy', 'separation_buoyancy', phase._separation_buoyancy)
+            check('numpy', 'mush_buoyancy', getattr(phase, '_mush_buoyancy', 'mean'))
+    if jax_params is not None:
+        mode = 'mixture' if jax_params.separation_buoyancy_mixture > 0.5 else 'solid'
+        check('jax', 'separation_buoyancy', mode)
+        check('jax', 'mush_buoyancy', getattr(jax_params, 'mush_buoyancy', 'mean'))
