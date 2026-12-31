@@ -301,7 +301,7 @@ def _lid_changes(stored, aragog) -> list[tuple[str, object, object]]:
     The retained crystal fraction counts only when both runs use the supply law.
     """
     changes = [
-        (field, bool(stored.get(field, False)), getattr(aragog, field))
+        (field, stored.get(field, False), getattr(aragog, field))
         for field in ('lid_mush_base', 'lid_base_supply')
     ]
     if aragog.lid_base_supply and changes[1][1]:
