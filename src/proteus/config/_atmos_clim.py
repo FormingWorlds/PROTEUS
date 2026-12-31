@@ -19,7 +19,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def warn_if_dummy(instance, attribute, value):
-    """Reject enabling this option when the dummy atmos_clim module is selected."""
+    """Refuse a radiative option, such as cloud_enabled = true, with the dummy atmos_clim module."""
     if (instance.module == 'dummy') and value:
         raise ValueError(f'Dummy atmos_clim module is incompatible with {attribute.name}=True')
 

@@ -238,8 +238,8 @@ With `atmos_clim.rayleigh = true` (the default), SOCRATES averages the scatterin
 
 ### Scattering by carbon monoxide and sulphur gases
 
-How much light does the CO of an atmosphere scatter back to the surface?
-By default none: the CO in the spectral file absorbs light but does not scatter it.
+Does the CO of an atmosphere scatter light back to the surface?
+By default no: the CO in the spectral file absorbs light but does not scatter it.
 With `atmos_clim.agni.scatter_missing_gases = true`, CO, SO$_2$, H$_2$S, NH$_3$ and S$_2$ scatter where the file contains them.
 
 The electric field of the light shifts the charge in a molecule, and the molecule then radiates in several directions.
@@ -248,8 +248,8 @@ From it PROTEUS calculates the [scattering coefficient](../Reference/api/atmos_c
 
 For example, take pure CO at 1 bar in a constant gravity of 10 m s$^{-2}$.
 The column holds 10,000 kg of gas above each m$^2$ of ground.
-At 500 nm the coefficient is about $1.83 \times 10^{-5}$ m$^2$ kg$^{-1}$.
-The product of the 2 numbers is the scattering optical depth, 0.183.
+The scattering optical depth is the scattering coefficient times this mass, and it has no unit.
+At 500 nm the coefficient is about $1.83 \times 10^{-5}$ m$^2$ kg$^{-1}$, so the optical depth is 0.183.
 
 The same option multiplies the scattering coefficient of methane by 0.868.
 SOCRATES assumes 293.15 K for the measured refractive index of methane, but the measurement refers to 273.15 K.

@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-In [Rayleigh scattering](../../Explanations/model.md#scattering-of-ultraviolet-light), molecules send some of the ultraviolet light of a magma ocean back to the surface. This page checks how AGNI, the atmosphere model, treats it. If a wavelength band has the coefficient 0, the heat loss `F_atm` of a run can be far too large.
+[Rayleigh scattering](../../Explanations/model.md#scattering-of-ultraviolet-light) is the scattering of light by molecules, which sends part of the light of a magma ocean back to the surface. This page checks the scattering coefficients of AGNI, the atmosphere model: in the ultraviolet bands without starlight and, with `atmos_clim.agni.scatter_missing_gases = true`, for CO, SO$_2$, H$_2$S, NH$_3$, S$_2$ and methane. If a wavelength band has the coefficient 0, the heat loss `F_atm` of a run can be far too large.
 
-Validation means that we compare the code with an answer from another source. Here these are published refractive indices, laboratory measurements of molecules, the exact solution for a gas that only scatters, and Planck's law. Each case says why it exists, what it tests, how we know the answer and why it matters. Its "Test details" box holds the reference, the tolerance and the command.
+Validation means that we compare the code with an answer from another source. Here these are published refractive indices, laboratory measurements of molecules, the exact solution for a gas that only scatters, and Planck's law. Each case says why it exists, what it tests, how we know the answer and why it matters, and its "Test details" box holds the reference, the tolerance and the command.
 
 ## Source under test
 `fill_dark_bands`, `rayleigh_coefficients`, `mass_scattering` and `add_missing_gases` in `src/proteus/atmos_clim/rayleigh.py`, called by `init_agni_atmos` in `src/proteus/atmos_clim/agni.py`
@@ -78,36 +78,36 @@ Each fit covers a limited range of wavelengths. Outside it, SOCRATES keeps the r
 
 **How we know the right answer.** Each part has its own reference:
 
-- **Refractivity.** The papers of Cuthbertson & Cuthbertson from 1910[^cite-cuthbertson1910a][^cite-cuthbertson1910b], 1914[^cite-cuthbertson1914] and 1920[^cite-cuthbertson1920] print the measured values beside each dispersion fit. The code uses the fits, so this part finds a wrong constant, but not an error of the laboratory. For S$_2$ and NH$_3$ we found no other measurement near visible wavelengths.
-- **Polarisability.** Bogaard et al. (1978)[^cite-bogaard1978], Table 1, give the polarisabilities and the depolarisation ratios. They took many polarisabilities from refractive indices, so this comparison is only partly independent.
+- **Refractivity.** Cuthbertson & Cuthbertson (1910a)[^cite-cuthbertson1910a], Cuthbertson & Cuthbertson (1910b)[^cite-cuthbertson1910b], Cuthbertson & Cuthbertson (1914)[^cite-cuthbertson1914] and Cuthbertson & Cuthbertson (1920)[^cite-cuthbertson1920] print the measured values beside each dispersion fit. The code uses the fits, so this part finds a wrong constant, but not an error of the laboratory. For S$_2$ and NH$_3$ we found no other measurement near visible wavelengths.
+- **Polarisability.** Bogaard et al. (1978)[^cite-bogaard1978], Table 1, give the polarisabilities and the depolarisation ratios, which describe how the response of a molecule depends on its direction. They took many polarisabilities from refractive indices, so this comparison is only partly independent.
 - **Direct measurements.** Sneep & Ubachs (2005)[^cite-sneep2005], Table 2, measured CO. He et al. (2021)[^cite-he2021], Table 2, measured methane. The test moves the methane value from 532 nm to the average of its band with the [methane refractive index](../../Reference/api/atmos_clim_rayleigh.md#scattering-by-the-additional-gases) and $\lambda^{-4}$.
 - **Band averages.** The test calculates its own averages of the same dispersion fits, with the stellar spectrum as the weight. This part shows that AGNI holds the average of the law, not that the law is right.
 
-**Why it matters.** The gas scatters both starlight and thermal radiation. In a thick CO atmosphere, a small change in the cross section can change the heat loss even if the absorption stays the same.
+**Why it matters.** These gases scatter both starlight and thermal radiation. In a thick CO atmosphere, a small change in the cross section can change the heat loss even if the absorption stays the same.
 
 ![Mass scattering coefficients and the CO measurement](../../assets/validation/atmos_clim_rayleigh_missing_gases.svg#only-light){ width="80%" }
 ![Mass scattering coefficients and the CO measurement](../../assets/validation/atmos_clim_rayleigh_missing_gases_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the wavelength in nm and the vertical axis the scattering coefficient in m$^2$ kg$^{-1}$, both on log scales. Each line is the dispersion law of 1 gas. The circles are band averages from the memory of SOCRATES, drawn for every second band up to 1100 nm. The test compares a circle with the average of the law over the band, so a correct circle can lie slightly off its line. The crosses are the CO and SO$_2$ values from the polarisabilities, and the square with its bar is the CO measurement with its uncertainty.
+**How to read the plot.** The horizontal axis is the wavelength in nm and the vertical axis the scattering coefficient in m$^2$ kg$^{-1}$, both on log scales. Each line is the dispersion law of 1 gas. The circles are band averages from the memory of SOCRATES, drawn for every second band up to 1100 nm. The test compares a circle with the average of the law over the band, so a correct circle can lie slightly off its line. The crosses are the CO and SO$_2$ values from the polarisabilities, and the square with its bar is the CO measurement with its uncertainty. The plot test asserts the circles. The first 2 unit tests in the box below assert the comparisons with the measurements.
 
 **Known limit.**
 
 - At 532.2 nm the CO result is 6.4 % above the measured value. It misses our target of 5 % but lies within the uncertainty of the measurement, 6.5 %.
-- This difference matters for deep atmospheres of CO. In a separate calculation with 3 such atmospheres, a cross section that is 20 % larger lowered the heat loss by 9 to 11 %. So 6.4 % is about 3 to 5 % in the heat loss. No test covers this estimate.
-- The S$_2$ fit is 0.2 % below its own measurements, so its cross section is 0.4 % low. S$_2$ is taken as isotropic. A shape like that of O$_2$ would give 10 % more scattering.
+- This difference matters for deep atmospheres of CO. In a separate calculation with 3 such atmospheres, a cross section that is 20 % larger lowered the heat loss by 9 to 11 %. Scaled to 6.4 %, this is about 3 to 4 % in the heat loss. No test covers this estimate.
+- The S$_2$ fit is 0.1 to 0.2 % below its own measurements, so its cross section is 0.3 % low. S$_2$ is taken as isotropic (the same response in every direction). A shape like that of O$_2$ would give 10 % more scattering.
 - The measurements lie between 480 and 690 nm. They do not test the ultraviolet and the infrared part of the law.
 
 ??? info "Test details"
     - Reference: measured refractivities, molecular polarisabilities at 514.5 nm, the CO and methane measurements, and the dispersion laws normalised at 500 nm.
-    - Tolerance: 0.4 % for the measured refractivities, 5 % for the polarisabilities and methane, 0.1 % for the band averages. For CO at 532.2 nm the measured range is $(6.19 \pm 0.40) \times 10^{-27}$ cm$^2$.
-    - Test ids: `tests/atmos_clim/test_rayleigh.py::test_each_extra_gas_follows_its_measured_refractivity`, `tests/atmos_clim/test_rayleigh.py::test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured`, `tests/integration/test_slow_agni_rayleigh.py::test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide`
-    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/atmos_clim/test_rayleigh.py tests/integration/test_slow_agni_rayleigh.py -k 'carbon_monoxide or measured_refractivity' --validation-plots`
+    - Tolerance: 0.1 % for the measured refractivities (0.4 % for S$_2$), 5 % for the polarisabilities and methane, 0.1 % for the band averages. For CO at 532.2 nm the measured range is $(6.19 \pm 0.40) \times 10^{-27}$ cm$^2$.
+    - Test ids: `tests/atmos_clim/test_rayleigh.py::test_each_extra_gas_follows_its_measured_refractivity`, `tests/atmos_clim/test_rayleigh.py::test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured`, `tests/atmos_clim/test_rayleigh.py::test_stellar_and_planck_weights_follow_the_rayleigh_indices`, `tests/integration/test_slow_agni_rayleigh.py::test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/atmos_clim/test_rayleigh.py tests/integration/test_slow_agni_rayleigh.py -k 'carbon_monoxide or measured_refractivity or stellar_and_planck' --validation-plots`
 
 ## Light of a hot ground through a scattering gas
 
 **Why this check exists.** A correct coefficient has no effect if AGNI does not use it for the light that the ground emits.
 
-**What it tests.** In this calculation N$_2$ and H$_2$ only scatter below 290 nm. Hot CO also absorbs this light, but CO at 1000 K only scatters it. So the N$_2$ and H$_2$ are at 3500 K and the CO is at 1000 K, with `agni.scatter_missing_gases = true`. A black ground at 3500 K lies below 0.1, 1 or 10 bar of gas. A second set of points at 0.02 bar covers optically thin H$_2$. The test compares the light at the top of the atmosphere, $F_\mathrm{top}$, with the light at the ground, $F_\mathrm{ground}$, in each of the 4 bands below 290 nm.
+**What it tests.** A black ground at 3500 K lies below a column of 1 gas, N$_2$, H$_2$ or CO, at 0.1, 1 or 10 bar. A second set of points at 0.02 bar covers optically thin H$_2$. The test needs a gas that only scatters below 290 nm. N$_2$ and H$_2$ do so at 3500 K. Hot CO also absorbs this light, so the CO is at 1000 K, with `agni.scatter_missing_gases = true`. The test compares the light at the top of the atmosphere, $F_\mathrm{top}$, with the light at the ground, $F_\mathrm{ground}$, in each of the 4 bands below 290 nm.
 
 **How we know the right answer.** For a gas that only scatters, the net flux is the same at every height. The two-stream equations then have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$. Here $\tau$ is the scattering optical depth: the band average of the published law times the mass of gas above 1 m$^2$ of ground. The weight of this average is the Planck function at 5722 K (the star), not at the 3500 K of the ground. The factor 0.83 is half of 1.66, the diffusivity that SOCRATES uses for heat radiation.
 

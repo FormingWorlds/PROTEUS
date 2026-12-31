@@ -283,7 +283,7 @@ Cross-field constraints enforced when the config file loads:
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
 - Refuse agni.scatter_missing_gases without AGNI, with rayleigh = false or with an agni.spectral_file.
 - surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'.
-- Reject enabling this option when the dummy atmos_clim module is selected.
+- Refuse a radiative option, such as cloud_enabled = true, with the dummy atmos_clim module.
 <!-- END GENERATED: config-constraints atmosphere -->
 
 ---
