@@ -2671,8 +2671,8 @@ class AragogRunner:
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
-        interior_o.lid_started_outside = outside
         self._store_profiles(interior_o, out)
+        interior_o.lid_started_outside = outside
 
         return sim_time, output
 

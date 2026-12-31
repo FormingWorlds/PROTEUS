@@ -2282,16 +2282,15 @@ def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
     """
     if hf_all is None or 'lid_range_heat' not in hf_all:
         return
-    size = hf_all['lid_range_heat'].abs()
-    if not (size != 0.0).any():
+    size = hf_all['lid_range_heat'].abs().sum(skipna=False)
+    if size == 0.0:
         return
     lost = -hf_all['step_dE_F_int_J'].sum(skipna=False)
     log.warning(
-        '%d interior steps that started outside the temperature range of the lid have a heat '
-        'error. The errors add up to %.4g J, %.3g %% of the heat that the planet lost',
-        (size != 0.0).sum(),
-        size.sum(skipna=False),
-        100.0 * size.sum(skipna=False) / lost if lost > 0.0 else np.nan,
+        'The sizes of the heat errors of the interior steps that started outside the temperature '
+        'range of the lid add up to %.4g J, %.3g %% of the heat that the planet lost',
+        size,
+        100.0 * size / lost if lost > 0.0 else np.nan,
     )
 
 
@@ -2463,6 +2462,10 @@ def _remelt_aragog(
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
     interior_o.remelt_pending_reset = True
+    # The next atmosphere stands on a molten surface: nothing of the lid step before is left.
+    hf_row['lid_F_predicted'] = hf_row['lid_slope_applied'] = 0.0
+    hf_row['lid_slope_source'] = hf_row['lid_slope_guard'] = 0
+    interior_o.lid_started_outside = False
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
@@ -2491,9 +2494,6 @@ def _remelt_aragog(
         for key in LID_COLUMNS:
             if key in output:
                 hf_row[key] = output[key]
-        hf_row['lid_F_predicted'] = hf_row['lid_slope_applied'] = 0.0
-        hf_row['lid_slope_source'] = hf_row['lid_slope_guard'] = 0
-        interior_o.lid_started_outside = False
         # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
         if core_module:
             hf_row['core_T_top'] = output['T_cmb']
