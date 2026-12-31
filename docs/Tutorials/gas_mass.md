@@ -15,7 +15,7 @@ For heavy gas it is close to 1. Hot and light gas reaches far out, and $c$ grows
 - `tomlkit` and `pandas`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-On 1 thread of a busy server, the flat run took 14 minutes and the shell run 25 minutes, because it solves some atmospheres more than once. Most of the time goes into the first atmosphere, which AGNI starts from a single temperature.
+On a laptop, the flat run took 5 minutes and the shell run 7 minutes, because it solves some atmospheres more than once. Most of the time goes into the first atmosphere, which AGNI starts from a single temperature.
 
 ## Step 1: the mass factor of 3 gases
 
@@ -46,13 +46,13 @@ CO2      1000    330.8   1.012   False
 CO2      2000    165.4   1.025   False
 H2O      1000    135.5   1.031   False
 H2O      2000     67.7   1.064   False
-H2       1000     15.2   1.423   False
-H2       2000      7.6   1.971   True
+H2       1000     15.2   1.431   False
+H2       2000      7.6   2.902   True
 ```
 
 `lambda` is the number of scale heights in one planet radius, $\lambda = g R \mu / (R_\mathrm{gas} T)$, with $\mu$ the molar mass.
 A light gas ($\mu$ small) and a hot gas ($T$ large) have a small $\lambda$ and a large $c$: $c$ is about $1 + 4/\lambda$ while $\lambda$ is large.
-Hydrogen at 2000 K has `extended` = `True`: so much of its gas is far out that $c$ depends on where the atmosphere ends. PROTEUS keeps the flat mass for such an atmosphere. When it cools in a run, it keeps the flag for a while longer ([Where the shell ends](../Explanations/gas_mass.md#where-the-shell-ends)).
+Hydrogen at 2000 K has `extended` = `True`: so much of its gas is far out that $c$ depends on where the atmosphere ends. PROTEUS ends it at the sonic or the Hill radius, whichever is lower, and logs a warning ([Where the shell ends](../Explanations/gas_mass.md#where-the-shell-ends)).
 
 ## Step 2: run the planet with the mass of the shell
 
@@ -111,35 +111,35 @@ The block prints:
 ```text
 shell
     Time  atm_mass_factor  atm_mass_factor_used  atm_mass_passes  P_surf     M_atm
-0      0            1.372                  1.37                4   576.8 3.131e+21
-1      0            1.372                 1.372                0   576.4 3.133e+21
-2      0            1.372                 1.372                0   576.4 3.133e+21
-3      1            1.372                 1.372                0   576.4 3.133e+21
-4      2            1.372                 1.372                0   576.4 3.133e+21
-5    102            1.369                 1.372                0   576.4 3.133e+21
-6    202            1.367                 1.369                0     577 3.131e+21
-7  789.2            1.355                 1.357                1   580.3  3.12e+21
-8   1536            1.343                 1.345                1   583.4  3.11e+21
-9   2490            1.332                 1.334                1   586.5   3.1e+21
-10  3490            1.323                 1.324                1   589.1 3.092e+21
+0      0            1.344                 1.344                1   459.8 2.449e+21
+1      0            1.344                 1.344                0   459.8 2.449e+21
+2      0            1.344                 1.344                0   459.8 2.449e+21
+3      1            1.344                 1.344                0   459.8 2.449e+21
+4      2            1.344                 1.344                0   459.8 2.449e+21
+5    102            1.341                 1.344                0   459.8 2.449e+21
+6    202            1.339                 1.341                0   460.4 2.447e+21
+7  689.3            1.328                 1.328                1   463.2 2.437e+21
+8   1307            1.317                 1.317                1   465.5  2.43e+21
+9   2096            1.307                 1.307                1   467.8 2.423e+21
+10  3096            1.297                 1.297                1     470 2.416e+21
 flat layer
     Time  atm_mass_factor  atm_mass_factor_used  atm_mass_passes  P_surf     M_atm
-0      0            1.355                     1                0   678.6 2.689e+21
-1      0            1.355                     1                0   678.6 2.689e+21
-2      0            1.355                     1                0   678.6 2.689e+21
-3      1            1.355                     1                0   678.6 2.689e+21
-4      2            1.355                     1                0   678.6 2.689e+21
-5    102            1.353                     1                0   678.6 2.689e+21
-6    202            1.351                     1                0   678.6 2.689e+21
-7    834            1.339                     1                0   678.6 2.689e+21
-8   1635            1.327                     1                0   678.6  2.69e+21
-9   2635            1.316                     1                0   678.7  2.69e+21
-10  3635            1.307                     1                0   678.7  2.69e+21
+0      0            1.323                     1                0   523.6 2.075e+21
+1      0            1.323                     1                0   523.6 2.075e+21
+2      0            1.323                     1                0   523.6 2.075e+21
+3      1            1.323                     1                0   523.6 2.075e+21
+4      2            1.323                     1                0   523.6 2.075e+21
+5    102            1.321                     1                0   523.6 2.075e+21
+6    202            1.319                     1                0   523.6 2.075e+21
+7  707.8            1.308                     1                0   523.6 2.075e+21
+8   1347            1.297                     1                0   523.6 2.075e+21
+9   2161            1.287                     1                0   523.7 2.075e+21
+10  3161            1.278                     1                0   523.7 2.075e+21
 ```
 
-In row 0 the outgassing starts with a flat layer, $c = 1$, and the column of AGNI then gives $c = 1.355$. The shell run solves the outgassing and the column 4 more times in this row (`atm_mass_passes`), until the gas mass fits the column. The flat run repeats nothing. The pressure is then 577 bar, 15 % below the 679 bar of the flat layer.
+In row 0 the outgassing starts with a flat layer, $c = 1$, at 524 bar, and the column of AGNI then gives $c = 1.323$. PROTEUS looks for the pressure at which this column holds the gas, and solves the outgassing and the column again there. One repeat (`atm_mass_passes`) is enough: the outgassing then used $c = 1.344$, and the new column gives the same. The flat run repeats nothing. The pressure is then 460 bar, 12 % below the 524 bar of the flat layer.
 
-The factor of 1.37 alone would give 495 bar. This block shows why the pressure falls less:
+The factor of 1.34 alone would give 390 bar. This block shows why the pressure falls less:
 
 ```python
 ratio = shell.iloc[0] / flat.iloc[0]
@@ -150,14 +150,14 @@ for key, meaning in (('P_surf', 'surface pressure'), ('M_atm', 'gas mass'), ('O_
 The block prints:
 
 ```text
-P_surf     shell / flat layer = 0.850   (surface pressure)
-M_atm      shell / flat layer = 1.164   (gas mass)
-O_kg_total shell / flat layer = 0.951   (oxygen of the planet)
+P_surf     shell / flat layer = 0.878   (surface pressure)
+M_atm      shell / flat layer = 1.180   (gas mass)
+O_kg_total shell / flat layer = 0.962   (oxygen of the planet)
 ```
 
-The magma ocean holds less dissolved gas at a lower pressure, and the atmosphere gains 16 % of mass from it. The oxygen budget is also 5 % lower, because the start makes it again with each new factor ([The oxygen budget at the start](../Explanations/gas_mass.md#partial-pressures-and-oxygen-at-the-start)).
+The magma ocean holds less dissolved gas at a lower pressure, and the atmosphere gains 18 % of mass from it. The oxygen budget is also 4 % lower, because the start makes it again with each new factor ([The oxygen budget at the start](../Explanations/gas_mass.md#partial-pressures-and-oxygen-at-the-start)).
 
-As the planet cools, the atmosphere shrinks. Then $c$ falls, and the pressure slowly rises. In the last 4 rows $c$ falls by more than 0.4 % per step, and each of these rows makes 1 repeat.
+As the planet cools, the atmosphere shrinks. Then $c$ falls, and the pressure slowly rises. In the last 4 rows $c$ falls by more than 0.4 % per step, because the new column is cooler than the last one. Each of these rows makes 1 repeat.
 
 ## Step 5: check the gas mass
 
@@ -177,16 +177,16 @@ for name, run in (('shell', shell), ('flat layer', flat)):
 The block prints:
 
 ```text
-shell: M_atm = 1.3243 flat gas masses, factor used 1.3243, the AGNI column holds 1.3227
-flat layer: M_atm = 1.0000 flat gas masses, factor used 1.0000, the AGNI column holds 1.3069
+shell: M_atm = 1.2968 flat gas masses, factor used 1.2968, the AGNI column holds 1.2970
+flat layer: M_atm = 1.0000 flat gas masses, factor used 1.0000, the AGNI column holds 1.2776
 ```
 
-In the shell run, the gas mass of the chemistry is 1.324 flat masses, and the column above it holds 1.323. The 2 differ by 0.1 %, because PROTEUS repeats the outgassing of a row until the difference is below 0.4 % ([The gas mass fits the column of its own row](../Explanations/gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row)).
-In the flat run, the chemistry has exactly 1 flat mass of gas, but the column above it holds 1.31 of them. So the AGNI column holds 31 % more gas than the element budget of the planet provides.
+In the shell run, the gas mass of the chemistry is 1.297 flat masses, and the column above it holds the same within 0.02 %. The 2 can differ by up to 0.4 %, because PROTEUS repeats the outgassing of a row until the difference is below 0.4 % ([The gas mass fits the column of its own row](../Explanations/gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row)).
+In the flat run, the chemistry has 1 flat mass of gas, but the column above it holds 1.28 of them. So the AGNI column holds 28 % more gas than the element budget of the planet provides.
 
 ## Step 6: try it yourself
 
 Change the configuration of Step 2, one change at a time, and run both variants again:
 
-- Set `fO2_shift_IW = -2.0`. The gas is then mostly H$_2$ and CO, at a mean molar mass of 4.3 instead of 7.2 g/mol. At the start the column `atm_extended` is 1 and the log has a warning. `atm_mass_factor` still records the factor of the bound part, about 2, and `atm_mass_factor_used` stays 1.
-- Set `H_budget = 100.0` and `C_budget = 1000.0`. The gas is then heavier, and $c$ is much closer to 1, so the 2 runs differ less.
+- Set `fO2_shift_IW = -2.0`. The gas is then mostly H$_2$ and CO, at a mean molar mass of 4.3 instead of 7.2 g/mol. At the start $c$ is 2.26, the column `atm_extended` is 1, and the log has a warning. After about 1000 yr the sonic radius moves far out, because the upper atmosphere cools. $c$ then changes much for a small change of the gas, and a row can need all 5 repeats and still end about 1 % off (`atm_mass_unsettled`).
+- Set `H_budget = 100.0` and `C_budget = 1000.0`. The gas is then heavier, and $c$ is 1.06 at the start, so the 2 runs differ less: 1395 and 1478 bar.
