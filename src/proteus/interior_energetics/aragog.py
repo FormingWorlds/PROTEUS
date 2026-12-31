@@ -775,8 +775,8 @@ def lid_resolve_skip(tangent: float, secant: float) -> bool:
 
 
 def _surface_of_a_range_stop(solver) -> float | None:
-    """Return the surface temperature [K] at the start of the last solve if this solve ended at
-    the temperature range of the lid surface, else None."""
+    """Return the atmosphere surface temperature [K] for a step that ended at a range
+    limit, or None for any other step."""
     if not getattr(getattr(solver, '_solution', None), 'lid_surface_stop', False):
         return None
     return float(solver.parameters.boundary_conditions.surface_temperature)
@@ -3318,8 +3318,8 @@ class AragogRunner:
         hf_row : dict
             Current helpfile row, read for the time to report.
         lid_surface : float, optional
-            Initial surface temperature [K] for a step that starts outside the
-            temperature range or ends at its limits.
+            Surface temperature [K] from the atmosphere call before a step that
+            starts outside the temperature range or ends at its limits.
 
         Raises
         ------
@@ -3359,8 +3359,8 @@ class AragogRunner:
             f'reaching t={hf_row.get("Time", 0.0):.3e} yr. '
             + (
                 f'{len(surfaces)} of them started outside or ended at a limit of the '
-                f'surface temperature range. The initial surface temperatures of these steps '
-                f'were between {min(surfaces):.1f} and {max(surfaces):.1f} K.'
+                f'surface temperature range. Atmosphere surface temperatures were between '
+                f'{min(surfaces):.1f} and {max(surfaces):.1f} K for these steps.'
                 if 2 * len(surfaces) > len(steps)
                 else 'The run is not crossing the phase change, it is stopping at it. '
                 + self._stall_remedy()
