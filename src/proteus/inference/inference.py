@@ -42,7 +42,7 @@ from proteus.inference.correlation import (
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
 from proteus.inference.gen_D_init import create_init, init_sample_count
-from proteus.inference.loss import validate_sigma
+from proteus.inference.loss import NICHOLLS2026, validate_sigma
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
     SPECTRAL_CACHE_ENV,
@@ -208,13 +208,30 @@ def validate_patience(patience) -> int:
     return patience
 
 
-OBJECTIVES = ('chi-2', 'student-t', 'huber')
-# Config key and default of the parameter of each objective other than chi-2;
+OBJECTIVES = ('chi-2', 'student-t', 'huber', 'nicholls2026')
+# Config key and default for each robust loss.
 # k = 1.345 keeps 95% of the least-squares efficiency for Gaussian errors
 LOSS_PARAMS = {
     'huber': ('huber_k', 1.345),
     'student-t': ('student_t_dof', 4.0),
 }
+
+
+def refuse_options_of_other_scores(config: dict) -> None:
+    """Raise ValueError if a study with the published score sets an option that needs [sigma] or
+    one score per observable; false, 0 and an omitted key are off."""
+    for key in (
+        'sigma',
+        'upper_limits',
+        'correlation',
+        'correlate_ratios',
+        'noise',
+        'posterior_samples',
+        'posterior_per_observable',
+        'bo_per_observable',
+    ):
+        if config.get(key) not in (None, False, 0):
+            raise ValueError(f'objective "nicholls2026" cannot use {key}')
 
 
 def validate_objective(
@@ -234,6 +251,8 @@ def validate_objective(
             raise ValueError(f'{key} needs objective = "{name}"')
     if objective == 'chi-2':
         return None
+    if objective == 'nicholls2026':
+        return NICHOLLS2026
     key, default = LOSS_PARAMS[objective]
     value = default if params.get(key) is None else params[key]
     if (
@@ -449,6 +468,10 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 
     validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
 
+    # Before validate_sigma, which would ask for the [sigma] that this score refuses
+    if config.get('objective') == 'nicholls2026':
+        refuse_options_of_other_scores(config)
+
     # Optional uncertainty of each observable, in the observable's own units
     config['sigma'] = validate_sigma(
         config['observables'], config.get('sigma'), config.get('upper_limits')
@@ -459,13 +482,12 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
         config['observables'], config['sigma'], observable_correlation(config)
     )
 
-    # Optional Gaussian noise on the observables, as in real data
-    apply_noise(config)
-
-    # Chi-squared or, with `objective`, Student-t or Huber errors
     config['loss'] = validate_objective(
         config.get('objective'), config, config['sigma'], config['correlation']
     )
+
+    # Optional Gaussian noise on the observables, as in real data
+    apply_noise(config)
 
     # Optional true value of each parameter, for studies of a known simulation
     config['truth'] = validate_truth(config['parameters'], config.get('truth'))
@@ -497,13 +519,17 @@ def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
 
 def objective_label(config: dict) -> str:
     """Name of the objective of a validated config, as the study log reports it."""
+    if config['loss'] == NICHOLLS2026:
+        return 'Nicholls et al. (2026), archived score'
     if config['loss'] is not None:
         name, param = config['loss']
         return {
             'huber': f'Huber (k = {param:g})',
             'student-t': f'Student-t (dof = {param:g})',
         }[name]
-    label = 'chi-squared' if config['sigma'] else 'relative'
+    label = 'relative, ln(sim/true) for logarithmic quantities'
+    if config['sigma']:
+        label = 'chi-squared'
     if config['correlation']:
         shared = config.get('correlate_ratios')
         label += ', correlated (shared elements)' if shared else ', correlated'
