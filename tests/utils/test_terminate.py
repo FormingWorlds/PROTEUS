@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 import proteus.utils.terminate as terminate
@@ -105,9 +106,9 @@ def patch_statusfile(monkeypatch):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('previous', [0.4, 0.3, 0.2])
+@pytest.mark.parametrize('phi_prev', [0.4, 0.3, 0.2])
 def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
-    tmp_path, monkeypatch, patch_statusfile, previous
+    tmp_path, patch_statusfile, phi_prev
 ):
     """The first eligible stop can follow a solved row below the melt limit."""
     from proteus.interior_energetics.wrapper import run_interior
@@ -117,17 +118,18 @@ def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
         _mock_interior_o,
     )
 
-    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
     h = _handler(_cfg())
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
     h.loops['total'] = 3
     h.config.params.stop.time.minimum = 40.0
-    h.hf_row.update(Time=20.0, Phi_global=previous, interior_converged=1.0)
+    h.hf_row.update(Time=20.0, Phi_global=phi_prev, interior_converged=1.0)
     assert not terminate.check_termination(h)
     patch_statusfile.clear()
 
     history, row = _make_run_interior_state()
-    row.update(Time=20.0, Phi_global=previous)
-    history.loc[0, ['Time', 'Phi_global']] = [20.0, previous]
+    row.update(Time=20.0, Phi_global=phi_prev)
+    history.loc[0, ['Time', 'Phi_global']] = [20.0, phi_prev]
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     interior = _mock_interior_o()
     interior.aragog_fail_count = 0
@@ -138,16 +140,49 @@ def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
         runner.return_value.run_solver.side_effect = RuntimeError('interior solve failed')
         run_interior({'output': str(tmp_path)}, config, history, row, interior)
     assert row['interior_converged'] == -1.0
-    assert row['Phi_global'] == previous
+    assert row['Phi_global'] == phi_prev
     h.hf_row.update(row)
     h.hf_row['Time'] += interior.dt
     h.loops['total'] += 1
-    if previous > h.config.params.stop.solid.phi_crit:
+    if phi_prev > h.config.params.stop.solid.phi_crit:
         assert not terminate.check_termination(h)
         assert patch_statusfile == []
     else:
         assert terminate.check_termination(h)
         assert [code for _, code in patch_statusfile] == [21]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'solves, phi_first, codes',
+    [
+        ((1.0, -1.0), 0.2, [10, 10]),
+        ((1.0, 1.0), 0.2, [10, 10]),
+        ((-1.0, 1.0), 0.2, [21, 10]),
+        ((-1.0, -1.0), 0.2, [21, 21]),
+        ((1.0, -1.0), 0.4, [14, 21]),
+    ],
+    ids=['solved-failed', 'solved', 'failed-solved', 'failed', 'solved-above-the-limit'],
+)
+def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
+    tmp_path, patch_statusfile, solves, phi_first, codes
+):
+    """The second row only confirms: a failed solve keeps the melt fraction of the solved row
+    before it. A first row that met another criterion shows no solid mantle."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    rows = []
+    for solve, phi in zip(solves, (phi_first, 0.2)):
+        F_atm = 0.0 if phi == 0.4 else 1000.0
+        h.hf_row.update(interior_converged=solve, Phi_global=phi, F_atm=F_atm)
+        rows.append(dict(h.hf_row))
+        h.hf_all = pd.DataFrame(rows)
+        assert terminate.check_termination(h) is (len(rows) == 2)
+    assert [code for _, code in patch_statusfile] == codes
 
 
 @pytest.mark.usefixtures('real_statusfile')

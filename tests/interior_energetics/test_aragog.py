@@ -5806,7 +5806,6 @@ def _solver_output(dt_actual):
 
 
 @pytest.mark.unit
-@pytest.mark.physics_invariant
 def test_aragog_leaves_the_ground_temperature_to_the_atmosphere_at_lid_opening():
     """The wrapper copies both solver temperatures [K] and leaves the ground unchanged."""
     from proteus.interior_energetics.aragog import AragogRunner

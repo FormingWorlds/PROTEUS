@@ -16,7 +16,11 @@ from proteus.atmos_clim.common import (
     lid_open_slope,
 )
 from proteus.interior_energetics.aragog import AragogRunner
-from proteus.interior_energetics.wrapper import guard_lid_remnant, guard_t_magma_clip
+from proteus.interior_energetics.wrapper import (
+    _magma_reference,
+    guard_lid_remnant,
+    guard_t_magma_clip,
+)
 from proteus.utils.constants import const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow
 from tests.atmos_clim.test_common import _row
@@ -542,62 +546,45 @@ OPENING = {
 }
 
 
+# A synthetic row with a lid base above the stored T_magma: a blend of a field that is not
+# checked would raise the reference to 1800 K.
+HOT_BASE = dict(T_magma=1500.0, lid_T_base=1800.0, lid_T_node=1600.0, lid_weight=1.0)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'field, value',
     [
-        ('lid_weight', -0.5),
-        ('lid_weight', 1.5),
-        ('lid_weight', math.nan),
-        ('lid_weight', math.inf),
-        ('lid_weight', None),
-        ('lid_T_base', 0.0),
-        ('lid_T_base', -1.0),
-        ('lid_T_base', math.inf),
-        ('lid_T_base', math.nan),
-        ('lid_T_base', None),
-    ],
+        (field, value)
+        for field, bound in dict(
+            new_cover=1.5, lid_weight=1.5, lid_T_base=0.0, lid_T_node=0.0
+        ).items()
+        for value in (bound, -0.5, -math.inf, math.inf, math.nan, None)
+    ]
+    + [('lid_weight', 0.0)],
 )
 def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
-    """A missing field or invalid blend must leave the stored limit in force."""
-    from proteus.interior_energetics.wrapper import _magma_reference
-
-    previous = OPENING.copy()
-    current = {'lid_weight': 0.05}
-    row = previous if field == 'lid_T_base' else current
+    """A missing or invalid field, or a row without a lid, keeps the stored temperature."""
+    row, cover = dict(HOT_BASE), {'lid_weight': 0.05}
+    target, key = (cover, 'lid_weight') if field == 'new_cover' else (row, field)
+    target[key] = value
     if value is None:
-        del row[field]
-    else:
-        row[field] = value
-    reference = _magma_reference(pd.Series(previous), current)
-    assert np.isfinite(reference)
-    assert reference == OPENING['T_magma']
-    if field == 'lid_weight':
-        old = pd.Series(OPENING)
-        if value is None:
-            old = old.drop(field)
-        else:
-            old[field] = value
-        assert _magma_reference(old, {'lid_weight': 0.0}) == OPENING['T_magma']
+        del target[key]
+    assert _magma_reference(pd.Series(row), cover) == HOT_BASE['T_magma']
 
 
 @pytest.mark.physics_invariant
 def test_a_bare_node_can_be_colder_than_the_lid_base():
-    """Distinguish a bare surface from the partial cover blend on a synthetic row."""
-    from proteus.interior_energetics.wrapper import _magma_reference
-
-    row = pd.Series(dict(T_magma=1500.0, lid_T_base=1800.0, lid_T_node=1600.0, lid_weight=1.0))
+    """A bare surface shows the top node, and a part of a lid shows the warmer base."""
+    row = pd.Series(HOT_BASE)
+    assert _magma_reference(row, {'lid_weight': 0.05}) == pytest.approx(1800.0, rel=1e-14)
     assert _magma_reference(row, {'lid_weight': 0.0}) == row['lid_T_node']
-    assert _magma_reference(row, {'lid_weight': 0.5}) == row['lid_T_base']
-    row['lid_T_node'] = 0.0
-    assert _magma_reference(row, {'lid_weight': 0.5}) == row['T_magma']
+    assert _magma_reference(row.drop('lid_T_base'), {'lid_weight': 0.0}) == row['lid_T_node']
 
 
 @pytest.mark.physics_invariant
 def test_the_rise_reference_uses_the_old_rock_and_new_cover():
     """Only newly exposed heat raises the reference, at fixed temperatures in K."""
-    from proteus.interior_energetics.wrapper import _magma_reference
-
     hypothesis = pytest.importorskip('hypothesis')
     st = hypothesis.strategies
 
@@ -620,17 +607,6 @@ def test_the_rise_reference_uses_the_old_rock_and_new_cover():
         assert result >= magma
 
     compare()
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('node', [-1.0, 0.0, -math.inf, math.inf, math.nan])
-def test_an_invalid_top_node_keeps_the_stored_reference(node):
-    """A missing or invalid top temperature cannot authorise a larger step."""
-    from proteus.interior_energetics.wrapper import _magma_reference
-
-    previous = pd.Series({**OPENING, 'lid_T_node': node}).drop('lid_T_base')
-    assert _magma_reference(previous, {'lid_weight': 0.0}) == OPENING['T_magma']
-    assert _magma_reference(previous, {'lid_weight': 0.5}) == OPENING['T_magma']
 
 
 @pytest.mark.physics_invariant

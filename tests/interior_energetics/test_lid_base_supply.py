@@ -274,7 +274,7 @@ def test_the_initial_calls_keep_the_flux_of_the_setup(supply, start):
     """The melt stays bare until the first step in time. The flux of a cool skin, 8.0e4 W/m2 at
     1367 K, would cover melt of 1767 K in a call of 0 yr and hand the atmosphere 1545 K."""
     bc = SimpleNamespace(outer_boundary_value=start, surface_temperature=None)
-    solver, seen = MagicMock(solution=None, lid_structure_change=(0.0, 0.0)), []
+    solver, seen = MagicMock(solution=None, lid_structure_change=(0.25, -0.5)), []
     solver.parameters.boundary_conditions = bc
     solver.reset.side_effect = lambda: seen.append(
         (bc.outer_boundary_value, bc.surface_temperature)
@@ -293,7 +293,7 @@ def test_the_initial_calls_keep_the_flux_of_the_setup(supply, start):
         AragogRunner._apply_structure_update(config, row, interior_o, 0.0)
     assert seen == [(start, None)]
     assert (bc.outer_boundary_value, bc.surface_temperature) == (start, None)
-    assert (row['lid_struct_dP'], row['lid_struct_dF']) == (0.0, 0.0)
+    assert (row['lid_struct_dP'], row['lid_struct_dF']) == (0.25, -0.5)
 
 
 @pytest.mark.parametrize(
