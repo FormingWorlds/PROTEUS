@@ -177,7 +177,7 @@ def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
     h.loops['total'] = 3
     rows = []
     for solve, phi in zip(solves, (phi_first, 0.2)):
-        F_atm = 0.0 if phi == 0.4 else 1000.0
+        F_atm = 1000.0 if phi <= h.config.params.stop.solid.phi_crit else 0.0
         h.hf_row.update(interior_converged=solve, Phi_global=phi, F_atm=F_atm)
         rows.append(dict(h.hf_row))
         h.hf_all = pd.DataFrame(rows)

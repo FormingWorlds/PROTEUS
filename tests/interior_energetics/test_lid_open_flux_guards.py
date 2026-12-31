@@ -566,6 +566,7 @@ HOT_BASE = dict(T_magma=1500.0, lid_T_base=1800.0, lid_T_node=1600.0, lid_weight
 def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
     """A missing or invalid field, or a row without a lid, keeps the stored temperature."""
     row, cover = dict(HOT_BASE), {'lid_weight': 0.05}
+    assert _magma_reference(pd.Series(row), cover) > HOT_BASE['T_magma']
     target, key = (cover, 'lid_weight') if field == 'new_cover' else (row, field)
     target[key] = value
     if value is None:
