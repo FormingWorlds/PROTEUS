@@ -735,8 +735,9 @@ def test_morrigan_rendered_config_reference_contains_constraint_text():
     assert page.exists()
     content = page.read_text()
     expected = (
-        'The Morrigan module requires as many embryo masses as planets, all positive, '
-        'and a valid selector value when the selector is a semi-major axis or planet id.'
+        'For Morrigan, supply one mass per embryo in `masses` or leave the list empty to use '
+        '`mass_equal` for all embryos. The loader rejects zero and negative entries. '
+        'A selector by semi-major axis or planet id also needs a valid selector value.'
     )
     assert expected in content
 

@@ -1031,7 +1031,7 @@ class AragogRunner:
                             aragog_core.snapshot_core_state(interior_o, solver),
                         )
                     # The stored lid first: a new solver otherwise starts the phantom lid, which
-                    # refuses a top cell below the full floor gap or in the heat-jump band.
+                    # refuses a top cell less than 1 J/kg/K above its solidus.
                     restore_lid_start(
                         solver,
                         dirs['output'],

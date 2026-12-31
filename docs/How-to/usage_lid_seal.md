@@ -4,11 +4,15 @@ A crust that closes over the magma ocean can hold the volatiles dissolved in the
 
 ## Switch it on
 
-The seal needs the Aragog interior solver, because it reads the melt fraction and the radius of each mesh cell:
+The seal needs the Aragog interior solver, because it reads the melt fraction and the radius of each mesh cell.
+The default ZEPHYRUS dispatcher uses the `"pxuv"` reservoir, which the seal rejects. This example uses the energy-limited escape law instead.
 
 ```toml
 [interior_energetics]
 module = "aragog"
+
+[escape.zephyrus]
+scheme = "el"
 
 [outgas.lid_seal]
 enabled = true
@@ -16,11 +20,13 @@ delta_close = 1e4     # crust thickness at which the seal closes [m]
 tau_leak = 1e5        # relaxation time of the held volatiles [yr]
 ```
 
-The seal also needs:
+The seal also requires the following settings.
 
-- `outgas.module = "calliope"`;
-- `escape.reservoir = "outgas"` (the default) or `"bulk"`;
-- with the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
+- `outgas.module = "calliope"`.
+- Unfractionated escape from `"outgas"` or `"bulk"`. With ZEPHYRUS, set `escape.zephyrus.scheme = "el"` and use MORS with Spada tracks.
+  If your file sets `escape.reservoir = "pxuv"`, remove that line or change the value to `"outgas"` or `"bulk"`.
+  The default for `"el"` is `"outgas"`, so elements escape in proportion to their mass in the atmosphere.
+- With the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).
 
@@ -46,7 +52,7 @@ These output columns show what the seal does ([full list](../Reference/output.md
 
 ## Resume a sealed run
 
-`proteus start -c <config.toml> --resume` continues a run that stopped while the seal held. The resume stops with an error in these cases:
+`proteus start -c output/<run>/init_coupler.toml --resume` continues a run that stopped while the seal held. The resume stops with an error in these cases:
 
 - the last row is sealed and `seal_Tmagma_close` is not finite or not above 0 K;
 - the last row holds sealed mass, but the seal is off in the config (resume with `outgas.lid_seal.enabled = true`) or `seal_active` is 0;
