@@ -94,6 +94,7 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.aragog.phase_boundary_cap = 'fixed'
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
     config.interior_energetics.aragog.separation_buoyancy = 'mixture'
+    config.interior_energetics.aragog.lid_base_supply = False
     config.interior_energetics.spider = Spider()
     config.interior_energetics.const_properties = False
     config.interior_energetics.heat_radiogenic = False
@@ -1187,6 +1188,7 @@ def test_setup_or_update_solver_tracks_stale_structure_steps():
     interior_o._stale_struct_steps = 0
     config = MagicMock()
     config.interior_energetics.aragog.lid_mush_base = False
+    config.interior_energetics.aragog.lid_base_supply = False
     hf_row = {'R_int': 1.0e6, 'M_int': 1.0e23}
     # The update branch never dereferences dirs for a non-IC step; a plain
     # placeholder keeps the call signature satisfied without touching disk.
@@ -2665,6 +2667,7 @@ def test_the_update_refits_the_core_right_after_the_solver_reset(core_bc, pendin
     interior_o.aragog_solver.set_initial_entropy = calls.set_initial_entropy
     config = MagicMock()
     config.interior_energetics.aragog.lid_mush_base = False
+    config.interior_energetics.aragog.lid_base_supply = False
     config.interior_energetics.aragog.core_bc = core_bc
     with (
         patch.object(AragogRunner, 'update_structure'),
@@ -2713,6 +2716,7 @@ def test_a_failed_core_refit_at_the_reset_raises_before_the_entropy_is_set(pendi
     interior_o._core_refit_pending = {'t_pre': 5000.0} if pending else None
     config = MagicMock()
     config.interior_energetics.aragog.lid_mush_base = False
+    config.interior_energetics.aragog.lid_base_supply = False
     config.interior_energetics.aragog.core_bc = 'core_module'
     dirs = {'output': '/tmp/out'}
     with (
@@ -5925,6 +5929,7 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
 
     P_new = [135.0e9, 66.0e9, 10.5e9]
     config = MagicMock()
+    config.interior_energetics.aragog.lid_base_supply = False
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     solved = [7450.0, 7350.0, 7250.0]  # the solution, 50 J/kg/K above the stored entropy
     carried = {}
@@ -6236,6 +6241,7 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
     core_balance.book_core_across_update.side_effect = lambda *a: calls.book(*a)
     config = MagicMock()
     config.interior_energetics.aragog.lid_mush_base = False
+    config.interior_energetics.aragog.lid_base_supply = False
     stages = ['structure', 'solver', 'refresh']
     for core_bc, stored, expected in (
         ('energy_balance', np.array(_S_SNAP), [*stages, 'before', 'reset', 'entropy', 'book']),
