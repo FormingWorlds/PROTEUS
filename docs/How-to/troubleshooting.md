@@ -29,6 +29,7 @@ step-by-step guide or the advice below,
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | `melting curves '...' are valid to`, `melting curves '...' start at`, `no pressure limits of the melting curves` or `the resumed run reads the melting curves` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
+| `AGNI has no dense gas values for the solved column` or `need a newer AGNI` | [A run stops on the dense gas options](#a-run-stops-on-the-dense-gas-options) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
@@ -123,6 +124,12 @@ melting curves 'my_set' start at 1 GPa, but the mantle starts at 0.0001 GPa, whe
 PROTEUS also stops with a `ValueError` that names the file when a P-T file does not have 2 columns and at least 2 rows, holds text or a value that is not finite, holds a pressure below 0 Pa or a temperature that is not above 0 K, or has 2 rows at 1 pressure.
 
 A resumed run that warns `no pressure limits of the melting curves` holds entropy curves without a stored range, so PROTEUS cannot check them. Compare the mantle pressure with the range of the set, or start a new run. The warning `the resumed run reads the melting curves` means that `melting_dir` names another set than the one in the run folder; the run goes on with the curves and the limits in its folder.
+
+### A run stops on the dense gas options {#a-run-stops-on-the-dense-gas-options}
+
+`AGNI has no dense gas values for the solved column` names the gas, the temperature and the pressure of a layer without a density or a refractive index. Compare them with the [limits of the dense gas options](../Explanations/model.md#limits-of-the-dense-gas-options). `need a newer AGNI` means that the installed AGNI does not have these options.
+
+To run without the dense gas law, set `dense_scattering` and `refraction` in `[atmos_clim.agni]` to `false`.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 

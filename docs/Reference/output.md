@@ -40,6 +40,8 @@ output/<run_name>/
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
 
+With `atmos_clim.agni.dense_scattering`, `<time>_atm.nc` holds `scatter_fac`, the Rayleigh scattering relative to a dilute gas. With `atmos_clim.agni.refraction` it holds `refract_sq`, the squared refractive index. Both have 1 value per layer and no unit.
+
 ## Stellar spectrum files
 
 `data/<time>.sflux` is a text file with 1 header line and 2 columns: the wavelength in nm, increasing, and the flux in erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$ at the planet.

@@ -256,7 +256,7 @@ The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carb
 
 In dense gas the molecules cannot come close to each other. Their light waves then partly cancel, and the gas scatters less light per kilogram. The refractive index also rises above 1. How much more heat does the steam planet of step 1 lose?
 
-Two options of `[atmos_clim.agni]` include this: `dense_scattering` and `refraction`. Both are off by default. [Scattering and refraction in dense gas](../Explanations/model.md#scattering-and-refraction-in-dense-gas) explains them.
+Two options of `[atmos_clim.agni]` include this: `dense_scattering` and `refraction`. Both are off by default. [Scattering and refraction in dense gas](../Explanations/model.md#scattering-and-refraction-in-dense-gas) explains them. An AGNI without these options stops the run with the message `need a newer AGNI`.
 This script writes the configuration with both options:
 
 ```python
@@ -310,11 +310,12 @@ pressure [bar]  temperature [K]  scattering factor  squared index
 
 - **Heat loss.** It rises from 4657 to 4780 W m$^{-2}$, by 2.6 %.
 - **Scattering.** At the ground the gas scatters 3.5 % less light than thin gas would.
-- **Refraction.** The squared index of 1.036 at the ground raises the heat flow of light there by 3.6 %.
+- **Refraction.** The squared index at the ground is 1.036. In gas that is thick to light, this raises the heat flow of light by 3.6 % at the same temperatures.
 
-The effect is small, as 954 bar of gas at 3500 K is not very dense. At 10,000 bar and 3500 K, 1.7 times more light crosses a column of N$_2$: see [Light from thin to dense nitrogen](../Validation/atmos_clim/dense_gas.md#light-from-thin-to-dense-nitrogen).
+The effect is small, as 954 bar of gas at 3500 K is not very dense. Below 290 nm, where N$_2$ only scatters, 1.7 times more light of the ground crosses N$_2$ with 10,000 bar at the ground and 3500 K: see [Light from thin to dense nitrogen](../Validation/atmos_clim/dense_gas.md#light-from-thin-to-dense-nitrogen).
 
 ## Where to go next
 
 - [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light): how the coefficients are set.
+- [Scattering and refraction in dense gas](../Explanations/model.md#scattering-and-refraction-in-dense-gas): the equations and the limits of step 7.
 - [Atmosphere configuration](../Reference/config/atmosphere.md): the other settings of `[atmos_clim]`.

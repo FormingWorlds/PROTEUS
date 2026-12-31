@@ -234,6 +234,8 @@ With `atmos_clim.rayleigh = true` (the default), SOCRATES averages the scatterin
 - Band 5 of Proudspire 64 (290 to 318 nm) holds some starlight and keeps the SOCRATES average. The [coefficient test](../Validation/atmos_clim/rayleigh.md#coefficients-against-the-published-laws) gives the size of the error.
 - The [reference page](../Reference/api/atmos_clim_rayleigh.md#limits-of-the-coefficients) covers the infrared bands and the limits of the refractive indices.
 
+Dense gas changes this scattering: see [Scattering and refraction in dense gas](#scattering-and-refraction-in-dense-gas).
+
 **Where this is checked.** [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md) compares the flux through a gas with the two-stream solution. The [tutorial](../Tutorials/scattering.md) shows the effect in a run.
 
 ### Scattering by carbon monoxide and sulphur gases
@@ -263,13 +265,16 @@ SOCRATES assumes 293.15 K for the measured refractive index of methane, but the 
 
 ### Scattering and refraction in dense gas
 
-How much less light does 1 kg of gas scatter when the gas is dense?
-At 1,000 K and 10,000 bar, 1 kg of nitrogen scatters about 0.22 times the light of 1 kg of dilute nitrogen, and more heat gets through a deep atmosphere.
-Two options of AGNI include this. Both are off by default.
+How much light does 1 kg of gas scatter when the gas is dense?
+Often much less than in a dilute gas: at 1,000 K and 10,000 bar, 1 kg of nitrogen scatters about 0.22 times as much.
+More heat then gets through a deep atmosphere.
+Two options of `[atmos_clim.agni]` include the effects of dense gas, `dense_scattering` and `refraction`. Both are off by default.
 
-**Scattering.** Light scatters where the density of the gas changes from place to place.
+#### The scattering factor of dense gas
+
+Light scatters where the density of the gas changes from place to place.
 In a dilute gas each molecule moves on its own, and these changes are large.
-In a dense gas the molecules keep a distance from each other, and the density is more even.
+When the molecules keep a distance from each other, the density is more even.
 The structure factor $S(0)$ is the size of the density changes relative to a dilute gas:
 
 $$
@@ -278,14 +283,17 @@ $$
 
 Here $n$ is the number of molecules per m$^3$, $p$ the pressure in Pa, $T$ the temperature in K and $k_\mathrm{B}$ the Boltzmann constant.
 A dilute gas has $S(0) = 1$.
-With `atmos_clim.agni.dense_scattering = true`, AGNI multiplies the Rayleigh scattering of each layer by a factor $f$.
-For 1 gas with polarisability $\alpha$ in m$^3$ and King factor $F$, which accounts for molecules that are not round, it is
+
+With `dense_scattering = true`, AGNI multiplies the Rayleigh scattering of each layer by a factor $f$. For 1 gas it is
 
 $$
 f = \frac{S(0) + F - 1}{F\,(1-y)^4}, \qquad y = \frac{4\pi}{3}\,\alpha\,n .
 $$
 
+Here $\alpha$ is the polarisability volume of a molecule in m$^3$, and the King factor $F$ accounts for molecules that are not round.
 The factor $(1-y)^{-4}$ is there because the light also acts on a molecule through its neighbours. It makes the scattering stronger and is 1 in a dilute gas.
+The factor $f$ is above 1 where the attraction between the molecules is strong or $y$ is large: steam at 700 K and 300 bar has $f = 2.4$, and at 1,000 K and 1,000 bar 1.7.
+
 In a mixture, places with a different composition scatter too. With the mole fraction $x_i$, the volume per molecule $v_i$, the structure factor $S_i$, the polarisability $\alpha_i$ and the King factor $F_i$ of each gas, the factor is
 
 $$
@@ -293,34 +301,50 @@ f = \frac{\beta^2 \sum_i x_i v_i^2 S_i + \sum_i x_i (\alpha_i - \beta v_i)^2 + \
 $$
 
 The 3 sums in the numerator are the scattering by changes of density, of composition and of the direction of the molecules.
+The factor acts on the gases that scatter in the run. CO and the sulphur gases scatter only with [`scatter_missing_gases`](#scattering-by-carbon-monoxide-and-sulphur-gases).
 
-**Refraction.** Light in a dense gas travels more slowly than in vacuum, and hot dense gas holds and emits more of it.
-With `atmos_clim.agni.refraction = true`, AGNI divides the mass of each layer in the transport of light by the squared refractive index[^cite-kowalski2004]
+#### Refraction
+
+Light in a dense gas travels more slowly than in vacuum, and hot dense gas holds and emits more of it.
+The squared refractive index is
 
 $$
 n_\mathrm{r}^2 = \frac{1 + 2y}{1 - y} .
 $$
 
-In deep gas the heat flow of light grows by this factor. The option acts on the heat radiation and on the starlight.
+With `refraction = true`, AGNI divides the mass of each layer in the transport of light by $n_\mathrm{r}^2$.
+In deep gas that is thick to light, the heat flow of light then grows by $n_\mathrm{r}^2$ at the same temperatures[^cite-kowalski2004].
+The option acts on the heat radiation and on the starlight.
 
-**The density.** Both options need the density of hot gas, up to pressures where no measurements exist.
+The division is exact for gas that is thick to light and for gas that only scatters.
+Between these limits a layer exchanges too little heat with the light. In [tests with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
+The direct beam of the star also becomes too weakly absorbed, but almost none of it reaches gas where $n_\mathrm{r}^2$ differs from 1.
+
+#### The density behind both options
+
+Both options need the density of hot gas, up to pressures where no measurements exist.
 AGNI describes each gas as hard spheres that attract each other:
 
 $$
 p = n k_\mathrm{B} T\, Z(\eta) - a n^2, \qquad Z = \frac{1 + \eta + \eta^2 - \eta^3}{(1-\eta)^3} .
 $$
 
-$Z$ is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969] and $\eta$ is the share of the volume that the spheres fill.
-The spheres shrink when the gas gets hotter. The constants are in the table `GASES` of the AGNI module `fluid`. For 12 gases, helium included, they are fits to published equations of state. Neon, argon, krypton and xenon are hard spheres with sizes from their viscosities.
-This density sets only the scattering and the refraction. The heights and masses of the layers keep the density of `real_gas`.
+$Z$ is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969].
+The spheres fill the share $\eta_0 = (\pi/6)\,n\,d^3$ of the volume, and the law uses $\eta = \eta_0/(1 + s\,\eta_0)$, because real molecules are softer than spheres.
+The diameter is $d = d_0\,(T/1500\,\mathrm{K})^{-q}$, so the spheres shrink when the gas gets hotter.
+The table `GASES` of the AGNI module `fluid` holds $d_0$, $q$, $a$, $s$, $\alpha$ and $F$. For 12 gases, helium included, the first 4 are fits to published equations of state. Neon, argon, krypton and xenon are hard spheres with sizes from their viscosities.
+This density sets only the scattering and the refraction. The heights and masses of the layers keep the density that `real_gas` selects.
+
+#### Limits of the dense gas options
 
 - **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
 - **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
-- **Sulphur vapour.** The equation for $n_\mathrm{r}$ has no value when $y$ reaches 1. In gas of almost pure S$_2$ this happens above about 50,000 bar at 1,500 K. The other gases stay far from this limit.
-- **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. More stops the run.
+- **Sulphur vapour.** The equation for $n_\mathrm{r}$ has no value when $y$ reaches 1. In gas of almost pure S$_2$ this happens above about 49,000 bar at 1,500 K. The other gases stay far from this limit.
+- **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.
 - **No usable value.** The solver rejects a trial temperature without a usable density or index. If the final state has none, the run stops with the gas, the temperature and the pressure.
+- **AGNI version.** An AGNI without these options stops the run at the start when one of them is on.
 
-With both options the heat loss still has an uncertainty of about 20 percent, and a planet with CO gas has more if CO breaks up into CO$_2$ and carbon at depth.
+With both options the heat loss still has an uncertainty of [about 20 percent](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain), and a planet with CO gas has more if CO breaks up into CO$_2$ and carbon at depth.
 
 **Where this is checked.** [Light in dense gas](../Validation/atmos_clim/dense_gas.md) compares the density law with reference data and the light in AGNI with exact solutions. The [tutorial](../Tutorials/scattering.md#step-7-light-in-dense-gas) shows both options in a run.
 
