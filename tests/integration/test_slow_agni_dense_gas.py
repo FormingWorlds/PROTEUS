@@ -326,7 +326,8 @@ def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
     """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam with the
     cosine c of the zenith angle, the 2-stream equations (PIFM80) let the share
     [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The depth tau has the
-    factors of dense gas, so more light gets through 10,000 bar than without the options."""
+    scattering factor of dense gas, so more light gets through 10,000 bar than without it. The
+    refractive index is not in tau: with it tau would be 14 % smaller."""
     share = {}
     for on in (False, True):
         options = {name: on for name in SWITCHES}
@@ -337,9 +338,10 @@ def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
             down = np.array(atmos.band_d_sw)
             bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
             mass = np.array(atmos.layer_σ)  # [kg m-2]
-            mass = mass * np.array(atmos.scatter_fac) / np.array(atmos.refract_sq)
+            mass = mass * np.array(atmos.scatter_fac)
             tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
             c = np.cos(np.radians(atmos.zenith_degrees))
+            assert (np.max(atmos.refract_sq) > 1.2) == on
         assert bands.size >= 3 and tau.min() > 100 and down[0, bands].min() > 1
         share[on] = down[-1, bands] / down[0, bands]
         exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
