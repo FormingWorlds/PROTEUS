@@ -543,6 +543,38 @@ OPENING = {
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'field, value',
+    [
+        ('lid_weight', -0.5),
+        ('lid_weight', 1.5),
+        ('lid_weight', math.nan),
+        ('lid_weight', math.inf),
+        ('lid_weight', None),
+        ('lid_T_base', 0.0),
+        ('lid_T_base', -1.0),
+        ('lid_T_base', math.inf),
+        ('lid_T_base', math.nan),
+        ('lid_T_base', None),
+    ],
+)
+def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
+    """A missing field or invalid blend must leave the stored limit in force."""
+    from proteus.interior_energetics.wrapper import _magma_reference
+
+    previous = OPENING.copy()
+    current = {'lid_weight': 0.05}
+    row = previous if field == 'lid_T_base' else current
+    if value is None:
+        del row[field]
+    else:
+        row[field] = value
+    reference = _magma_reference(pd.Series(previous), current)
+    assert np.isfinite(reference)
+    assert reference == OPENING['T_magma']
+
+
+@pytest.mark.physics_invariant
 def test_the_rise_reference_uses_the_old_rock_and_new_cover():
     """Only newly exposed heat raises the reference, at fixed temperatures in K."""
     from proteus.interior_energetics.wrapper import _magma_reference

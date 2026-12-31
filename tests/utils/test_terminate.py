@@ -96,11 +96,73 @@ def patch_statusfile(monkeypatch):
 
     calls: list[tuple[Path, int]] = []
 
-    def _fake_update(path: Path, code: int):
+    def _fake_update(path: Path, code: int, *, reason=None):
         calls.append((Path(path), code))
 
     monkeypatch.setattr(terminate, 'UpdateStatusfile', _fake_update)
     return calls
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('previous', [0.4, 0.3, 0.2])
+def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
+    tmp_path, monkeypatch, patch_statusfile, previous
+):
+    """The first eligible stop can follow a solved row below the melt limit."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+        _mock_interior_o,
+    )
+
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+    h = _handler(_cfg())
+    h.loops['total'] = 3
+    h.config.params.stop.time.minimum = 40.0
+    h.hf_row.update(Time=20.0, Phi_global=previous, interior_converged=1.0)
+    assert not terminate.check_termination(h)
+    patch_statusfile.clear()
+
+    history, row = _make_run_interior_state()
+    row.update(Time=20.0, Phi_global=previous)
+    history.loc[0, ['Time', 'Phi_global']] = [20.0, previous]
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 0
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        runner.return_value.run_solver.side_effect = RuntimeError('interior solve failed')
+        run_interior({'output': str(tmp_path)}, config, history, row, interior)
+    assert row['interior_converged'] == -1.0
+    assert row['Phi_global'] == previous
+    h.hf_row.update(row)
+    h.hf_row['Time'] += interior.dt
+    h.loops['total'] += 1
+    if previous > h.config.params.stop.solid.phi_crit:
+        assert not terminate.check_termination(h)
+        assert patch_statusfile == []
+    else:
+        assert terminate.check_termination(h)
+        assert [code for _, code in patch_statusfile] == [21]
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('criterion', ['time', 'solid'])
+def test_stop_after_a_failed_interior_solve_records_the_reason(tmp_path, criterion):
+    """The status file identifies the failed solve and the requested stop."""
+    h = _handler(_cfg())
+    h.directories = {'output': str(tmp_path)}
+    h.hf_row.update(Time=101.0, Phi_global=0.1, interior_converged=-1.0)
+    check = terminate._check_maxtime if criterion == 'time' else terminate._check_solid
+    assert check(h)
+    code, reason = (tmp_path / 'status').read_text().splitlines()
+    assert int(code) == 21
+    assert criterion in reason.lower()
+    assert 'failed interior solve' in reason
 
 
 @pytest.mark.unit
