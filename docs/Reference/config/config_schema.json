@@ -10628,7 +10628,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Reduce the Rayleigh scattering of dense gas, whose molecules keep a distance from each other. Matters above about 1,000 bar. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.",
+      "description": "Change the Rayleigh scattering of dense gas with its structure factor, which often lowers it. Matters above about 1,000 bar. Acts on the gases that scatter, so CO, SO2, H2S, NH3 and S2 also need `scatter_missing_gases`. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 1,
@@ -10644,7 +10644,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file.",
+      "description": "Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file, not `\"greygas\"`.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 2,
@@ -14509,7 +14509,7 @@
         "agni",
         "module"
       ],
-      "doc": "Refuse agni.dense_scattering without Rayleigh scattering, and both dense gas options without the bands of AGNI."
+      "doc": "Refuse agni.dense_scattering without AGNI and rayleigh = true, and both dense gas options with the grey-gas scheme or without AGNI."
     },
     {
       "validator": "valid_janus",

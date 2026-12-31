@@ -166,8 +166,8 @@ def _check_dense_gas(atmos, config: Config, dirs: dict) -> None:
     tmp, p = np.asarray(atmos.tmp), np.asarray(atmos.p)
     cold = (tmp < DENSE_COLD_TMP) & (p > DENSE_COLD_P)
     for name, where, reason in (
-        ('cold', cold, 'is below 700 K: the dense gas law takes its values at 700 K'),
-        ('deep', p > DENSE_DEEP_P, 'is above 100000 bar: no data test the dense gas law there'),
+        ('cold', cold, f'has the dense gas values of {DENSE_COLD_TMP:.0f} K'),
+        ('deep', p > DENSE_DEEP_P, 'is deeper than any data that test the dense gas law'),
     ):
         key = (str(dirs['output']), name)
         if key in _DENSE_WARNED or not where.any():
@@ -972,7 +972,11 @@ def init_agni_atmos(
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
 
     # Light in dense gas; an AGNI without these options still runs when they are off
-    if config.atmos_clim.agni.dense_scattering:
+    dense = config.atmos_clim.agni.dense_scattering
+    if (dense or config.atmos_clim.agni.refraction) and not hasattr(jl.AGNI, 'fluid'):
+        UpdateStatusfile(dirs, 22)
+        raise RuntimeError('agni.dense_scattering and agni.refraction need a newer AGNI')
+    if dense:
         setup_kwargs['flag_dense_scattering'] = True
     if config.atmos_clim.agni.refraction:
         setup_kwargs['flag_refraction'] = True
@@ -1020,6 +1024,8 @@ def init_agni_atmos(
             if config.atmos_clim.continua and input_sf != 'greygas'
             else ''
         )
+        if dense:
+            hint += ' agni.dense_scattering needs a spectral file with more than 1 gas.'
         raise RuntimeError('Could not allocate atmosphere object.' + hint)
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects

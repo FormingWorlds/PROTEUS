@@ -35,7 +35,7 @@ def valid_scatter_missing_gases(instance, attribute, value):
 
 
 def valid_dense_gas(instance, attribute, value):
-    """Refuse agni.dense_scattering without Rayleigh scattering, and both dense gas options without the bands of AGNI."""
+    """Refuse agni.dense_scattering without AGNI and rayleigh = true, and both dense gas options with the grey-gas scheme or without AGNI."""
     agni = instance.agni
     bands = instance.module == 'agni' and str(agni.spectral_file).lower() != 'greygas'
     if agni.dense_scattering and not (bands and value):
@@ -334,9 +334,9 @@ class Agni:
     scatter_missing_gases: bool
         Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`.
     dense_scattering: bool
-        Reduce the Rayleigh scattering of dense gas, whose molecules keep a distance from each other. Matters above about 1,000 bar. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.
+        Change the Rayleigh scattering of dense gas with its structure factor, which often lowers it. Matters above about 1,000 bar. Acts on the gases that scatter, so CO, SO2, H2S, NH3 and S2 also need `scatter_missing_gases`. Requires AGNI with `rayleigh = true` and a spectral file with more than 1 gas.
     refraction: bool
-        Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file.
+        Include the refractive index of dense gas in the transport of light, which lets more heat through deep gas. Requires AGNI with a spectral file, not `"greygas"`.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
