@@ -1045,8 +1045,12 @@ class Proteus:
             flux_guess = self.config.interior_energetics.flux_guess
             if self.config.interior_energetics.aragog.lid_base_supply:
                 # The guess would cover hot melt with a lid before the first atmosphere call.
+                if flux_guess > 0:
+                    log.warning(
+                        'flux_guess = %.3g W/m2 is not used with lid_base_supply', flux_guess
+                    )
                 flux_guess = 0.0
-            if flux_guess < 0:
+            elif flux_guess < 0:
                 from scipy.constants import Stefan_Boltzmann
 
                 T_ini = self._get_initial_tmagma()
