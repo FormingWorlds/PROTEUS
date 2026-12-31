@@ -137,7 +137,7 @@ def test_snapshot_without_the_lid_stores_no_lid_and_warns_nothing(tmp_path, capl
     assert not [r for r in caplog.records if 'lid' in r.getMessage()]
 
 
-@pytest.mark.parametrize('kind', [*sorted(LIDS), 'new'])
+@pytest.mark.parametrize('kind', [*sorted(LIDS), 'new', 'new-pending'])
 def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
     """Only a new lid needs the heat check after the entropy restore."""
     from proteus.interior_energetics.aragog import AragogRunner
@@ -160,13 +160,19 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
         got_rows.append(hf_all)
         interior_o._last_entropy = np.linspace(3100.0, 3000.0, 6)
 
+    pending = (MagicMock(), 'mesh.dat') if kind == 'new-pending' else None
     config = MagicMock()
     config.params.resume = True
     config.interior_energetics.aragog.core_bc = 'quasi_steady'
     with (
         patch.object(AragogRunner, 'setup_solver', side_effect=_setup),
         patch.object(AragogRunner, 'update_solver', side_effect=_update),
-        patch.object(AragogRunner, '_pending_structure_update', return_value=None),
+        patch.object(AragogRunner, '_pending_structure_update', return_value=pending),
+        patch.object(
+            AragogRunner,
+            '_replay_structure_update',
+            side_effect=lambda *args, **kwargs: solver.calls.append('replay'),
+        ),
         patch.object(AragogRunner, '_maybe_install_jax_cvode_factory'),
         patch('proteus.interior_energetics.aragog._maybe_log_solver_environment'),
         patch('proteus.interior_energetics.aragog.check_solver_buoyancy'),
@@ -176,8 +182,9 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
             config, row, interior_o, 100.0, {'output': out}, hf_all=rows
         )
     assert got_rows == [rows]
-    if kind == 'new':
-        assert solver.calls == ['entropy', 'heat']
+    if kind not in LIDS:
+        expected = ['entropy', 'replay', 'heat'] if pending else ['entropy', 'heat']
+        assert solver.calls == expected
         assert not solver.seen
         return
     assert (solver._lid_start_cover, solver._lid_start_remnant) == (cover, 3.0e7)
