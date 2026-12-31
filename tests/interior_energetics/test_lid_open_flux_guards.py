@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -26,6 +24,7 @@ from proteus.interior_energetics.wrapper import (
 from proteus.utils.constants import const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow
 from tests.atmos_clim.test_common import _row
+from tests.interior_energetics.test_lid_open_flux_coupled import NAMES, RUNS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -574,24 +573,30 @@ def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
     if value is None:
         del target[key]
     assert _magma_reference(pd.Series(row), cover) == HOT_BASE['T_magma']
+    if field in ('lid_weight', 'lid_T_node'):
+        assert _magma_reference(pd.Series(row), {'lid_weight': 0.0}) == HOT_BASE['T_magma']
 
 
 @pytest.mark.physics_invariant
-def test_the_rise_reference_is_the_temperature_of_stored_partial_covers():
-    """At an unchanged cover the reference equals ``T_magma`` of the coupled Aragog rows."""
-    path = Path(__file__).parents[1] / 'data' / 'lid_open_flux' / 'coupled_rows.json'
-    runs = json.loads(path.read_text())
-    rows = pd.concat([pd.DataFrame(run) for name, run in runs.items() if name != 'provenance'])
-    rows = rows[rows['lid_weight'].between(1.0e-3, 0.999)]
-    assert len(rows) == 5
+def test_the_rise_reference_is_the_temperature_of_stored_aragog_rows():
+    """At the cover of a row the reference equals its ``T_magma``, with the lid base as the floor.
+
+    The rows are bare or partly covered over a colder top node, and ``OPENING`` has a hotter one.
+    """
+    rows = pd.concat([pd.DataFrame(RUNS[name]) for name in NAMES] + [pd.DataFrame([OPENING])])
+    rows = rows[rows['lid_T_base'] > 0.0]
+    partial = rows['lid_weight'].between(0.0, 1.0, inclusive='neither')
+    assert (partial & (rows['lid_T_node'] < rows['lid_T_base'])).any()
+    assert (partial & (rows['lid_T_node'] > rows['lid_T_base'])).any()
+    assert (rows['lid_weight'] == 0.0).any()
     for _, row in rows.iterrows():
-        reference = _magma_reference(row.where(row.index != 'T_magma', 0.0), row)
-        assert reference == pytest.approx(row['T_magma'], rel=1e-12)
+        covered = pd.Series(dict(row, T_magma=row['lid_T_base'], lid_weight=1.0))
+        assert _magma_reference(covered, row) == pytest.approx(row['T_magma'], rel=1e-12)
 
 
 @pytest.mark.physics_invariant
 def test_a_bare_node_can_be_colder_than_the_lid_base():
-    """A bare surface shows the top node, and a part of a lid shows the warmer base."""
+    """At zero cover only the top node enters, and under a part of a lid the warmer base."""
     row = pd.Series(HOT_BASE)
     assert _magma_reference(row, {'lid_weight': 0.05}) == pytest.approx(1800.0, rel=1e-14)
     assert _magma_reference(row, {'lid_weight': 0.0}) == row['lid_T_node']

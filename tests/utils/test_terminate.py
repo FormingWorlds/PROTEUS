@@ -141,8 +141,10 @@ def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
         run_interior({'output': str(tmp_path)}, config, history, row, interior)
     assert row['interior_converged'] == -1.0
     assert row['Phi_global'] == phi_prev
+    solved = dict(h.hf_row)
     h.hf_row.update(row)
     h.hf_row['Time'] += interior.dt
+    h.hf_all = pd.DataFrame([solved, h.hf_row])  # not strict: the solved row does not count
     h.loops['total'] += 1
     if phi_prev > h.config.params.stop.solid.phi_crit:
         assert not terminate.check_termination(h)
@@ -158,30 +160,39 @@ def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
     'solves, phi_first, codes',
     [
         ((1.0, -1.0), 0.2, [10, 10]),
+        ((1.0, -1.0), 0.3, [10, 10]),
         ((1.0, 1.0), 0.2, [10, 10]),
         ((-1.0, 1.0), 0.2, [21, 10]),
         ((-1.0, -1.0), 0.2, [21, 21]),
         ((1.0, -1.0), 0.4, [14, 21]),
     ],
-    ids=['solved-failed', 'solved', 'failed-solved', 'failed', 'solved-above-the-limit'],
+    ids=[
+        'solved-failed',
+        'solved-at-the-limit',
+        'solved',
+        'failed-solved',
+        'failed',
+        'solved-above-the-limit',
+    ],
 )
 def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
     tmp_path, patch_statusfile, solves, phi_first, codes
 ):
-    """The second row only confirms: a failed solve keeps the melt fraction of the solved row
-    before it. A first row that met another criterion shows no solid mantle."""
+    """A solved first row at the melt limit decides, also if the second solve fails. A first row
+    that met another criterion shows no solid mantle. The run starts molten."""
     h = _handler(_cfg())
     h.config.params.stop.strict = True
     h.lockfile = tmp_path / 'keepalive'
     h.lockfile.touch()
     h.loops['total'] = 3
-    rows = []
+    rows = [dict(h.hf_row, interior_converged=1.0, Phi_global=1.0)]
     for solve, phi in zip(solves, (phi_first, 0.2)):
+        # Above the melt limit a zero flux meets the energy balance instead (status 14).
         F_atm = 1000.0 if phi <= h.config.params.stop.solid.phi_crit else 0.0
         h.hf_row.update(interior_converged=solve, Phi_global=phi, F_atm=F_atm)
         rows.append(dict(h.hf_row))
         h.hf_all = pd.DataFrame(rows)
-        assert terminate.check_termination(h) is (len(rows) == 2)
+        assert terminate.check_termination(h) is (len(rows) == 3)
     assert [code for _, code in patch_statusfile] == codes
 
 
