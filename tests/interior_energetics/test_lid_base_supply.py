@@ -409,6 +409,25 @@ def test_a_resume_under_the_same_law_goes_on(tmp_path, caplog, stored, new):
     assert not [r for r in caplog.records if 'lid_' in r.getMessage()]
 
 
+@pytest.mark.parametrize('field', ['lid_mush_base', 'lid_base_supply'])
+@pytest.mark.parametrize(
+    'value, changed', [(True, False), ('false', True), ('true', True), (2, True), (False, True)]
+)
+def test_a_recorded_law_of_another_type_counts_as_a_change(field, value, changed):
+    """A run with both laws on resumes only from a record that holds them as true: the text "false"
+    is a true value in Python, but no law that was on."""
+    from proteus.interior_energetics.resume_laws import _lid_changes
+
+    aragog = SimpleNamespace(
+        lid_mush_base=True, lid_base_supply=True, lid_crystal_retention=1.0
+    )
+    stored = {'lid_mush_base': True, 'lid_base_supply': True, field: value}
+    found = [name for name, _, _ in _lid_changes(stored, aragog)]
+    assert found == ([field] if changed else [])
+    aragog.lid_mush_base = aragog.lid_base_supply = False
+    assert _lid_changes({}, aragog) == []
+
+
 def test_a_run_without_a_record_notes_that_the_law_is_unchecked(tmp_path, caplog):
     """Without init_coupler.toml the law of the run is unknown: one note gives the new value."""
     config, path = _config_file(tmp_path, lid_base_supply=True)
