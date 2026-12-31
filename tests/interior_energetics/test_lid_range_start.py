@@ -192,6 +192,35 @@ def test_a_repeat_with_a_secant_that_starts_outside_also_gives_the_short_step():
     assert interior.aragog_step_progress == [(pytest.approx(200.0), pytest.approx(200.0))]
 
 
+@pytest.mark.parametrize('at_range', [True, False], ids=['at the range', 'at another event'])
+def test_a_step_that_ends_at_the_range_is_no_stall(at_range):
+    """A new lid cools through its range in 0.01 yr of a step of 1000 yr. The next atmosphere then
+    starts at the new surface, so a row of such steps is progress. The same row of steps that end
+    at another event stops the run."""
+    from proteus.interior_energetics.aragog import _STEP_PROGRESS_WINDOW, InteriorStalledError
+
+    runner, interior, row = _step(1500.0)
+    solver = interior.aragog_solver
+    solve = solver.solve
+
+    def short():
+        """End after 0.01 yr, at the temperature range or at another event."""
+        solve()
+        solver.out.dt_actual = 0.01
+        solver._solution = SimpleNamespace(lid_surface_stop=at_range)
+
+    solver.solve = short
+    for _ in range(_STEP_PROGRESS_WINDOW - 1):
+        runner._solve_with_retry(row, interior, np.arange(3.0))
+    if at_range:
+        for _ in range(_STEP_PROGRESS_WINDOW):
+            runner._solve_with_retry(row, interior, np.arange(3.0))
+        assert interior.aragog_step_progress == [(0.01, 0.01)] * _STEP_PROGRESS_WINDOW
+    else:
+        with pytest.raises(InteriorStalledError, match='steps the interior advanced'):
+            runner._solve_with_retry(row, interior, np.arange(3.0))
+
+
 def test_a_refused_lid_of_another_kind_gets_no_short_step():
     """Only a start outside the range runs again: a lid without a stable cover goes up at once."""
     from aragog.lid_balance import LidFluxError
