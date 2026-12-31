@@ -110,13 +110,13 @@ A run with the lid off writes none of them. A non-finite value is not written, w
 
 On `proteus start -r -c <config.toml>`, PROTEUS checks the Aragog snapshot before it restores the lid.
 
-- If PROTEUS must replay a structure update, missing entropy or an entropy profile of the wrong length stops the resume.
+- If a structure update was pending when the run stopped, PROTEUS applies it again on resume. Missing entropy or an entropy profile of the wrong length then stops the resume.
 - For a stored entropy profile, the mesh check uses the snapshot node radii `radius_b` when present. If the mesh fails this check, the resume stops.
-- Without replay, if the mesh passes but the entropy profile has the wrong length, PROTEUS logs an error and uses the initial entropy profile without the saved lid.
+- Without a pending update, if the mesh passes but the entropy profile has the wrong length, PROTEUS logs an error and uses the initial entropy profile without the saved lid.
 
 ### Restore of the lid
 
-When the entropy fits, PROTEUS restores the lid before it sets the entropy (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell less than 1 J/kg/K above its solidus. The restore of the lid has these cases:
+When the saved entropy profile passes the [checks above](#checks-before-the-restore), PROTEUS restores the lid before it sets the entropy (`restore_lid_start`, then `set_initial_entropy`, in `interior_energetics/aragog.py`). A new solver without a set lid would otherwise start the phantom lid, which refuses a top cell less than 1 J/kg/K above its solidus. The restore of the lid has these cases:
 
 - A solver without the lid takes nothing.
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
@@ -124,11 +124,15 @@ When the entropy fits, PROTEUS restores the lid before it sets the entropy (`res
 
 A helpfile written without the lid columns resumes with them read as zero, which means no lid.
 
-### The first heat check of a new lid
+### Checks of a new lid
 
-When the lid base contains both crystals and melt, Aragog checks the new profile after it restores the entropy and updates the structure. It applies the heat balance and tolerance of an accepted step. The surface must also balance the heat loss to the atmosphere at a temperature above 0 K. A profile can hold the heat of the lid and still fail this second check.
+A resume starts a new lid if the snapshot has no usable lid thickness and energy. With `interior_energetics.aragog.lid_mush_base = true`, Aragog checks this lid after PROTEUS restores the entropy and updates the structure, before the first integration. There are 3 checks, in this order:
 
-If either check fails, the run stops before the first integration. The error gives the time, the top cell temperature, the solidus and the surface temperature of the new lid. It includes the last ground temperature when available. If the heat does not fit, the error also gives the missing heat and its limit. Start from an earlier row. A ground temperature below the solidus alone does not exclude a start.
+1. **Cover.** The lid must have a stable cover fraction, with a margin above 0. The start of each Aragog call makes the same test.
+2. **Heat.** The temperature profile must hold the heat of the lid, with the heat balance and the tolerance of an accepted step.
+3. **Surface.** The surface temperature that balances the heat loss to the atmosphere must be above 0 K. A profile can hold the heat of the lid and still fail this check.
+
+If a check fails, the run stops. The error gives the time, the top cell temperature, the solidus and the surface temperature of the new lid. When available, it also gives the last ground temperature of the atmosphere (`T_surf`). If the cover is not stable, the error gives the margin. If the heat does not fit, it gives the missing heat and its limit. Start from an earlier row. A ground temperature below the solidus alone does not exclude a start.
 
 ## Settings the lid refuses
 
@@ -147,27 +151,29 @@ A run with a lid can also stop, or warn, after it has started. The status file g
 | Stop | Status |
 |---|---|
 | [Clipped magma temperature](#clipped-magma-temperature), [cold remnant](#cold-remnant-below-open-melt), [lost lid](#lost-lid), [partly open cold lid](#partly-open-cold-lid) | 21 |
-| [Zero skin](#zero-skin-with-the-lid), [a new lid on resume that cannot hold its heat or has no surface above 0 K](#the-first-heat-check-of-a-new-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
+| [Zero skin](#zero-skin-with-the-lid), [a new lid on resume that fails a check](#checks-of-a-new-lid) | 20, or 21 in an interior step with `interior_energetics.aragog.core_bc = "core_module"` |
+| [Another lid without a heat profile](#other-lids-without-a-heat-profile), at the third failed step in a row | 20 |
 | [Lid columns that are not finite](#the-open-part-diagnostic) | 22 |
 | [A lid without a surface](#structure-update-under-a-lid) after a structure update | 20 |
 
-When Aragog skips a failed step, it keeps the interior of the last solved step. The third consecutive failure stops the run. If the run stops at its target time or at the solidification limit on a step with a failed interior solve, the status is 21. For example, the melt fraction can fall below the limit before the minimum run time. A failed step can then reach the minimum time with that same melt fraction.
+A failed Aragog call keeps the interior of the last solved step, and the third failure in a row stops the run. [Steps with a failed solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve) explains these steps and the status of a run that ends on one.
 
 ### Clipped magma temperature
 
-PROTEUS limits how far the magma temperature can rise in a step. If the temperature exceeds this limit, the wrapper clips it to the limit or stops the run.
+PROTEUS limits how far `T_magma` can rise in 1 step (the [clip on warming](../Explanations/coupling_loop.md#how-the-drain-cap-interacts-with-other-limits)). The largest allowed value is a *reference temperature* plus `tmagma_atol + tmagma_rtol * T_magma` in K, with `T_magma` from the previous row. PROTEUS clips a higher `T_magma` to this value, or stops the run if a lid acts. The atmosphere sets the ground temperature `T_surf` after the interior step.
 
-An opening in the lid can expose hotter rock. This can raise `T_magma` even if the rock cools. The interior wrapper evaluates the previous temperatures at the new lid cover. A lid that closes cannot lower the reference. The limit therefore bounds the rise of the reported temperature, not the change in each part of the surface.
+**Why a reference temperature.** An opening in the lid can expose hotter rock. This can raise `T_magma` even if the rock cools. So the reference takes the previous temperatures at the new lid cover. A lid that closes cannot lower it. The limit therefore bounds the rise of the reported temperature, not the change in each part of the surface.
 
-The reference starts at the previous `T_magma` in K. If the previous `lid_weight` was positive, the wrapper also computes the temperature that the new cover would expose. It uses the previous temperatures of the lid base (`lid_T_base`) and top node (`lid_T_node`), both in K.
+**How the reference is set.** It starts at the previous `T_magma`. If the previous `lid_weight` was positive, PROTEUS also computes the temperature that the new cover would expose. It uses the previous temperatures of the lid base (`lid_T_base`) and of the top node (`lid_T_node`), both in K.
 
 - At zero cover the exposed temperature is the top node temperature.
 - For a lid fraction `w = lid_weight` above zero it is `w * lid_T_base + (1 - w) * max(lid_T_node, lid_T_base)`.
-- The higher of the stored and exposed temperatures sets the reference. The wrapper keeps the stored `T_magma` if a required temperature is missing, nonfinite or at most 0 K. It also keeps this value if either cover fraction is missing or outside the range from 0 to 1.
 
-The allowed rise above the reference is `tmagma_atol + tmagma_rtol * T_magma` in K, with `T_magma` from the previous row. The atmosphere sets the ground temperature `T_surf` after the interior step. The interior clip does not apply at time zero or at a reset after an impact. For Aragog, it also does not apply when the [drain cap](../Explanations/coupling_loop.md#how-the-drain-cap-interacts-with-other-limits) covers the step.
+The reference is the higher of the previous `T_magma` and the exposed temperature. It stays at the previous `T_magma` if a required temperature is missing, not finite or at most 0 K, and if a cover fraction is missing or outside the range from 0 to 1.
 
-A clip under a lid would break the energy balance because the atmosphere uses the lid base and top node temperatures. The run stops with status 21 and reports the unclipped temperature if any of these lid weights is positive.
+**When the limit is off.** The limit does not apply at time zero or at a reset after an impact. For Aragog, it also does not apply when the [drain cap](../Explanations/coupling_loop.md#how-the-drain-cap-interacts-with-other-limits) covers the step.
+
+**What a clip does.** A clip under a lid would break the energy balance because the atmosphere uses the lid base and top node temperatures. The run stops with status 21 and reports the unclipped temperature if any of these lid weights is positive.
 
 - `lid_weight` at the start of the step
 - `lid_weight` at the end of the step
@@ -199,11 +205,11 @@ A lid is lost when it becomes such a remnant, whatever its cover was before. At 
 
 A lid with a cold surface can open while the top cell is close to its solidus, less than 6 J kg$^{-1}$ K$^{-1}$ above it. The lid then opens only in part, and no heat profile of Aragog describes the cold part that is left. The run stops at once, without a second try of the step, and the error gives the heat and the cover of the lid. The last saved row still has the lid as it was before the step. No setting changes this stop. See [the limits of the open part](https://proteus-framework.org/aragog/Explanations/surface_lid.html#limits-of-the-open-part) on the Aragog page.
 
-Any other lid without a heat profile fails only its own step, since the next atmosphere can give it one. Such a step keeps the interior of the row before, and the run stops at the third one in a row. A resume whose new lid fails its [first heat check](#resume-of-a-run-with-the-lid) stops at once.
+### Other lids without a heat profile
 
-### A lid that closes under a large heat loss
+Any other lid without a heat profile fails only its own step, since the next atmosphere can give it one. Such a step keeps the interior of the row before, and the third failed step in a row stops the run with status 20. A resume whose new lid fails one of its [checks](#checks-of-a-new-lid) stops at once.
 
-With `interior_energetics.aragog.lid_base_supply = true` a surface that closes under a large loss can give a lid without a heat profile. The third consecutive failure stops the run with status 20. This law brings little heat to the base of a new lid, so the cover jumps from open to closed. The surface then lies $F_\mathrm{b} / (k/d + F')$ below the solidus, with $F_\mathrm{b}$ the loss at the solidus, $k/d$ the conductance of the skin and $F'$ the slope of the atmosphere. Aragog has no profile for a new lid with a drop above about 50 K, or more where the heat capacity of the material table rises right below the solidus. With the default skin of 200 W m$^{-2}$ K$^{-1}$ the limit is a loss of about $10^4$ W m$^{-2}$ at the solidus, for example under a thin atmosphere. The error names the lid surface temperature, a cover of 1, the loss and the limit. A loss that puts the lid surface at or below 0 K gives the error `No physical equilibrium of the lid surface` in place of these values.
+**A lid that closes under a large heat loss.** With `interior_energetics.aragog.lid_base_supply = true` a surface that closes under a large loss can give such a lid. This law brings little heat to the base of a new lid, so the cover jumps from open to closed. The surface then lies $F_\mathrm{b} / (k/d + F')$ below the solidus, with $F_\mathrm{b}$ the loss at the solidus, $k/d$ the conductance of the skin and $F'$ the slope of the atmosphere. Aragog has no profile for a new lid with a drop above about 50 K, or more where the heat capacity of the material table rises right below the solidus. With the default skin of 200 W m$^{-2}$ K$^{-1}$ the limit is a loss of about $10^4$ W m$^{-2}$ at the solidus, for example under a thin atmosphere. The error names the lid surface temperature, a cover of 1, the loss and the limit. A loss that puts the lid surface at or below 0 K gives the error `No physical equilibrium of the lid surface` in place of these values.
 
 ### Structure update under a lid
 

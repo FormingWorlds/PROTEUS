@@ -1,11 +1,6 @@
 # The coupling loop
 
-The [previous page](code_architecture.md) described the static layout of
-PROTEUS's modules. This page explains how they run: the fixed execution order
-within each timestep, how modules exchange state through `hf_row`, how the
-simulation advances and terminates, and what the loop does when the atmosphere
-solve fails or returns fluxes it cannot use. For the broader scientific context of each
-module, see [Model description](model.md).
+PROTEUS evolves a planet in a series of time steps. In each step its modules run one after another and pass values through one shared record, `hf_row`. This page explains that loop: the order of the modules, how the simulation advances and ends, and what happens when a solve fails. Read it to find out why a run stopped, why its step size changed, or which values a module saw. The [code architecture](code_architecture.md) page describes the static layout of the modules, and [Model description](model.md) gives the scientific context of each module.
 
 ## The helpfile row: data bus between modules
 
@@ -211,7 +206,7 @@ The lowest specific entropy in the table is $S_{\min}$.
 
 ### How the drain cap interacts with other limits
 
-PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When a lid opens, the [reference temperature](../Reference/lid_coupling.md#clipped-magma-temperature) accounts for the hotter rock that the opening exposes. The allowed rise still uses the last `T_magma`. A clip of `T_magma` stops a step with an active lid. Without a lid, it keeps the last `Phi_global`.
+PROTEUS also has a **clip on warming**. After an interior step it compares `T_magma` and `T_surf` with their values before the step. Neither may rise by more than `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. For `T_magma`, an opening lid can raise the starting value: the [reference temperature](../Reference/lid_coupling.md#clipped-magma-temperature) accounts for the hotter rock that the opening exposes. The allowed rise itself does not change. Without a lid, a clip of `T_magma` also keeps the last `Phi_global`.
 
 - The drain cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
@@ -418,7 +413,11 @@ One failed solve seldom ends the run. The run goes on with an older or approxima
 | `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
 | `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
 
-If the run stops at the target time or the solidification limit on a step with `interior_converged = -1`, PROTEUS reports status 21.
+**The status of the run.** A run can meet the [maximum-time or solidification criterion](#convergence-and-termination) on a step with `interior_converged = -1`. It then ends with [status 21](../Reference/output.md#status-codes), an interior error, in place of status 13 (target time) or 10 (solidified). For example, the melt fraction can fall below the limit before the minimum run time. A failed step can then reach the minimum time with that same melt fraction.
+
+With `params.stop.strict = true` the second row only confirms the first. A failed solve keeps the melt fraction, so a solidified and solved first row gives status 10, also if the solve of the second row fails. At the target time the last row sets the status.
+
+### What a skipped step does to the result
 
 **What a skipped step means.** Time goes on, but the mantle does not cool. With Aragog the next solve does not catch up, so the mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps. SPIDER keeps its own clock and catches up in the first step that is longer than the delay.
 

@@ -1,8 +1,6 @@
 # Output format
 
-Use the `status` file to check why a simulation stopped. The helpfile
-`runtime_helpfile.csv` records the state of the planet at each step.
-The tables below give the units and source of each column.
+This page describes what a PROTEUS run writes to its directory inside `output/`. It covers the files, the `status` file that says why the run stopped, and the columns of `runtime_helpfile.csv`, which records the state of the planet at each coupling iteration. It also covers the orbit snapshots, the synthetic observation files and the diagnostic plots. Use it when you read or plot the results of a run.
 
 ## Directory structure
 
@@ -89,7 +87,7 @@ description. The codes are:
 |------|---------|
 | 0 | Started |
 | 1 | Running |
-| 10 | Completed: mantle solidified |
+| 10 | Completed: mantle solidified, with no recorded failure of the last interior solve, or in strict mode of the solve before it |
 | 11 | Completed: maximum clock runtime |
 | 12 | Completed: maximum iterations reached |
 | 13 | Completed: target time reached, with no recorded failure of the last interior solve |
@@ -100,7 +98,7 @@ description. The codes are:
 | 18 | Completed: satellite disintegrated |
 | 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
-| 21 | Error: interior module, or a stop at the target time or solidification limit after a failed interior solve (`interior_converged` = -1) |
+| 21 | Error: interior module, or a stop at the target time or solidification limit on a step whose [interior solve failed](../Explanations/coupling_loop.md#steps-with-a-failed-solve) (`interior_converged` = -1 in the last row) |
 | 22 | Error: atmosphere module |
 | 23 | Error: stellar module |
 | 24 | Error: chemistry module |

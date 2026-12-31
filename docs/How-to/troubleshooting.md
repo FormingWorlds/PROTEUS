@@ -30,7 +30,7 @@ step-by-step guide or the advice below,
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `LostLidError` / `sub-grid lid: a cold lid of ... is lost` | [Lost lid](../Reference/lid_coupling.md#lost-lid) |
 | `PartialLidError` / `The lid profile misses the stored heat: ...` | [Partly open cold lid](../Reference/lid_coupling.md#partly-open-cold-lid) |
-| `LidFluxError` / `The lid profile misses the stored heat ... cover 1` | [A surface that closes under a large loss](../Reference/lid_coupling.md#partly-open-cold-lid) |
+| `LidFluxError` / `The lid profile misses the stored heat ... cover 1` | [A surface that closes under a large loss](../Reference/lid_coupling.md#other-lids-without-a-heat-profile) |
 | `The heat of a cold lid below open melt, summed over the run` | [Cold remnant below open melt](../Reference/lid_coupling.md#cold-remnant-below-open-melt) |
 | `the Aragog lid model needs a skin with a thickness and k` | [Zero skin](../Reference/lid_coupling.md#zero-skin-with-the-lid) |
 | `T_magma clip from ... in a step with a live lid` | [Clipped magma temperature](../Reference/lid_coupling.md#clipped-magma-temperature) |
