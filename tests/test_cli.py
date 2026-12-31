@@ -4668,3 +4668,19 @@ def test_a_sigterm_during_the_error_status_write_ends_with_143(monkeypatch, tmp_
     assert ReadStatus(tmp_path) == 20
     assert julia_env.STOP_SIGNAL == signal.SIGTERM
     assert res.exit_code == 143
+
+
+@pytest.mark.parametrize(
+    ('environ', 'expected'),
+    [({}, '1'), ({'NPROC': '6'}, '6')],
+    ids=['unset_defaults_to_one', 'user_value_kept'],
+)
+def test_cli_import_sets_nproc_unless_the_user_did(monkeypatch, environ, expected):
+    """Importing proteus.cli sets NPROC, which sizes the jaxlib CPU thread pool, to 1 when
+    it is unset, and keeps a value that the user set."""
+    import importlib
+
+    monkeypatch.setattr(os, 'environ', environ)
+    importlib.reload(cli)
+    assert environ['NPROC'] == expected
+    assert environ['OMP_NUM_THREADS'] == '1'
