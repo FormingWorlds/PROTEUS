@@ -292,13 +292,16 @@ def test_a_surface_that_goes_back_and_forth_is_a_stall(moves):
 
 
 def test_short_steps_that_end_at_another_event_are_a_stall(caplog):
-    """The 20th short step in a row stops the run, and each one gives a warning."""
+    """The 20th short step in a row stops the run, also after 30 full steps, and each one gives
+    a warning."""
     from proteus.interior_energetics.aragog import InteriorStalledError
 
-    _short_steps([1500.0] * 19, at_range=False)
+    full = [(1000.0, 1000.0)] * 30
+    _short_steps([1500.0] * 19, at_range=False, window=full)
     assert caplog.text.count('of the interval this step asked for') == 19
-    with pytest.raises(InteriorStalledError, match='last 20 steps.*stopping at it'):
-        _short_steps([1500.0] * 20, at_range=False)
+    for window in ((), full):
+        with pytest.raises(InteriorStalledError, match='last 20 steps.*stopping at it'):
+            _short_steps([1500.0] * 20, at_range=False, window=window)
 
 
 def test_a_refused_lid_of_another_kind_gets_no_short_step():
