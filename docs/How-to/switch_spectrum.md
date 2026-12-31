@@ -31,6 +31,10 @@ composition ([download](#downloading-phoenix-spectra)).
 With `spectrum_source = "none"`, PROTEUS looks up `star_name` in MUSCLES, then
 solar, then the named-star spectra (for example `toi561`).
 
+With AGNI and any of these sources, CO scatters no light unless you set
+`atmos_clim.agni.scatter_missing_gases = true`; see
+[scattering by carbon monoxide and sulphur gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
+
 ---
 
 ## Option 1: Solar spectrum
@@ -128,9 +132,6 @@ The spectra start at 300 nm and hold no light below. With
 `atmos_clim.rayleigh = true`, AGNI still scatters the ultraviolet light of the
 planet itself; see
 [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light).
-With AGNI, CO scatters no light at any wavelength unless you set
-`atmos_clim.agni.scatter_missing_gases = true`; see
-[scattering by carbon monoxide and sulphur gases](../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
 
 ```toml
 [star.mors]

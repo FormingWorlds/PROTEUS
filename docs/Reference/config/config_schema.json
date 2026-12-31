@@ -14542,7 +14542,7 @@
       "touches": [
         "module"
       ],
-      "doc": "Refuse a radiative option, such as cloud_enabled = true, with the dummy atmos_clim module."
+      "doc": "Refuse cloud_enabled = true with the dummy atmos_clim module."
     },
     {
       "validator": "aragog_needs_melting_curves",

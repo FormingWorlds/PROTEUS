@@ -1,6 +1,6 @@
 # `proteus.atmos_clim.rayleigh`
 
-This module computes Rayleigh scattering in bands with zero stellar flux and for gases with no scattering data in SOCRATES. It also corrects the methane coefficient. SOCRATES has scattering data for H$_2$O, H$_2$, CO$_2$, N$_2$, O$_2$, CH$_4$, He and Ar. By default the other gases get 0. The default spectral file does not contain He and Ar, so these 2 gases do not scatter in AGNI.
+This module sets Rayleigh scattering coefficients that SOCRATES leaves at 0. By default it fills the bands with zero stellar flux. With `atmos_clim.agni.scatter_missing_gases = true` it also computes the coefficients of CO, SO$_2$, H$_2$S, NH$_3$ and S$_2$, and corrects the one of methane. SOCRATES has scattering data for H$_2$O, H$_2$, CO$_2$, N$_2$, O$_2$, CH$_4$, He and Ar. Without the option the other gases get 0. The default spectral file does not contain He and Ar, so these 2 gases do not scatter in AGNI.
 
 For how this part works, see [Scattering of ultraviolet light](../../Explanations/model.md#scattering-of-ultraviolet-light) and [Scattering by carbon monoxide and sulphur gases](../../Explanations/model.md#scattering-by-carbon-monoxide-and-sulphur-gases).
 
@@ -33,7 +33,7 @@ $$
 |---|---:|---:|---:|---|
 | CO | 3.64067 | 11124 | 0.00480 | Cuthbertson & Cuthbertson (1920)[^cite-cuthbertson1920], Table II |
 | SO$_2$ | 5.728 | 8929 | 0.01850 | Cuthbertson & Cuthbertson (1910a)[^cite-cuthbertson1910a], p. 172 |
-| H$_2$S | 4.834 | 7808 | 0.00061 | Same paper, p. 174 |
+| H$_2$S | 4.834 | 7808 | 0.00061 | Cuthbertson & Cuthbertson (1910a), p. 174 |
 | NH$_3$ | 2.9658 | 8135.3 | 0.00108 | Cuthbertson & Cuthbertson (1914)[^cite-cuthbertson1914], Table XII |
 | S$_2$ | 4.808 | 4600 | 0 | Cuthbertson & Cuthbertson (1910b)[^cite-cuthbertson1910b], p. 168 |
 
@@ -53,16 +53,23 @@ The correction does not extend the range of the fit: outside 529 to 658.5 nm, SO
 
 The numbers are for the default spectral file with 64 bands.
 
-**Bands without starlight.**
+### Gases with SOCRATES data
 
 - The temperature of the black-body weight matters little: between 2600 K and 6500 K the coefficients below 290 nm change by 3 to 5 %.
 - One mean coefficient per band changes the light that leaves a thick scattering gas. For a ground at 3500 K and stars of 3300 to 5800 K, the light below 290 nm is 1 to 3 % too small. With 32 bands it is 3 to 11 % too small, and with 256 bands 0.2 % or less. For a star at 2600 K it is 0.3 % too large with 64 bands.
-- The published fits of the refractive index start at 350 nm for H$_2$O, 400 nm for O$_2$, 468 nm for N$_2$ and 529 nm for CH$_4$. Below, SOCRATES keeps the index of the first wavelength. The extended fits give coefficients that are larger by 14 % (N$_2$) and 19 % (H$_2$O) at 250 nm, and by 28 % and 63 % at 200 nm.
-- The model spectra end at 2.5 µm. Compared with an average weighted by a black body at 3300 K, the coefficients are 4 % too high from there to 40 µm and up to 130 % too high beyond. In the band that holds the end of the spectrum, the error depends on the starlight at the planet, compared with the sunlight at 1 AU: from 18 % too low for much weaker light to 13 % too high for much stronger light. Scattering is weak there: at 2.5 µm, 100 bar of N$_2$ has a scattering optical depth of 0.02.
+- The published fits of the refractive index start at 350 nm for H$_2$O, 400 nm for O$_2$, 468 nm for N$_2$ and 529 nm for CH$_4$. Below, SOCRATES keeps the index of the first wavelength.
+- The extended fits give larger coefficients: by 14 % (N$_2$) and 19 % (H$_2$O) at 250 nm, and by 28 % and 63 % at 200 nm.
+- The model spectra end at 2.5 µm. Compared with an average weighted by a black body at 3300 K, the coefficients are 4 % too high from there to 40 µm and up to 130 % too high beyond.
+- In the band that holds the end of the spectrum, the error depends on the starlight at the planet, compared with the sunlight at 1 AU. It ranges from 18 % too low for much weaker light to 13 % too high for much stronger light.
+- Scattering is weak there: at 2.5 µm, 100 bar of N$_2$ has a scattering optical depth of 0.02.
 
-**The additional gases.**
+### The additional gases
 
-- In a band that the stellar spectrum covers only in part, only the covered part counts. PHOENIX spectra start at 300 nm. In the band at 290 to 318 nm the CO coefficient is therefore 5 to 7 % lower than the average over the whole band, for stars of 2500 to 7000 K. SOCRATES weights the rest of the band too, from 0 at the band edge to the first value of the spectrum. With this weight the CO coefficient would be 2 to 4 % higher than it is.
+- In a band that the stellar spectrum covers only in part, only the covered part counts. PHOENIX spectra cover 300 nm to 2.5 µm. For the whole band, we continue the spectrum as a black body at the temperature of the star, here 2500 to 7000 K with a surface gravity of $\log g = 4.5$.
+    - At 290 to 318 nm the CO coefficient is 0.1 % (coolest star) to 7 % (hottest star) lower than the average over the whole band.
+    - At 2.46 to 2.70 µm it is 15 to 16 % higher.
+- SOCRATES gives its own gases a weight in the rest of the band too: from 0 at the band edge up to the first value of the spectrum. With this weight, the CO coefficient at 290 to 318 nm would be 0 to 4 % higher than the one that PROTEUS sets.
+- PROTEUS takes the weight from the star file. SOCRATES gets the same spectrum on equal steps of the logarithm of the wavelength, so a narrow emission line can count differently for the 2 groups of gases.
 - O$_3$, OCS and HCN are also in the default spectral file and keep the coefficient 0.
 - The fits extend visible measurements into the ultraviolet and infrared. Below 200 nm the refractive index stays constant, but the $\lambda^{-4}$ factor still changes.
 

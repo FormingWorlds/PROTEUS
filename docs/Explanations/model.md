@@ -248,7 +248,7 @@ From it PROTEUS calculates the [scattering coefficient](../Reference/api/atmos_c
 
 For example, take pure CO at 1 bar in a constant gravity of 10 m s$^{-2}$.
 The column holds 10,000 kg of gas above each m$^2$ of ground.
-The scattering optical depth is the scattering coefficient times this mass, and it has no unit.
+The scattering optical depth says how strongly a column scatters light: it is the scattering coefficient times this mass, and it has no unit.
 At 500 nm the coefficient is about $1.83 \times 10^{-5}$ m$^2$ kg$^{-1}$, so the optical depth is 0.183.
 
 The same option multiplies the scattering coefficient of methane by 0.868.

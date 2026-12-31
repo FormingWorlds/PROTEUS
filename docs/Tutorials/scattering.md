@@ -2,8 +2,9 @@
 
 This tutorial shows how a dense atmosphere holds back the light of a magma ocean, most of all its ultraviolet light.
 This light is part of the heat loss of the planet, so scattering changes how fast the planet cools.
-In steps 1 to 5 you run a planet with a steam atmosphere twice, with and without Rayleigh scattering, and read how much light of each wavelength band leaves the planet.
-The run without it has no scattering at any wavelength, not only in the 4 ultraviolet bands where PROTEUS sets the coefficients itself.
+In steps 1 to 5 you run a planet with a steam atmosphere twice, with and without Rayleigh scattering.
+You then read how much light of each wavelength band leaves the planet.
+The run without Rayleigh scattering has none at any wavelength, not only in the 4 ultraviolet bands where PROTEUS sets the coefficients itself.
 In step 6 you run a planet with a carbon monoxide atmosphere twice, without and with the option that lets CO scatter light.
 [Scattering of ultraviolet light](../Explanations/model.md#scattering-of-ultraviolet-light) explains the physics.
 
@@ -243,10 +244,10 @@ after 1062 yr: ground 2931 K
 
 ### Compare the 2 runs
 
-- **Visible light.** The gases absorb almost none of the light between 383 and 610 nm. Without the option only the 1 % of CO$_2$ in the gas scatters it, and 41 % of the light between 556 and 610 nm leaves the planet. With the option CO scatters it too, and 2 % leaves.
-- **Heat loss.** It falls from 2213680 to 387101 W m$^{-2}$, to about 1/6.
-- **Cooling.** The planet cools more slowly: after about 1050 yr the ground is at 2931 K with the option and at 2281 K without it.
-- **Light below 383 nm.** At short wavelengths CO$_2$ scatters more, and hot CO also absorbs. So even without the option, less than 10 % of this light leaves.
+- **Visible light.** The gases absorb almost none of the light between 383 and 610 nm. Without the option, only the 1 % of CO$_2$ in the gas scatters it, and 41 % of the light between 556 and 610 nm leaves the planet. With the option CO scatters it too, and 2 % leaves.
+- **Heat loss.** With the option it is 387101 W m$^{-2}$ instead of 2213680 W m$^{-2}$, about 1/6.
+- **Cooling.** With the option the planet cools more slowly: after about 1050 yr the ground is at 2931 K, and at 2281 K without the option.
+- **Light below 383 nm.** CO$_2$ scatters short wavelengths more strongly than long ones, and hot CO also absorbs them. So even without the option, less than 10 % of this light leaves.
 
 The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) compares the coefficients with measurements.
 

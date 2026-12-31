@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-[Rayleigh scattering](../../Explanations/model.md#scattering-of-ultraviolet-light) is the scattering of light by molecules, which sends part of the light of a magma ocean back to the surface. This page checks the scattering coefficients of AGNI, the atmosphere model: in the ultraviolet bands without starlight and, with `atmos_clim.agni.scatter_missing_gases = true`, for CO, SO$_2$, H$_2$S, NH$_3$, S$_2$ and methane. If a wavelength band has the coefficient 0, the heat loss `F_atm` of a run can be far too large.
+[Rayleigh scattering](../../Explanations/model.md#scattering-of-ultraviolet-light) is the scattering of light by molecules, which sends part of the light of a magma ocean back to the surface. This page checks the scattering coefficients of AGNI, the atmosphere model, and their effect on the light. It covers the ultraviolet bands without starlight and, with `atmos_clim.agni.scatter_missing_gases = true`, CO, SO$_2$, H$_2$S, NH$_3$, S$_2$ and methane. If a wavelength band has the coefficient 0, the heat loss `F_atm` of a run can be far too large.
 
-Validation means that we compare the code with an answer from another source. Here these are published refractive indices, laboratory measurements of molecules, the exact solution for a gas that only scatters, and Planck's law. Each case says why it exists, what it tests, how we know the answer and why it matters, and its "Test details" box holds the reference, the tolerance and the command.
+Validation means that we compare the code with an answer from another source: published refractive indices, laboratory measurements of molecules, the exact solution for a gas that only scatters, and Planck's law. Each case says why it exists, what it tests, how we know the answer and why it matters.
 
 ## Source under test
 `fill_dark_bands`, `rayleigh_coefficients`, `mass_scattering` and `add_missing_gases` in `src/proteus/atmos_clim/rayleigh.py`, called by `init_agni_atmos` in `src/proteus/atmos_clim/agni.py`
@@ -18,6 +18,7 @@ The tests in `tests/integration/test_slow_agni_rayleigh.py` use a PHOENIX spectr
 | `test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide` | Our own band averages of the dispersion fits, and a methane measurement | The coefficients of 5 gases in all 64 bands to 0.1 %, and the methane correction |
 | `test_each_extra_gas_follows_its_measured_refractivity` (in `tests/atmos_clim/test_rayleigh.py`) | Measured refractivities | The cross sections of CO, SO$_2$, H$_2$S, NH$_3$ and S$_2$ at 3 wavelengths each |
 | `test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured` (in `tests/atmos_clim/test_rayleigh.py`) | Molecular polarisabilities and a CO measurement | The cross sections of CO, SO$_2$ and H$_2$S at 514.5 nm, and of CO at 532.2 nm |
+| `test_stellar_and_planck_weights_follow_the_rayleigh_indices` (in `tests/atmos_clim/test_rayleigh.py`) | A methane measurement, and our own averages of the dispersion fits | The methane correction at 532 nm, and the weights of a band with and a band without starlight |
 | `test_each_band_holds_the_average_of_the_published_scattering_law` | Refractive indices of water vapour, hydrogen, carbon dioxide and nitrogen | The coefficient of each band below 2 µm to 0.1 % |
 | `test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution` | The exact solution of the two-stream equations | The share of the light of the ground that leaves a column of N$_2$, H$_2$ or CO, within 1 % |
 | `test_the_star_light_at_the_planet_keeps_its_bits` | The same column with the coefficient 0 in the 4 bands without starlight | The star light and all other bands do not change by a single bit |
@@ -88,7 +89,7 @@ Each fit covers a limited range of wavelengths. Outside it, SOCRATES keeps the r
 ![Mass scattering coefficients and the CO measurement](../../assets/validation/atmos_clim_rayleigh_missing_gases.svg#only-light){ width="80%" }
 ![Mass scattering coefficients and the CO measurement](../../assets/validation/atmos_clim_rayleigh_missing_gases_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The horizontal axis is the wavelength in nm and the vertical axis the scattering coefficient in m$^2$ kg$^{-1}$, both on log scales. Each line is the dispersion law of 1 gas. The circles are band averages from the memory of SOCRATES, drawn for every second band up to 1100 nm. The test compares a circle with the average of the law over the band, so a correct circle can lie slightly off its line. The crosses are the CO and SO$_2$ values from the polarisabilities, and the square with its bar is the CO measurement with its uncertainty. The plot test asserts the circles. The first 2 unit tests in the box below assert the comparisons with the measurements.
+**How to read the plot.** The horizontal axis is the wavelength in nm and the vertical axis the scattering coefficient in m$^2$ kg$^{-1}$, both on log scales. Each line is the dispersion law of 1 gas. The circles are band averages from the memory of SOCRATES, drawn for every second band up to 1100 nm. The test compares a circle with the average of the law over the band, so a correct circle can lie slightly off its line. The crosses are the CO and SO$_2$ values from the polarisabilities, and the square with its bar is the CO measurement with its uncertainty. The tests in the box below check these comparisons too, and the methane measurement, which the plot does not show.
 
 **Known limit.**
 
@@ -107,7 +108,7 @@ Each fit covers a limited range of wavelengths. Outside it, SOCRATES keeps the r
 
 **Why this check exists.** A correct coefficient has no effect if AGNI does not use it for the light that the ground emits.
 
-**What it tests.** A black ground at 3500 K lies below a column of 1 gas, N$_2$, H$_2$ or CO, at 0.1, 1 or 10 bar. A second set of points at 0.02 bar covers optically thin H$_2$. The test needs a gas that only scatters below 290 nm. N$_2$ and H$_2$ do so at 3500 K. Hot CO also absorbs this light, so the CO is at 1000 K, with `agni.scatter_missing_gases = true`. The test compares the light at the top of the atmosphere, $F_\mathrm{top}$, with the light at the ground, $F_\mathrm{ground}$, in each of the 4 bands below 290 nm.
+**What it tests.** A black ground at 3500 K lies below a column of 1 gas, N$_2$, H$_2$ or CO, at 0.1, 1 or 10 bar. A second set of points at 0.02 bar covers optically thin H$_2$. The test needs a gas that only scatters below 290 nm. N$_2$ and H$_2$ do so, and their gas is at 3500 K. Hot CO also absorbs this light, so the CO is at 1000 K, with `agni.scatter_missing_gases = true`. The test compares the light at the top of the atmosphere, $F_\mathrm{top}$, with the light at the ground, $F_\mathrm{ground}$, in each of the 4 bands below 290 nm.
 
 **How we know the right answer.** For a gas that only scatters, the net flux is the same at every height. The two-stream equations then have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$. Here $\tau$ is the scattering optical depth: the band average of the published law times the mass of gas above 1 m$^2$ of ground. The weight of this average is the Planck function at 5722 K (the star), not at the 3500 K of the ground. The factor 0.83 is half of 1.66, the diffusivity that SOCRATES uses for heat radiation.
 
@@ -116,7 +117,7 @@ Each fit covers a limited range of wavelengths. Outside it, SOCRATES keeps the r
 ![Share of the light of the ground that leaves the atmosphere against the scattering optical depth](../../assets/validation/atmos_clim_rayleigh_column.svg#only-light){ width="80%" }
 ![Share of the light of the ground that leaves the atmosphere against the scattering optical depth](../../assets/validation/atmos_clim_rayleigh_column_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the scattering optical depth $\tau$ and the y-axis the share of the light of the ground that leaves the atmosphere, both on log scales. The line is the exact solution. Each mark is 1 band of 1 column. With the coefficient 0 all marks would lie at 1.
+**How to read the plot.** The x-axis is the scattering optical depth $\tau$ and the y-axis the share of the light of the ground that leaves the atmosphere, both on log scales. The line is the exact solution. Each mark is 1 band of 1 column: circles for N$_2$, squares for H$_2$ and triangles for CO. With the coefficient 0 all marks would lie at 1.
 
 ??? info "Test details"
     - Reference: exact solution of the two-stream equations for a gas that only scatters, with the diffusivity 1.66 of the Elsasser scheme (`ip_elsasser` in SOCRATES).
