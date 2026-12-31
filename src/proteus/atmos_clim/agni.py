@@ -891,7 +891,6 @@ def init_agni_atmos(
         fastchem_xtol_elem=config.atmos_clim.agni.fastchem_xtol_elem,
         # thermodynamics
         real_gas=config.atmos_clim.agni.real_gas,
-        helium_table=config.atmos_clim.agni.helium_table,
         thermo_functions=config.atmos_clim.agni.thermo_functions,
         check_integrity=False,  # don't check thermo files every time
         # convection
@@ -920,6 +919,17 @@ def init_agni_atmos(
         transspec_ref_wl=config.atmos_clim.agni.wl_obs,
     )
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
+
+    if config.atmos_clim.agni.helium_table:
+        if not jl.seval(
+            'any(m -> :helium_table in Base.kwarg_decl(m), methods(AGNI.atmosphere.setup!))'
+        ):
+            UpdateStatusfile(dirs, 22)
+            raise RuntimeError(
+                'atmos_clim.agni.helium_table=true requires an AGNI version that accepts '
+                'the helium_table keyword in atmosphere.setup!'
+            )
+        setup_kwargs['helium_table'] = True
 
     # Surface CBL; setup! refuses a zero skin, so a fixed surface keeps AGNI's defaults
     if hf_row['boundary_layer_thickness'] > 0:
