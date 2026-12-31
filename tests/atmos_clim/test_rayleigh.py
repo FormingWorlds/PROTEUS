@@ -429,15 +429,15 @@ def test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured():
 )
 def test_each_extra_gas_follows_its_measured_refractivity(gas, mass, king, volume, measured):
     """Cuthbertson and Cuthbertson (1910, 1914, 1920) print the measured refractivity [1e-6]
-    beside each fit. The law gives the cross section of these values within 0.4 percent, the
-    miss of the S2 fit from its own table."""
+    beside each fit. The law gives the cross section of these values within 0.1 percent, and
+    for S2 within 0.4 percent, as its fit is 0.3 percent below its own table."""
     for wave, value in measured.items():
         n2 = (1 + value * 1e-6) ** 2
         lorentz = (n2 - 1) / (n2 + 2)
         target = 24 * np.pi**3 * (lorentz * volume / constants.N_A) ** 2 * king
         target /= (wave * 1e-9) ** 4
         sigma = rayleigh.mass_scattering(gas, wave * 1e-9) * mass / constants.N_A
-        assert sigma == pytest.approx(target, rel=4e-3, abs=0)
+        assert sigma == pytest.approx(target, rel=4e-3 if gas == 'S2' else 1e-3, abs=0)
         # The fit without its dispersion term misses the value.
         a, b = rayleigh._DISPERSION[gas][:2]
         assert abs((a / b) ** 2 / (value * 1e-6) ** 2 - 1) > 0.02
@@ -511,11 +511,79 @@ def test_bad_rayleigh_indices_leave_the_table_untouched(tmp_path, bad):
     np.testing.assert_array_equal(table, before)
 
 
+@pytest.mark.parametrize('fault', ['repeated gas', 'gas count', 'methane without scattering'])
+def test_a_wrong_gas_table_is_refused_before_the_first_write(tmp_path, fault):
+    """Each gas needs 1 row of its own, SOCRATES must count the same gases, and methane needs a
+    coefficient above 0 to correct."""
+    atmos, table = _gas_table(['CH4', 'CO', 'N2'])
+    if fault == 'repeated gas':
+        atmos.gas_soc_names = ['CH4', 'CO', 'CO']
+    elif fault == 'gas count':
+        atmos.spectrum.Rayleigh.n_gas_rayleigh = 2
+    else:
+        table[2, 0] = 0.0
+    before = table.copy()
+    star = tmp_path / 'star.sflux'
+    star.write_text('500 1\n550 1')
+    with pytest.raises(RuntimeError, match='CH4' if 'methane' in fault else 'indices'):
+        rayleigh.add_missing_gases(atmos, star, T_STAR)
+    np.testing.assert_array_equal(table, before)
+
+
+def _co_average(tmp_path, data):
+    """CO coefficient at 500 to 550 nm with a star file that holds `data`."""
+    atmos, table = _gas_table(['N2', 'CH4', 'CO'])
+    star = tmp_path / 'star.sflux'
+    star.write_text(data)
+    rayleigh.add_missing_gases(atmos, star, T_STAR)
+    return table[0, 1]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('data', ['200 1\n500 1', '200 1\n499 1\n500 0\n550 0'])
+def test_starlight_that_ends_at_a_band_edge_gives_no_weight(tmp_path, data):
+    """A band that touches the starlight at its edge alone takes the Planck average. The value
+    at the edge itself is more than 20 percent higher."""
+    wl = np.linspace(500e-9, 550e-9, 5001)
+    exact = np.average(
+        rayleigh.mass_scattering('CO', wl), weights=rayleigh.planck_weights(wl, T_STAR)
+    )
+    assert _co_average(tmp_path, data) == pytest.approx(exact, rel=1e-4)
+    assert rayleigh.mass_scattering('CO', 500e-9) > 1.2 * exact
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'end, wave, flux',
+    [
+        (530, [500, 530], [1, 4]),
+        (550, [500, 509.99, 510, 510.01, 550], [1, 1, 1e5, 1, 1]),
+    ],
+    ids=['spectrum ends in the band', 'narrow line'],
+)
+def test_the_weight_is_the_starlight_that_the_file_holds(tmp_path, end, wave, flux):
+    """Nothing counts beyond the end of the spectrum, and a line of 0.02 nm keeps its light."""
+    data = '\n'.join(f'{w} {f}' for w, f in zip(wave, flux))
+    nm = np.linspace(500, end, (end - 500) * 200 + 1)  # every 0.005 nm
+    law = rayleigh.mass_scattering('CO', nm * 1e-9)
+    exact = np.average(law, weights=np.interp(nm, wave, flux))
+    assert _co_average(tmp_path, data) == pytest.approx(exact, rel=1e-4)
+    # Equal light at all wavelengths of the band misses the value.
+    assert abs(_co_average(tmp_path, '500 1\n550 1') / exact - 1) > 0.01
+
+
+def test_negative_starlight_counts_as_none(tmp_path):
+    """AGNI raises negative flux to almost 0, so such a file runs with and without the option."""
+    negative, none = (_co_average(tmp_path, f'500 1\n520 {f}\n550 1') for f in (-5, 0))
+    assert negative == none
+    assert abs(negative / _co_average(tmp_path, '500 1\n520 1\n550 1') - 1) > 1e-3
+
+
 @pytest.mark.physics_invariant
 def test_a_coarse_star_spectrum_gives_the_exact_band_averages(tmp_path):
-    """The dummy star writes 600 wavelengths from 0.1 nm to 10 cm, 2 to 3 per band. The band
-    averages stay within 0.1 percent of the Planck average, which a sum over these points alone
-    misses by up to 1.4 percent."""
+    """The dummy star writes 600 wavelengths from 0.1 nm to 10 cm, 2 to 5 per band here. The
+    band averages stay within 0.1 percent of the Planck average, which a sum over these points
+    alone misses by more than 1 percent."""
     atmos, table = _gas_table(['N2', 'CH4', 'CO', 'S2'])
     wave = np.geomspace(0.1, 1e8, 600)  # [nm]
     flux = rayleigh.planck_weights(wave * 1e-9, T_STAR)
@@ -529,6 +597,9 @@ def test_a_coarse_star_spectrum_gives_the_exact_band_averages(tmp_path):
             w = wl**-5 / np.expm1(constants.h * constants.c / (wl * constants.k * T_STAR))
             exact = np.average(rayleigh.mass_scattering(gas, wl), weights=w)
             assert table[row, band] == pytest.approx(exact, rel=1e-3, abs=0)
+            near = (wave * 1e-9 >= limits[0]) & (wave * 1e-9 <= limits[1])
+            law = rayleigh.mass_scattering(gas, wave[near] * 1e-9)
+            assert abs(np.average(law, weights=flux[near]) / exact - 1) > 0.01
 
 
 @pytest.mark.parametrize('scale', [1.0, 1e-320])
@@ -536,11 +607,11 @@ def test_repeated_wavelengths_and_faint_stars_keep_the_band_averages(tmp_path, s
     """AGNI keeps the first of equal wavelengths. A flux near the smallest number of the
     computer has the averages of a bright star."""
     tables = []
-    for data in ('205 1\n230 2\n510 1\n560 1', '205 1\n230 2\n230 9\n510 1\n560 1'):
+    once = [(205, 1), (230, 2), (510, 1), (560, 1)]
+    for rows in (once, once[:2] + [(230, 9)] + once[2:]):
         atmos, table = _gas_table(['N2', 'CH4', 'CO'])
         star = tmp_path / 'star.sflux'
-        rows = [line.split() for line in data.split('\n')]
-        star.write_text('\n'.join(f'{w} {float(f) * scale!r}' for w, f in rows))
+        star.write_text(''.join(f'{w} {f * scale!r}\n' for w, f in rows))
         rayleigh.add_missing_gases(atmos, star, T_STAR)
         tables.append(table)
     np.testing.assert_array_equal(tables[0], tables[1])
@@ -566,17 +637,16 @@ def test_the_log_names_the_gases_that_scatter(tmp_path, caplog):
 @pytest.mark.parametrize('gas', ['CO', 'CH4'])
 def test_a_file_with_1_gas_is_refused_by_name(gas):
     """SOCRATES keeps no table per gas for a file with 1 gas."""
-    ray = SimpleNamespace(rayleigh_coeff=np.zeros(2), index_rayleigh=None)
-    atmos = SimpleNamespace(
-        gas_soc_names=[gas], spectrum=SimpleNamespace(Rayleigh=ray, Basic=None)
-    )
+    ray = SimpleNamespace(rayleigh_coeff=np.zeros(2))
+    atmos = SimpleNamespace(gas_soc_names=[gas], spectrum=SimpleNamespace(Rayleigh=ray))
     with pytest.raises(RuntimeError, match='more than 1 gas'):
         rayleigh.add_missing_gases(atmos, 'unused', T_STAR)
     np.testing.assert_array_equal(ray.rayleigh_coeff, [0, 0])
 
 
 @pytest.mark.parametrize(
-    'data', ['500 1\n500 2', '550 1\n500 2', '500 1\n550 nan', '500 -1\n550 1', '0 1\n550 2']
+    'data',
+    ['500 1\n500 2', '550 1\n500 2', '500 1\n550 nan', '500 1\n500 nan\n550 1', '0 1\n550 2'],
 )
 def test_invalid_stellar_spectrum_cannot_change_scattering(tmp_path, data):
     """An invalid weight or wavelength must leave the methane factor intact."""

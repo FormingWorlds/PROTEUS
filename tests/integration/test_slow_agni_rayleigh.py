@@ -295,7 +295,7 @@ def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(val
             share[gas].extend(up[0] / up[-1])
         exact = 1 / (1 + 0.83 * np.array(tau[gas]))
         np.testing.assert_allclose(share[gas], exact, rtol=1e-2)
-        assert min(tau[gas]) < 1 and max(tau[gas]) > 40
+        assert min(tau[gas]) < 0.3 and max(tau[gas]) > 40
         # Without the factor 0.83, and without scattering, the share is outside the tolerance.
         assert np.max(np.abs(1 / (1 + np.array(tau[gas])) / exact - 1)) > 0.15
         assert max(share[gas]) < 0.95
