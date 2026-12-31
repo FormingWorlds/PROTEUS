@@ -146,6 +146,7 @@ def test_a_start_outside_the_range_can_complete_the_long_window():
     assert not interior.lid_started_outside
 
 
+@pytest.mark.physics_invariant
 def test_a_retry_outside_the_range_counts_only_the_accepted_interval():
     """The retry asks for 100 yr and reaches a terminal event after 60 yr."""
     runner, interior, row = _step(1481.0)
@@ -162,9 +163,12 @@ def test_a_retry_outside_the_range_counts_only_the_accepted_interval():
 
     solver.solve = refuse_short_step
     solver.reset = lambda: None
-    end, _ = runner.run_solver(row, interior, {}, write_data=False)
+    end, got = runner.run_solver(row, interior, {}, write_data=False)
     assert [s[0] for s in solver.solves] == pytest.approx([1000.0, SHORTEST, SHORTEST / 2])
     assert end == pytest.approx(AGE + 60.0, rel=1e-14)
+    assert got['lid_range_heat'] == pytest.approx(
+        -100.0 * AREA * 60.0 * secs_per_year, rel=1e-9
+    )
     assert interior.aragog_step_progress == [(60.0, 1000.0, 1500.0)]
 
 
@@ -305,8 +309,25 @@ def test_stops_at_the_range_do_not_count_among_the_other_steps():
         assert len(
             _short_steps(surfaces[:2], at_range=False, window=window).aragog_solver.solves
         )
-        with pytest.raises(InteriorStalledError, match='last 20 steps.*stopping at it'):
+        with pytest.raises(
+            InteriorStalledError, match='last 20 steps.*stopping at it'
+        ) as error:
             _short_steps(surfaces, at_range=False, window=window)
+        assert (
+            'neither started outside the surface temperature range nor ended at a limit'
+            in str(error.value)
+        )
+
+
+@pytest.mark.parametrize('count', [9, 10], ids=['minority', 'half'])
+def test_range_stops_need_a_majority_for_the_range_message(count):
+    """The long check stops at 200 steps. Only 90 or 100 of them end at the range."""
+    from proteus.interior_energetics.aragog import InteriorStalledError
+
+    cycle = [(20.0, 1000.0)] + [(0.01, 10.0)] * (19 - count) + [(0.01, 1000.0, 1490.0)] * count
+    with pytest.raises(InteriorStalledError, match='last 200 steps.*stopping at it') as error:
+        _short_steps([1500.0], window=(cycle * 10)[:-1])
+    assert 'started outside or ended at' not in str(error.value)
 
 
 @pytest.mark.parametrize(
