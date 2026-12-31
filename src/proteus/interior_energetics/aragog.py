@@ -1155,10 +1155,6 @@ class AragogRunner:
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
             interior_o.aragog_solver.parameters.energy.tidal_array = interior_o.tides
-            if config.interior_energetics.aragog.lid_base_supply:
-                bc = interior_o.aragog_solver.parameters.boundary_conditions
-                bc.outer_boundary_value = hf_row['F_atm']
-                bc.surface_temperature = _surface_temperature_of_row(hf_row)
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -2786,7 +2782,12 @@ class AragogRunner:
             params.solver.end_time - hf_row['Time'],
             reason,
         )
-        return self._solve_with_retry(hf_row, interior_o, S0_entry), True
+        out = self._solve_with_retry(hf_row, interior_o, S0_entry)
+        # Booked as a step at the range that was given its whole time.
+        given = snap['end_time'] - hf_row['Time']
+        surface = float(params.boundary_conditions.surface_temperature)
+        interior_o.aragog_step_progress[-1] = (float(out.dt_actual), given, surface)
+        return out, True
 
     def _correct_lid_cap(self, hf_row, interior_o, S0_entry, out, snap):
         """Solve the call once more with the secant slope where the cap acted at its end.
@@ -3356,11 +3357,13 @@ class AragogRunner:
         # inheriting a verdict it cannot check.
         interior_o.aragog_step_progress = []
         advanced, requested, mean = _covered(steps)
+        percent = 100.0 * advanced / requested if requested else 0.0
         surfaces = [entry[2] for entry in steps if len(entry) == 3]
         raise InteriorStalledError(
             f'Over its last {len(steps)} steps the interior advanced '
-            f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given, on average '
-            f'{100.0 * mean:.3f}% of a step, reaching t={hf_row.get("Time", 0.0):.3e} yr. '
+            f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
+            f'({percent:.3f}%, on average {100.0 * mean:.3f}% of a step), '
+            f'reaching t={hf_row.get("Time", 0.0):.3e} yr. '
             + (
                 f'{len(surfaces)} of them ended at the temperature range of the lid surface, '
                 f'which stayed between {min(surfaces):.1f} and {max(surfaces):.1f} K: the '

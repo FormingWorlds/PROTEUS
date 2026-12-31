@@ -298,17 +298,19 @@ def check_resume_separation_laws(
 def _lid_changes(stored, aragog) -> list[tuple[str, object, object]]:
     """Return ``(field, recorded value, new value)`` for each changed law of the sub-grid lid.
 
-    The retained crystal fraction counts only when both runs use the supply law.
+    A recorded switch that is no boolean is a change. The retained crystal fraction counts only
+    when both runs use the supply law.
     """
     changes = [
-        (field, stored.get(field, False), getattr(aragog, field))
+        (field, old, getattr(aragog, field))
         for field in ('lid_mush_base', 'lid_base_supply')
+        if (old := stored.get(field, False)) is not getattr(aragog, field)
     ]
-    if aragog.lid_base_supply and changes[1][1]:
-        field = 'lid_crystal_retention'
-        old = stored.get(field, UNRECORDED_RETENTION)
-        changes.append((field, old, aragog.lid_crystal_retention))
-    return [change for change in changes if change[1] != change[2]]
+    if aragog.lid_base_supply and stored.get('lid_base_supply', False) is True:
+        old = stored.get('lid_crystal_retention', UNRECORDED_RETENTION)
+        if old != aragog.lid_crystal_retention:
+            changes.append(('lid_crystal_retention', old, aragog.lid_crystal_retention))
+    return changes
 
 
 def _adiabat_changes(recorded, core) -> list[tuple[str, object, object]]:
