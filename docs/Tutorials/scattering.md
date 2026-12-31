@@ -252,7 +252,7 @@ after 1062 yr: ground 2931 K
 
 The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) compares the coefficients with measurements.
 
-## Step 7: dense gas
+## Step 7: light in dense gas
 
 In dense gas the molecules cannot come close to each other. Their light waves then partly cancel, and the gas scatters less light per kilogram. The refractive index also rises above 1. How much more heat does the steam planet of step 1 lose?
 
