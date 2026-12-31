@@ -529,8 +529,7 @@ def test_run_interior_guards_the_t_magma_clip_of_a_lid_step(
             status.assert_not_called()
 
 
-# Last row before the lid of a 3.1 Earth mass planet opened: under full cover T_magma [K] is the
-# lid base, 180 K below the top node.
+# At nearly full cover on a 3.1 Earth mass planet, the lid base is 180 K below the top node.
 OPENING = {
     'Time': 1249629.4062815597,
     'T_magma': 1844.1150712999538,
@@ -545,14 +544,15 @@ OPENING = {
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    ('w_end', 'node_rise', 'base_rise', 'stops'),
+    ('w_end', 'node_rise', 'base_rise', 'stops', 'has_node'),
     [
-        (0.0, 0.0, 0.0, False),
-        (0.5, 0.0, 0.0, False),
-        (0.0, 50.0, 0.0, False),
-        (0.0, 70.0, 0.0, True),
-        (0.5, 130.0, 0.0, True),
-        (1.0, 0.0, 70.0, True),
+        (0.0, 0.0, 0.0, False, True),
+        (0.5, 0.0, 0.0, False, True),
+        (0.0, 50.0, 0.0, False, True),
+        (0.0, 70.0, 0.0, True, True),
+        (0.5, 130.0, 0.0, True, True),
+        (1.0, 0.0, 70.0, True, True),
+        (0.0, 0.0, 0.0, True, False),
     ],
     ids=[
         'opens',
@@ -561,14 +561,17 @@ OPENING = {
         'runaway-at-the-opening',
         'runaway-below-a-half-open-lid',
         'jump-under-a-closed-lid',
+        'no-node-in-previous-row',
     ],
 )
 def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
-    w_end, node_rise, base_rise, stops
+    w_end, node_rise, base_rise, stops, has_node
 ):
-    """``T_magma = w T_b + (1 - w) T_node`` rises by 180 K when a lid opens over melt whose own
-    temperature stays the same. That rise is kept as the solver gives it and reaches the
-    atmosphere; a rise of the melt or of the lid base above the limit still stops the run."""
+    """An opening exposes hotter rock without heating it.
+
+    A rise of the melt or lid base above the limit still stops the run.
+    The ground temperature stays at the last atmospheric value until the atmosphere solve.
+    """
     from proteus.atmos_clim.common import lid_boundary
     from proteus.interior_energetics.common import Interior_t
     from proteus.interior_energetics.wrapper import run_interior
@@ -593,6 +596,9 @@ def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
         'M_core': 3.7308e24,
     }
     assert end['T_magma'] > OPENING['T_magma'] + 57.0  # each case passes the plain limit
+    previous = OPENING.copy()
+    if not has_node:
+        del previous['lid_T_node']
     interior_o = Interior_t(nlev_b=10)
     interior_o.ic = 2
     with (
@@ -603,16 +609,17 @@ def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
     ):
-        call = config, pd.DataFrame([OPENING]), hf_row, interior_o, MagicMock()
+        call = config, pd.DataFrame([previous]), hf_row, interior_o, MagicMock()
         if stops:
             with pytest.raises(RuntimeError, match=f'T_magma clip from {end["T_magma"]:.2f} K'):
                 run_interior({}, *call, verbose=False, save_history_on_error=False)
             assert [c.args[1] for c in status.call_args_list] == [21]
             return
-        run_interior({}, *call, verbose=False)
+        run_interior({}, *call, verbose=False, save_history_on_error=False)
     status.assert_not_called()
     assert hf_row['T_magma'] == end['T_magma']
     assert hf_row['T_magma_clipped'] == 0
+    assert hf_row['T_surf'] == OPENING['T_surf']
     if w_end == 0.0:
         assert lid_boundary(hf_row)[2] == pytest.approx(node, rel=1e-14)
 
