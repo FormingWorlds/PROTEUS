@@ -2158,6 +2158,34 @@ def _record_stop(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
         WriteHelpfileToCSV(dirs['output'], hf_all)
 
 
+def _magma_reference(previous: pd.Series, current: dict) -> float:
+    """Return the reference magma temperature [K] for the rise limit.
+
+    Parameters
+    ----------
+    previous : pandas.Series
+        Last accepted temperatures [K] and lid cover fraction.
+    current : dict
+        Interior result with the new lid cover fraction.
+
+    Returns
+    -------
+    float
+        The higher of the stored magma temperature and the temperature
+        the same rock would expose at the new cover. Without a lid or
+        a valid top node, use the stored value.
+    """
+    magma = float(previous['T_magma'])
+    node = previous.get('lid_T_node', 0.0)
+    if not (previous.get('lid_weight', 0.0) > 0 and 0 < node < np.inf):
+        return magma
+    weight = current['lid_weight']
+    if weight == 0:
+        return max(magma, node)
+    base = previous['lid_T_base']
+    return max(magma, weight * base + (1 - weight) * max(node, base))
+
+
 def guard_t_magma_clip(
     dirs: dict,
     hf_all: pd.DataFrame | None,
@@ -3079,22 +3107,23 @@ def run_interior(
             is True
             and getattr(interior_o, '_tau_drain_cap_valid', False) is True
         )
-        if not aragog_top_dt_limit:
+        if not aragog_top_dt_limit and not impact_reset:
             dT_delta_magma = config.interior_energetics.tmagma_atol
             dT_delta_magma += config.interior_energetics.tmagma_rtol * T_magma_prev
 
             dT_delta_surf = dT_delta_magma
+            magma_limit = _magma_reference(hf_all.iloc[-1], hf_row) + dT_delta_magma
 
-            if (not impact_reset) and hf_row['T_magma'] > T_magma_prev + dT_delta_magma:
+            if hf_row['T_magma'] > magma_limit:
                 log.warning('Prevented large increase to T_magma!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_magma'])
                 guard_t_magma_clip(
                     dirs, hf_all, hf_row, hf_row['T_magma'], save_history_on_error
                 )
-                hf_row['T_magma'] = T_magma_prev + dT_delta_magma
+                hf_row['T_magma'] = magma_limit
                 hf_row['Phi_global'] = Phi_global_prev
 
-            if (not impact_reset) and hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
+            if hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
                 log.warning('Prevented large increase to T_surf!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_surf'])
                 hf_row['T_surf'] = T_surf_prev + dT_delta_surf

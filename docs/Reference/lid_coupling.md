@@ -145,7 +145,23 @@ A failed interior call keeps the interior of the last solved step, and the third
 
 ### Clipped magma temperature
 
-The interior wrapper can limit a large rise of the row `T_magma` (settings `tmagma_atol` and `tmagma_rtol`). Under a lid the atmosphere call reads the lid base and the top node instead of `T_magma`, so a clipped lid step does not keep the energy rules. The run stops with an error that names the clipped value if a lid acts in that step: its weight is above 0 at the start, at the end or at an accepted state of the solver (column `lid_weight_max`). Without a lid the run goes on with the clipped value. The column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
+An opening in the lid exposes hotter rock. This can raise `T_magma` even if the rock cools. To measure the rise due to heating, the interior wrapper evaluates the previous temperatures at the new lid cover.
+
+The reference starts at the previous `T_magma` in K. If the previous `lid_weight` was positive, the wrapper also computes the temperature that the new cover would expose. It uses the previous temperatures of the lid base (`lid_T_base`) and top node (`lid_T_node`), both in K.
+
+- At zero cover the exposed temperature is the top node temperature.
+- For a lid fraction `w = lid_weight` above zero it is `w * lid_T_base + (1 - w) * max(lid_T_node, lid_T_base)`.
+- The higher of the stored and exposed temperatures sets the reference. If the stored top node temperature is absent, nonfinite or at most 0 K, the stored `T_magma` sets the reference.
+
+The allowed rise above the reference is `tmagma_atol + tmagma_rtol * T_magma` in K, with `T_magma` from the previous row. The atmosphere sets the new ground temperature `T_surf` after the interior step.
+
+A clip under a lid would break the energy balance because the atmosphere uses the lid base and top node temperatures. The run stops with status 21 and reports the unclipped temperature if any of these lid weights is positive.
+
+- `lid_weight` at the start of the step
+- `lid_weight` at the end of the step
+- `lid_weight_max` over the accepted solver states in the step
+
+Without a lid the run continues with the clipped value. The column `T_magma_clipped` is 1 on each clipped row and 0 otherwise.
 
 ### Zero skin with the lid
 

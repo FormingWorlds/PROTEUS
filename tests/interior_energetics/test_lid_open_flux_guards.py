@@ -543,13 +543,51 @@ OPENING = {
 
 
 @pytest.mark.physics_invariant
+def test_the_rise_reference_uses_the_old_rock_and_new_cover():
+    """Only newly exposed heat raises the reference, at fixed temperatures in K."""
+    from proteus.interior_energetics.wrapper import _magma_reference
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(
+        old=st.floats(0.0, 1.0),
+        new=st.floats(0.0, 1.0),
+        node=st.floats(1400.0, 2400.0),
+    )
+    def compare(old, new, node):
+        """Use the exposed fraction to compute the temperature rise in K."""
+        base = 1800.0
+        excess = max(0.0, node - base)
+        magma = base + (1 - old) * excess if old else node
+        previous = pd.Series(
+            dict(T_magma=magma, lid_weight=old, lid_T_node=node, lid_T_base=base)
+        )
+        result = _magma_reference(previous, {'lid_weight': new})
+        assert result == pytest.approx(magma + max(0.0, old - new) * excess, abs=1e-10)
+        assert result >= magma
+
+    compare()
+
+
+@pytest.mark.parametrize('node', [-1.0, 0.0, -math.inf, math.inf, math.nan])
+def test_an_invalid_top_node_keeps_the_stored_reference(node):
+    """A missing or invalid top temperature cannot authorise a larger step."""
+    from proteus.interior_energetics.wrapper import _magma_reference
+
+    previous = pd.Series({**OPENING, 'lid_T_node': node})
+    assert _magma_reference(previous, {'lid_weight': 0.0}) == OPENING['T_magma']
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('w_end', 'node_rise', 'base_rise', 'stops', 'has_node'),
     [
         (0.0, 0.0, 0.0, False, True),
         (0.5, 0.0, 0.0, False, True),
         (0.0, 50.0, 0.0, False, True),
-        (0.0, 70.0, 0.0, True, True),
+        (0.0, 59.0, 0.0, True, True),
         (0.5, 130.0, 0.0, True, True),
         (1.0, 0.0, 70.0, True, True),
         (0.0, 0.0, 0.0, True, False),
