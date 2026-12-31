@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -21,7 +22,7 @@ from scipy.integrate import quad
 from proteus.atmos_clim import rayleigh
 
 pytest.importorskip('hypothesis')
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -546,16 +547,33 @@ def _co_average(tmp_path, data):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('data', ['200 1\n500 1', '200 1\n499 1\n500 0\n550 0'])
-def test_starlight_that_ends_at_a_band_edge_gives_no_weight(tmp_path, data):
-    """A band that touches the starlight at its edge alone takes the Planck average. The value
-    at the edge itself is more than 20 percent higher."""
-    wl = np.linspace(500e-9, 550e-9, 5001)
-    exact = np.average(
-        rayleigh.mass_scattering('CO', wl), weights=rayleigh.planck_weights(wl, T_STAR)
+@pytest.mark.parametrize(
+    'star',
+    ['200 1\n{lo} 1', '200 1\n210 1\n{lo} 0\n{hi} 0', '{hi} 1\n1000 1'],
+    ids=['ends at the lower edge', 'is 0 from the lower edge', 'starts at the upper edge'],
+)
+@settings(deadline=None)
+@example(edges=(2408618519, 2643217318))
+@given(
+    st.tuples(st.integers(2_200_000_000, 4_800_000_000), st.integers(10**8, 10**9)).map(
+        lambda t: (t[0], t[0] + t[1])
     )
-    assert _co_average(tmp_path, data) == pytest.approx(exact, rel=1e-4)
-    assert rayleigh.mass_scattering('CO', 500e-9) > 1.2 * exact
+)
+def test_starlight_that_touches_a_band_at_its_edge_gives_no_weight(star, edges):
+    """Such a band takes the Planck average over its full width, for edges with the 7 decimals
+    of a spectral file. The value at each edge is more than 2 percent off."""
+    lo, hi = (f'{edge / 1e7:.7f}' for edge in edges)  # [nm]
+    band = SimpleNamespace(
+        wavelength_short=[float(f'{lo}e-9')], wavelength_long=[float(f'{hi}e-9')]
+    )
+    data = StringIO(star.format(lo=lo, hi=hi))
+    ((wl, weights),) = rayleigh._band_weights(data, band, T_STAR)
+    grid = np.linspace(float(lo) * 1e-9, float(hi) * 1e-9, 5001)
+    exact = np.average(
+        rayleigh.mass_scattering('CO', grid), weights=rayleigh.planck_weights(grid, T_STAR)
+    )
+    assert weights @ rayleigh.mass_scattering('CO', wl) == pytest.approx(exact, rel=1e-4)
+    assert np.all(abs(rayleigh.mass_scattering('CO', grid[[0, -1]]) / exact - 1) > 0.02)
 
 
 @pytest.mark.physics_invariant
