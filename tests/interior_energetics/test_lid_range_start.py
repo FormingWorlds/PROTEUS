@@ -314,6 +314,28 @@ def test_a_long_step_that_ends_early_does_not_outweigh_the_full_ones(window):
         _short_steps([1500.0], window=still)
 
 
+@pytest.mark.parametrize(
+    'rows, stalled',
+    [
+        ([(20.0, 1000.0)] * 20, False),
+        ([(9.0, 1000.0)] * 20, True),
+        ([(10.0, 1000.0)] * 20, False),
+        ([(10.0, 10.0)] + [(0.01, 1000.0)] * 19, True),
+        ([(0.0, 0.0)] * 20, True),
+        ([(9.0, 1000.0)] * 19, False),
+    ],
+    ids=['2 %', '0.9 %', '1 %', '1 short full step', 'steps of 0 yr', '19 steps'],
+)
+def test_the_window_of_20_steps_counts_years(rows, stalled):
+    """Steps that end at other events stop the run below 1 percent of the sum of their years. 1 full
+    step of 10 yr is 5 percent of the steps, but 0.05 percent of the years."""
+    from proteus.interior_energetics.aragog import _stalled_steps
+
+    assert _stalled_steps(rows) == (rows if stalled else [])
+    at_range = [(0.01, 1000.0, 1500.0)] * 30
+    assert _stalled_steps(rows + at_range) == (rows if stalled else [])
+
+
 def test_short_steps_that_end_at_another_event_are_a_stall(caplog):
     """The 20th short step in a row stops the run, also after 30 full steps, and each one gives
     a warning."""
