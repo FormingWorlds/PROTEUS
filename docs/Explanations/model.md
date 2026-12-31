@@ -292,7 +292,7 @@ $$
 
 Here $\alpha$ is the polarisability volume of a molecule in m$^3$, and the King factor $F$ accounts for molecules that are not round.
 The factor $(1-y)^{-4}$ is there because the light also acts on a molecule through its neighbours. It makes the scattering stronger and is 1 in a dilute gas.
-The factor $f$ is above 1 where the attraction between the molecules is strong or $y$ is large: steam at 700 K and 300 bar has $f = 2.4$, and at 1,000 K and 1,000 bar 1.7.
+The factor $f$ is above 1 where the attraction between the molecules is strong or $y$ is large. Steam at 1,000 K and 1,000 bar has $f = 1.7$.
 
 In a mixture, places with a different composition scatter too. With the mole fraction $x_i$, the volume per molecule $v_i$, the structure factor $S_i$, the polarisability $\alpha_i$ and the King factor $F_i$ of each gas, the factor is
 
@@ -338,6 +338,7 @@ This density sets only the scattering and the refraction. The heights and masses
 #### Limits of the dense gas options
 
 - **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
+- **Steam near its critical point.** At 700 K and 300 bar the law gives less than half of the $S(0)$ of the reference equation of water, so such steam scatters even more light than AGNI calculates. At 1,000 K and 1,000 bar the difference is 3 %.
 - **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
 - **Sulphur vapour.** The equation for $n_\mathrm{r}$ has no value when $y$ reaches 1. In gas of almost pure S$_2$ this happens above about 49,000 bar at 1,500 K. The other gases stay far from this limit.
 - **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.

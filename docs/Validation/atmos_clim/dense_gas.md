@@ -74,6 +74,8 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
 
 At 600 K the equation itself stays within 10 % for CO; only the limit of 700 K causes the larger difference.
 
+**Known limit: steam near its critical point.** Just above 700 K steam is still close to its critical point (647 K and 221 bar), where its density changes strongly from place to place. At 700 K and 300 bar the reference equation of water (Wagner & Pruss 2002, from CoolProp)[^cite-wagner2002] gives $S(0) = 4.9$ and AGNI 2.2. At 1,000 K the difference is 4 % or less at 1,000 and 3,000 bar.
+
 ??? info "Test details"
     - Reference: Hellmann et al. (2026), Eq. 15 and Table 2; Belonoshko & Saxena (1992), Eqs. 3 and 4; Zhang & Duan (2009), Eqs. 8 to 11; simulations with the interaction on p. 5678 of Zaug et al. (2013), where repeated runs differ by at most 3.8 %.
     - Tolerance: 4 cm$^3$ mol$^{-1}$ for $B$, where the differences are -3.6 to -1.0; relative 10 % for $S(0)$, where the differences are -9.1 to +5.4 %. Cold gas: -7 to +2 % for CO$_2$ at 550 to 650 K, -14 to -4 % at 500 K, and +8 to +26 % for CO.
@@ -158,6 +160,7 @@ With both options the heat loss still has an uncertainty of about 20 percent. Th
 
 [^cite-span2000]: R. Span, E. W. Lemmon, R. T. Jacobsen, W. Wagner, A. Yokozeki, *[A Reference Equation of State for the Thermodynamic Properties of Nitrogen for Temperatures from 63.151 to 1000 K and Pressures to 2200 MPa](https://doi.org/10.1063/1.1349047)*, Journal of Physical and Chemical Reference Data, 29, 1361-1433, 2000.
 [^cite-span1996]: R. Span, W. Wagner, *[A New Equation of State for Carbon Dioxide Covering the Fluid Region from the Triple-Point Temperature to 1100 K at Pressures up to 800 MPa](https://doi.org/10.1063/1.555991)*, Journal of Physical and Chemical Reference Data, 25, 1509-1596, 1996.
+[^cite-wagner2002]: W. Wagner, A. Pruß, *[The IAPWS Formulation 1995 for the Thermodynamic Properties of Ordinary Water Substance for General and Scientific Use](https://doi.org/10.1063/1.1461829)*, Journal of Physical and Chemical Reference Data, 31, 387-535, 2002.
 [^cite-hellmann2026]: R. Hellmann, G. Garberoglio, A. H. Harvey, *[Recommended Second Virial Coefficients for Nitrogen and Oxygen](https://arxiv.org/abs/2607.24634)*, arXiv:2607.24634, 2026.
 [^cite-belonoshko1992]: A. B. Belonoshko, S. K. Saxena, *[A unified equation of state for fluids of C-H-O-N-S-Ar composition and their mixtures up to very high temperatures and pressures](https://doi.org/10.1016/0016-7037(92)90157-E)*, Geochimica et Cosmochimica Acta, 56, 3611-3626, 1992.
 [^cite-zhang2009]: C. Zhang, Z. Duan, *[A model for C-O-H fluid in the Earth's mantle](https://doi.org/10.1016/j.gca.2009.01.021)*, Geochimica et Cosmochimica Acta, 73, 2089-2102, 2009. [SciX](https://scixplorer.org/abs/2009GeCoA..73.2089Z/abstract).
