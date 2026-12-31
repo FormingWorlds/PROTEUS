@@ -589,6 +589,22 @@ def test_invalid_stellar_spectrum_cannot_change_scattering(tmp_path, data):
     np.testing.assert_array_equal(table, before)
 
 
+@pytest.mark.parametrize(
+    'short, long', [(0.0, 550e-9), (550e-9, 500e-9), (500e-9, np.inf), (np.nan, 550e-9)]
+)
+def test_wrong_band_limits_leave_the_table_untouched(tmp_path, short, long):
+    """A band limit that is no positive, finite and rising pair stops the run by its name."""
+    atmos, table = _gas_table(['N2', 'CH4', 'CO'])
+    before = table.copy()
+    basic = atmos.spectrum.Basic
+    basic.wavelength_short[1], basic.wavelength_long[1] = short, long
+    star = tmp_path / 'star.sflux'
+    star.write_text('500 1\n550 2')
+    with pytest.raises(ValueError, match='wavelength limits'):
+        rayleigh.add_missing_gases(atmos, star, T_STAR)
+    np.testing.assert_array_equal(table, before)
+
+
 def test_gas_table_writes_reach_socrates(tmp_path, monkeypatch):
     """Detect a write to a copy and reject a non-finite methane coefficient."""
     atmos, table = _gas_table(['N2', 'CH4'])
