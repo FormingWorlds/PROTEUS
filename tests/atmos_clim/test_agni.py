@@ -1650,8 +1650,7 @@ def test_dense_gas_options_reach_agni_only_when_they_are_on(
     init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     kwargs = ctx.fake_agni.last_setup_kwargs
     for name, on in (('flag_dense_scattering', scattering), ('flag_refraction', refraction)):
-        assert (name in kwargs) is on
-        assert kwargs.get(name, True) is True
+        assert kwargs.get(name) is (True if on else None)
 
 
 @pytest.mark.parametrize('scattering', [False, True])
@@ -2926,7 +2925,6 @@ def _dense_column(tmp, p_bar, fault=''):
     n = len(tmp)
     return SimpleNamespace(
         dense_fault=fault,
-        transparent=False,
         tmp=np.array(tmp),
         p=np.array(p_bar) * 1e5,
         gas_names=['N2', 'CO'],
@@ -2964,35 +2962,29 @@ def test_layers_outside_the_tested_range_are_named_once_per_run(monkeypatch, cap
     100,000 bar. Each names the deepest such layer with its temperature, pressure and main gas."""
     monkeypatch.setattr(agni_mod, '_DENSE_WARNED', set())
     config = _dense_config()
-    log = lambda: [r.getMessage() for r in caplog.records]  # noqa: E731
 
     # Cold gas at low pressure and hot gas at depth are inside the range
     agni_mod._check_dense_gas(
         _dense_column([300.0, 701.0], [99.0, 9.9e4]), config, {'output': 'a'}
     )
-    assert log() == []
+    assert caplog.messages == []
 
     cold = _dense_column([300.0, 650.0, 690.0, 900.0], [99.0, 150.0, 220.0, 500.0])
     for run, count in (('a', 1), ('a', 1), ('b', 2)):
         agni_mod._check_dense_gas(cold, config, {'output': run})
-        assert len(log()) == count
-    assert all(text in log()[0] for text in ('CO', '690 K', '220 bar', '700 K'))
+        assert len(caplog.messages) == count
+    assert all(text in caplog.messages[0] for text in ('CO', '690 K', '220 bar', '700 K'))
 
     agni_mod._check_dense_gas(_dense_column([3000.0], [2.5e5]), config, {'output': 'a'})
-    assert len(log()) == 3
-    assert all(text in log()[2] for text in ('CO', '3000 K', '250000 bar'))
+    assert len(caplog.messages) == 3
+    assert all(text in caplog.messages[2] for text in ('CO', '3000 K', '250000 bar'))
 
 
 @pytest.mark.parametrize('transparent', [False, True])
 def test_run_agni_checks_the_solved_column_for_dense_gas(monkeypatch, transparent):
     """The check acts on the state after the solver. A transparent column has no gas to check."""
-    fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(
-            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
-            energy=_FAKE_AGNI_ENERGY,
-            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
-        ),
-    )
+    fake_jl = _make_run_agni_jl()
+    fake_jl.AGNI.solver = SimpleNamespace(solve_transparent_b=lambda *a, **kw: None)
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
     monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda *a: None)
