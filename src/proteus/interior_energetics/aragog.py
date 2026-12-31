@@ -1295,7 +1295,6 @@ class AragogRunner:
             )
 
         lid_kw = {}
-        F_surface = hf_row['F_atm']
         if config.interior_energetics.aragog.lid_mush_base:
             lid_kw['lid_delta_on'] = lid_delta_on_of(config)
             log.info(
@@ -1310,16 +1309,13 @@ class AragogRunner:
                     'set interior_energetics.kappah_floor = 1e-6',
                     floor,
                 )
-            if lid_kw.get('lid_base_supply') and interior_o.ic == 1:
-                # The flux guess of a new run is above the supply and would cover hot melt.
-                F_surface = 0.0
 
         boundary_conditions = _BoundaryConditionsParameters(
             # 4 = prescribed heat flux (PROTEUS coupling mode, from hf_row['F_atm'])
             # 1 = native grey-body (emissivity * sigma * (T^4 - T_eqm^4))
             outer_boundary_condition=_aragog_outer_bc,
             # first guess surface heat flux [W/m2] (only used if outer_bc=4)
-            outer_boundary_value=F_surface,
+            outer_boundary_value=hf_row['F_atm'],
             # 1 = core cooling model
             # 2 = prescribed heat flux
             # 3 = prescribed temperature

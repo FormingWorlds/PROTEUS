@@ -1147,6 +1147,7 @@ class Interior:
         Initial heat flux guess [W m-2]. When < 0 (default), computed
         automatically as sigma * T_magma^4. Set to a positive value to
         prescribe a specific initial flux. Set to 0 for zero initial flux.
+        With aragog.lid_base_supply = true the initial flux is always 0.
     radio_tref: float
         Stellar age at which the radionuclide inputs below apply [Gyr];
         4.567 is the present day, 0 the formation of the Solar System.

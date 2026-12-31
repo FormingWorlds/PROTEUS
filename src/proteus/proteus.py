@@ -1043,6 +1043,9 @@ class Proteus:
             # ensures parity between SPIDER and Aragog. flux_guess=0 is valid
             # (zero flux) and will NOT trigger the automatic computation.
             flux_guess = self.config.interior_energetics.flux_guess
+            if self.config.interior_energetics.aragog.lid_base_supply:
+                # The guess would cover hot melt with a lid before the first atmosphere call.
+                flux_guess = 0.0
             if flux_guess < 0:
                 from scipy.constants import Stefan_Boltzmann
 

@@ -7270,7 +7270,7 @@
       "default": "-1",
       "choices": null,
       "bounds": null,
-      "description": "Initial heat flux guess [W m-2]. When < 0 (default), computed automatically as sigma * T_magma^4. Set to a positive value to prescribe a specific initial flux. Set to 0 for zero initial flux.",
+      "description": "Initial heat flux guess [W m-2]. When < 0 (default), computed automatically as sigma * T_magma^4. Set to a positive value to prescribe a specific initial flux. Set to 0 for zero initial flux. With aragog.lid_base_supply = true the initial flux is always 0.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
