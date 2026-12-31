@@ -162,7 +162,7 @@ A lid with a cold surface can open while the top cell is close to its solidus, l
 
 Any other lid without a heat profile fails only its own step, since the next atmosphere can give it one. Such a step keeps the interior of the row before, and the run stops at the third one in a row.
 
-With `interior_energetics.aragog.lid_base_supply = true` a surface that closes under a large loss gives such a lid, and the run stops with status 20. This law brings little heat to the base of a new lid, so the cover jumps from open to closed. The surface then lies $F_\mathrm{atm} / (k/d + F')$ below the solidus, with $k/d$ the conductance of the skin and $F'$ the slope of the atmosphere. Aragog has no profile for a new lid with a drop above 50 K. With the default skin of 200 W m$^{-2}$ K$^{-1}$ the limit is a loss of about $10^4$ W m$^{-2}$ at the solidus, for example under a thin atmosphere. The error names a cover of 1.
+With `interior_energetics.aragog.lid_base_supply = true` a surface that closes under a large loss gives such a lid, and the run stops with status 20. This law brings little heat to the base of a new lid, so the cover jumps from open to closed. The surface then lies $F_\mathrm{atm} / (k/d + F')$ below the solidus, with $k/d$ the conductance of the skin and $F'$ the slope of the atmosphere. Aragog has no profile for a new lid with a drop above 50 K. With the default skin of 200 W m$^{-2}$ K$^{-1}$ the limit is a loss of about $10^4$ W m$^{-2}$ at the solidus, for example under a thin atmosphere. The error names a cover of 1, the loss and the limit.
 
 ### Structure update under a lid
 
