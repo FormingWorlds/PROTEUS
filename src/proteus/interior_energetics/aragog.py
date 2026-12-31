@@ -2782,12 +2782,8 @@ class AragogRunner:
             params.solver.end_time - hf_row['Time'],
             reason,
         )
-        out = self._solve_with_retry(hf_row, interior_o, S0_entry)
-        # Booked as a step at the range that was given its whole time.
         given = snap['end_time'] - hf_row['Time']
-        surface = float(params.boundary_conditions.surface_temperature)
-        interior_o.aragog_step_progress[-1] = (float(out.dt_actual), given, surface)
-        return out, True
+        return self._solve_with_retry(hf_row, interior_o, S0_entry, outside_dt=given), True
 
     def _correct_lid_cap(self, hf_row, interior_o, S0_entry, out, snap):
         """Solve the call once more with the secant slope where the cap acted at its end.
@@ -2865,7 +2861,9 @@ class AragogRunner:
         )
         return out2
 
-    def _solve_with_retry(self, hf_row, interior_o, S0_entry=None) -> SolverOutput:
+    def _solve_with_retry(
+        self, hf_row, interior_o, S0_entry=None, *, outside_dt: float | None = None
+    ) -> SolverOutput:
         """Run aragog_solver.solve() with a failure-mode-branched retry ladder.
 
         On CVODE failure the recovery lever depends on the failure mode.
@@ -2891,6 +2889,9 @@ class AragogRunner:
         S0_entry : np.ndarray, optional
             State vector of the solver at the start of the call; the solver's
             ``_S0`` when not given.
+        outside_dt : float, optional
+            Requested interval [yr] before a start outside the lid range shortens the solve.
+            The stall check counts this call as a range step over that interval.
 
         Returns
         -------
@@ -3116,14 +3117,17 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls.
+                        surface = _surface_of_a_range_stop(solver)
+                        if outside_dt is not None:
+                            surface = float(
+                                solver.parameters.boundary_conditions.surface_temperature
+                            )
                         self._track_step_progress(
                             interior_o,
                             float(out.dt_actual),
-                            dt_requested,
+                            dt_requested if outside_dt is None else outside_dt,
                             hf_row,
-                            _surface_of_a_range_stop(solver),
+                            surface,
                         )
                         if attempt > 1:
                             log.info(
