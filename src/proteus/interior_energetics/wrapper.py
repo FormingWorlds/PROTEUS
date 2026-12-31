@@ -2184,13 +2184,13 @@ def _magma_reference(previous: pd.Series, current: dict) -> float:
     T_node = previous.get('lid_T_node', 0.0)
     if not (0 < previous.get('lid_weight', 0.0) <= 1 and 0 < T_node < np.inf):
         return T_magma
-    weight = current.get('lid_weight', np.nan)
-    if weight == 0:
+    w_new = current.get('lid_weight', np.nan)
+    if w_new == 0:
         return max(T_magma, T_node)
     T_base = previous.get('lid_T_base', 0.0)
-    if not (0 < weight <= 1 and 0 < T_base < np.inf):
+    if not (0 < w_new <= 1 and 0 < T_base < np.inf):
         return T_magma
-    return max(T_magma, weight * T_base + (1 - weight) * max(T_node, T_base))
+    return max(T_magma, w_new * T_base + (1 - w_new) * max(T_node, T_base))
 
 
 def guard_t_magma_clip(

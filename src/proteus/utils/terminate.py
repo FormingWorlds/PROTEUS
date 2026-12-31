@@ -11,6 +11,8 @@ from proteus.utils.constants import R_earth
 from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from proteus import Proteus
     from proteus.config import Config
 
@@ -55,10 +57,16 @@ def _msg_termination(msg: str):
     log.info('')
 
 
-def _report_interior_stop(handler: Proteus, code: int, message: str) -> None:
-    """Report a time or solidification stop with the outcome of the last interior call."""
-    if handler.hf_row.get('interior_converged', 0.0) == -1.0:
-        criterion = 'Solidification limit' if code == 10 else 'Target time'
+def _interior_failed(row: dict | pd.Series) -> bool:
+    """Tell if the interior solve of a helpfile row failed."""
+    return row.get('interior_converged', 0.0) == -1.0
+
+
+def _report_interior_stop(
+    handler: Proteus, code: int, message: str, criterion: str, failed: bool
+) -> None:
+    """Report a stop with ``code``, or with 21 and the criterion after a failed interior solve."""
+    if failed:
         message = f'{criterion} reached after a failed interior solve'
         UpdateStatusfile(handler.directories, 21, reason=message)
     else:
@@ -69,8 +77,14 @@ def _report_interior_stop(handler: Proteus, code: int, message: str) -> None:
 # Solidified condition
 def _check_solid(handler: Proteus) -> bool:
     log.debug('Check solidification')
-    if handler.hf_row['Phi_global'] <= handler.config.params.stop.solid.phi_crit:
-        _report_interior_stop(handler, 10, 'Planet solidified!')
+    phi_crit = handler.config.params.stop.solid.phi_crit
+    if handler.hf_row['Phi_global'] <= phi_crit:
+        failed = _interior_failed(handler.hf_row)
+        if failed and handler.finished_prev:
+            # Strict mode: a failed solve keeps the melt fraction of a solved first row.
+            first = handler.hf_all.iloc[-2]
+            failed = _interior_failed(first) or not first['Phi_global'] <= phi_crit
+        _report_interior_stop(handler, 10, 'Planet solidified!', 'Solidification limit', failed)
         return True
     return False
 
@@ -244,7 +258,8 @@ def _check_maxtime(handler: Proteus) -> bool:
     log.debug('Check maximum time')
 
     if handler.hf_row['Time'] >= handler.config.params.stop.time.maximum:
-        _report_interior_stop(handler, 13, 'Target time reached')
+        failed = _interior_failed(handler.hf_row)
+        _report_interior_stop(handler, 13, 'Target time reached', 'Target time', failed)
         return True
     return False
 

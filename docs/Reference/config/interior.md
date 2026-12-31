@@ -302,8 +302,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `tmagma_atol` | float | `20.0` | Absolute term \[K\] in the allowed rise of T_magma and T_surf, given by tmagma_atol + tmagma_rtol * T_magma_prev. When a lid opens, the magma reference accounts for the rock exposed at the new cover. The clip is off at time zero and on an impact reset. It is also off when Aragog has top_cell_dt_limit enabled, tau_drain is finite, and the step does not exceed tau_drain. Must be >= 0. |
-| `tmagma_rtol` | float | `0.02` | Relative term in the allowed rise of T_magma and T_surf. It multiplies the previous T_magma even when an opening raises the magma reference. The clip is off at time zero and on an impact reset. It is also off when Aragog has top_cell_dt_limit enabled, tau_drain is finite, and the step does not exceed tau_drain. Must be >= 0. |
+| `tmagma_atol` | float | `20.0` | Absolute term \[K\] of the largest rise of T_magma and T_surf in one step, tmagma_atol + tmagma_rtol * T_magma_prev. PROTEUS clips a larger rise (the clip on warming). For T_magma, an opening lid can raise the starting value to account for the rock exposed at the new cover. The clip is off at time zero and on an impact reset. It is also off when Aragog has top_cell_dt_limit enabled, tau_drain is finite, and the step does not exceed tau_drain. SPIDER and the dummy interior also end a step where T_magma changes by this sum (SPIDER by tmagma_atol alone at time zero). The boundary interior ends a step where T_surf changes by tmagma_atol. Must be >= 0. |
+| `tmagma_rtol` | float | `0.02` | Relative term of the same limits (see tmagma_atol) \[1\]. It multiplies the previous T_magma, also when an opening lid raises the starting value. Must be >= 0. |
 | `tmagma_tides_step` | float | `10.0` | SPIDER only: maximum change in T_magma per call \[K\] while tides heat a layer by more than 1e-10 W/kg. The smaller of this limit and the limit from tmagma_atol and tmagma_rtol applies. Must be >= 0. |
 
 **Ultra-thin boundary layer**
