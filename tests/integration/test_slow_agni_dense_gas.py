@@ -101,6 +101,15 @@ def _own_law(fluid, gas, temp, p):
     return size / u, kt * 2 * h / size / (pressure(u + h) - pressure(u - h))
 
 
+def _own_factors(fluid, atmos):
+    """Scattering factor and squared refractive index of N2 in each layer, from `_own_law`."""
+    alpha, king = 1.7403e-30, 1.035268  # [m3], [1]
+    layers = zip(np.array(atmos.tmp), np.array(atmos.p))
+    volume, s0 = np.array([_own_law(fluid, 'N2', t, p) for t, p in layers]).T
+    y = 4 * np.pi / 3 * alpha / volume
+    return (s0 + king - 1) / king / (1 - y) ** 4, (1 + 2 * y) / (1 - y)
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_dense_nitrogen_and_carbon_dioxide_follow_their_equations_of_state(
@@ -149,6 +158,7 @@ def _structure_figure(fluid):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_hot_nitrogen_follows_its_second_virial_coefficient(fluid):
     """B of N2 at 1,500 to 3,000 K, the first correction to the ideal gas law, is within
     4 cm3/mol of the values of Hellmann et al. (2026). An ideal gas has B = 0."""
@@ -162,6 +172,7 @@ def test_hot_nitrogen_follows_its_second_virial_coefficient(fluid):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_hot_and_deep_gas_stays_near_other_descriptions(fluid, validation_plot):
     """A guard against a wrong extension: S(0) of N2, CO, CO2 and H2O at 2,500 K and 10,000 to
     100,000 bar, and of CO at 1,000 to 2,500 K and 1,000 to 100,000 bar, within 10 %. The last
@@ -201,6 +212,7 @@ def _miss_figure(fluid, rows):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_gas_colder_than_the_floor_has_a_known_miss(fluid):
     """AGNI takes the values at 700 K for colder gas. CO2 at 550 to 650 K and 50 to 300 bar then
     stays within 7 %, and at 500 K the miss is up to 14 %. CO at 600 K above 1,000 bar is up to
@@ -215,6 +227,21 @@ def test_gas_colder_than_the_floor_has_a_known_miss(fluid):
         part = miss[[r[0] == gas and r[1] in temps for r in rows]]
         assert part.size == states
         assert low < part.min() and part.max() < high
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_steam_near_its_critical_point_has_a_known_miss(fluid):
+    """S(0) of steam at 900 to 1,200 K and 100 to 8,000 bar is within 7 % of the reference
+    equation of water, and at 800 K within 13 %. At 700 K, near the critical point at 647 K and
+    221 bar, it is 55 % too low at 300 bar and 10 to 16 % off at other pressures."""
+    rows = _reference('S0', 'wagner2002')
+    miss = _misses(fluid, rows).reshape(5, 5)  # 700, 800, 900, 1000 and 1200 K
+    assert [row[1] for row in rows[::5]] == [700, 800, 900, 1000, 1200]
+    assert np.max(np.abs(miss[2:])) < 7 < np.max(np.abs(miss[1])) < 13
+    others = np.abs(np.delete(miss[0], 1))
+    assert rows[1][2] == 300 and -56 < miss[0, 1] < -54
+    assert 9 < others.min() and others.max() < 16
 
 
 @pytest.mark.physics_invariant
@@ -241,7 +268,6 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
     1 / (1 + 0.83 tau), within 1 %. The depth tau sums the scattering of each layer times the
     factor f and over the squared refractive index n2. All gas is at 3500 K, as light from colder
     layers would add to the share. At 10,000 bar 1.7 times more light leaves."""
-    n2_alpha, n2_king = 1.7403e-30, 1.035268  # [m3], [1]
     share = {on: [] for on in (False, True)}
     exact = {on: [] for on in (False, True)}
     pressures = (10.0, 100.0, 1000.0, 10000.0)  # [bar]
@@ -252,13 +278,9 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
                 assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
                 mass = np.array(atmos.layer_σ)  # [kg m-2]
-                temp, p = np.array(atmos.tmp), np.array(atmos.p)
+                f, n2 = _own_factors(fluid, atmos) if on else (1, 1)
+                mass = mass * f / n2
                 short, long = _band_limits(atmos)
-            if on:
-                volume, s0 = np.array([_own_law(fluid, 'N2', t, x) for t, x in zip(temp, p)]).T
-                y = 4 * np.pi / 3 * n2_alpha / volume
-                f = (s0 + n2_king - 1) / n2_king / (1 - y) ** 4
-                mass = mass * f * (1 - y) / (1 + 2 * y)
             share[on].append(up[0] / up[-1])
             waves = [np.linspace(short[b], long[b], 5001) for b in range(N_DARK)]
             kappa = np.array([_average('N2', wl, _planck(wl, T_STAR)) for wl in waves])
@@ -293,6 +315,7 @@ def _share_figure(pressures, share, exact):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 def test_the_second_gas_array_acts_in_each_layer(fluid):
     """SOCRATES takes the amounts for scattering from the second gas array, layer by layer. The
     test sets the factors 0.25 and 0.75 in alternate layers by hand. In gas that only scatters the
@@ -322,9 +345,9 @@ def test_the_second_gas_array_acts_in_each_layer(fluid):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
+def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen(fluid):
     """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam with the
-    cosine c of the zenith angle, the 2-stream equations (PIFM80) let the share
+    cosine c = 0.5 of the zenith angle, the 2-stream equations (PIFM80) let the share
     [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The depth tau has the
     scattering factor of dense gas, so more light gets through 10,000 bar than without it. The
     refractive index is not in tau: with it tau would be 14 % smaller."""
@@ -334,14 +357,16 @@ def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
         with _atmosphere(
             {'N2': 1.0}, 10000.0, 2500.0, state={'F_ins': 1000.0}, **options
         ) as atmos:
+            atmos.zenith_degrees = 60.0
             assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
             down = np.array(atmos.band_d_sw)
             bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
             mass = np.array(atmos.layer_σ)  # [kg m-2]
-            mass = mass * np.array(atmos.scatter_fac)
+            f, n2 = _own_factors(fluid, atmos) if on else (np.ones(1), np.ones(1))
+            mass = mass * f
             tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
-            c = np.cos(np.radians(atmos.zenith_degrees))
-            assert (np.max(atmos.refract_sq) > 1.2) == on
+            c = 0.5
+            assert (np.max(n2) > 1.2) == on
         assert bands.size >= 3 and tau.min() > 100 and down[0, bands].min() > 1
         share[on] = down[-1, bands] / down[0, bands]
         exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
@@ -350,7 +375,7 @@ def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
 
 
 @pytest.mark.physics_invariant
-def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch, caplog):
+def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch):
     """`run_agni` solves N2 with 20,000 bar at a ground of 2500 K. The net flux is the same at
     every level, and with both options the heat loss is larger. The gas between 100 and 20,000 bar
     is hotter than 700 K, so there is no warning. S2 that is too cold for a refractive index stops
@@ -372,7 +397,7 @@ def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch, caplo
         np.testing.assert_allclose(net, net[0], atol=0.5, rtol=1e-2)
         loss[on] = net[0]
     assert 1.05 * loss[False] < loss[True] < 5 * loss[False]
-    assert 'dense gas law' not in caplog.text
+    assert agni_mod._DENSE_WARNED == set()
     with pytest.raises(RuntimeError, match='S2.*T=.*p='):
         with _atmosphere(
             {'S2': 1.0}, 1e5, 1000.0, np.full(len(start), 1000.0), **options, **SWITCHES

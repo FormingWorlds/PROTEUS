@@ -1,5 +1,6 @@
 # Structure factor S(0) = k_B T (dn/dp)_T [1] at a temperature [K] and a pressure [bar], and second virial coefficient B [cm3 mol-1].
 # span2000: Span et al. (2000), 10.1063/1.1349047, and span1996: Span & Wagner (1996), 10.1063/1.555991, both from CoolProp 8.2.0 by central differences of the density over 0.1 % in pressure.
+# wagner2002: Wagner & Pruss (2002), 10.1063/1.1461829, from CoolProp 8.2.0 in the same way.
 # zaug2013: Monte Carlo runs with 500 molecules and the pair interaction of Zaug et al. (2013), 10.1021/jp401510m, p. 5678. The spread of repeated runs is at most 3.8 %.
 # belonoshko1992: Belonoshko & Saxena (1992), 10.1016/0016-7037(92)90157-E, Eqs. 3 and 4, Tables 1 and 2. zhang2009: Zhang & Duan (2009), 10.1016/j.gca.2009.01.021, Eqs. 8 to 11, Tables 3 and 4.
 # hellmann2026: Hellmann, Garberoglio & Harvey (2026), arXiv:2607.24634, Eq. 15, Table 2.
@@ -183,3 +184,28 @@ hellmann2026,N2,B,1500,,31.363
 hellmann2026,N2,B,2000,,31.905
 hellmann2026,N2,B,2500,,31.821
 hellmann2026,N2,B,3000,,31.498
+wagner2002,H2O,S0,700,100,1.324
+wagner2002,H2O,S0,700,300,4.8745
+wagner2002,H2O,S0,700,1000,0.57319
+wagner2002,H2O,S0,700,3000,0.17431
+wagner2002,H2O,S0,700,8000,0.07613
+wagner2002,H2O,S0,800,100,1.159
+wagner2002,H2O,S0,800,300,1.7016
+wagner2002,H2O,S0,800,1000,1.1949
+wagner2002,H2O,S0,800,3000,0.25351
+wagner2002,H2O,S0,800,8000,0.096933
+wagner2002,H2O,S0,900,100,1.0899
+wagner2002,H2O,S0,900,300,1.3159
+wagner2002,H2O,S0,900,1000,1.4215
+wagner2002,H2O,S0,900,3000,0.34672
+wagner2002,H2O,S0,900,8000,0.12028
+wagner2002,H2O,S0,1000,100,1.0538
+wagner2002,H2O,S0,1000,300,1.1704
+wagner2002,H2O,S0,1000,1000,1.274
+wagner2002,H2O,S0,1000,3000,0.43567
+wagner2002,H2O,S0,1000,8000,0.14561
+wagner2002,H2O,S0,1200,100,1.0193
+wagner2002,H2O,S0,1200,300,1.0545
+wagner2002,H2O,S0,1200,1000,1.0573
+wagner2002,H2O,S0,1200,3000,0.55179
+wagner2002,H2O,S0,1200,8000,0.19984

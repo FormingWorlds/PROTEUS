@@ -35,11 +35,13 @@ def valid_scatter_missing_gases(instance, attribute, value):
 
 
 def valid_dense_gas(instance, attribute, value):
-    """Refuse agni.dense_scattering without AGNI and rayleigh = true, and both dense gas options with the grey-gas scheme or without AGNI."""
+    """Refuse agni.dense_scattering unless AGNI runs with rayleigh = true, and refuse both dense gas options without AGNI or with the grey-gas scheme."""
     agni = instance.agni
     bands = instance.module == 'agni' and str(agni.spectral_file).lower() != 'greygas'
     if agni.dense_scattering and not (bands and value):
-        raise ValueError('dense_scattering requires AGNI with rayleigh = true')
+        raise ValueError(
+            'dense_scattering requires AGNI with a spectral file and rayleigh = true'
+        )
     if agni.refraction and not bands:
         raise ValueError('refraction requires AGNI with a spectral file')
 

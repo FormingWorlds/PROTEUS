@@ -14509,7 +14509,7 @@
         "agni",
         "module"
       ],
-      "doc": "Refuse agni.dense_scattering without AGNI and rayleigh = true, and both dense gas options with the grey-gas scheme or without AGNI."
+      "doc": "Refuse agni.dense_scattering unless AGNI runs with rayleigh = true, and refuse both dense gas options without AGNI or with the grey-gas scheme."
     },
     {
       "validator": "valid_janus",
