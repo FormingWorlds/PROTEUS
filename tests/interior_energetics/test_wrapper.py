@@ -8538,10 +8538,12 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
         ),
     )
     hf_row.update(lid_F_predicted=1928.0, lid_slope_applied=5.0, lid_slope_source=2)
+    hf_row['lid_slope_guard'], interior_o.lid_started_outside = 2, True
     _remelt_aragog(config, {'output': str(tmp_path), 'spider_eos_dir': ''}, hf_row, interior_o)
     # The next column stands on the molten surface: no flux of the lid step is left to compare.
     assert hf_row['lid_F_predicted'] == hf_row['lid_slope_applied'] == 0.0
-    assert hf_row['lid_slope_source'] == 0
+    assert hf_row['lid_slope_source'] == hf_row['lid_slope_guard'] == 0
+    assert not interior_o.lid_started_outside
     # The lid columns are those of the re-melted state, so the atmosphere of the impact
     # iteration sees the molten surface, not the lid of the cooled mantle.
     from proteus.atmos_clim.common import lid_acts, lid_boundary

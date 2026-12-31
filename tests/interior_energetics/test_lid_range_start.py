@@ -139,6 +139,29 @@ def test_a_step_below_the_shortest_one_keeps_its_length():
     assert got['lid_range_heat'] == pytest.approx(-100.0 * AREA * 20.0 * secs_per_year)
 
 
+@pytest.mark.physics_invariant
+def test_the_heat_error_is_the_lost_heat_minus_the_loss_at_the_flux_of_the_column():
+    """The row of a step that ends at an impact is 5e-6 yr longer than the solve: its error is the
+    900 W/m2 of the solve minus 1000 W/m2 over the length of the row."""
+    runner, interior, row = _step(1481.0)
+    interior.t_next_impact = AGE + SHORTEST + 5.0e-6
+    time, got = runner.run_solver(row, interior, {}, write_data=False)
+    years = time - AGE
+    assert time == interior.t_next_impact and years > SHORTEST + 4.0e-6
+    loss = -got['step_dE_F_int_J'] - 1000.0 * AREA * years * secs_per_year
+    assert got['lid_range_heat'] == pytest.approx(loss, rel=1e-11)
+
+
+def test_a_short_step_without_a_row_is_no_start_outside():
+    """A failure after the solve discards the short step, so the next call can take one again."""
+    runner, interior, row = _step(1481.0)
+    with patch.object(AragogRunner, '_build_helpfile_output', side_effect=ValueError('no row')):
+        with pytest.raises(ValueError, match='no row'):
+            runner.run_solver(row, interior, {}, write_data=False)
+    assert len(interior.aragog_solver.solves) == 2
+    assert not interior.lid_started_outside
+
+
 def test_the_short_step_is_not_repeated_with_a_secant():
     """The repeat for the cap of the lid goes back to the length of the first solve, so the short
     step has none."""
@@ -280,10 +303,26 @@ def test_the_run_reports_the_sum_of_the_sizes_in_percent_of_the_heat_lost(errors
 def test_a_planet_without_a_known_heat_loss_reports_no_percentage(flow, caplog):
     """A net gain, no exchange or an unknown one has no share; the heat in J is still named."""
     with caplog.at_level(logging.WARNING):
-        wrapper.summarise_lid_range(_history([-2.0e26], [flow]))
+        wrapper.summarise_lid_range(_history([0.0, -2.0e26], [0.0, flow]))
     (text,) = [r.getMessage() for r in caplog.records]
     assert '2e+26 J' in text
     assert 'nan %' in text
+
+
+@pytest.mark.parametrize(
+    ('heat', 'flow', 'size'),
+    [
+        ([-2.0e26, 0.0], [-1.0e30, float('nan')], '2e+26 J'),
+        ([-2.0e26, float('nan')], [-1.0e30, -1.0e30], 'nan J'),
+    ],
+    ids=['loss', 'error'],
+)
+def test_an_unknown_value_beside_known_ones_is_not_left_out(heat, flow, size, caplog):
+    """A sum over the known rows alone would look like a complete one."""
+    with caplog.at_level(logging.WARNING):
+        wrapper.summarise_lid_range(_history(heat, flow))
+    (text,) = [r.getMessage() for r in caplog.records]
+    assert size in text and 'nan %' in text
 
 
 @pytest.mark.parametrize(
