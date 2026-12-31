@@ -7,7 +7,8 @@ a hot surface emits there would cross the atmosphere unscattered. PHOENIX spectr
 temperature of the star, and changes neither the stellar spectrum nor the spectral file.
 
 `add_missing_gases` sets the coefficients of 5 gases that SOCRATES leaves at 0 and corrects the
-one of methane. It runs after `fill_dark_bands`, which writes the methane of the dark bands too.
+one of methane. It runs after `fill_dark_bands`, so that the methane correction also covers the
+dark bands that this function fills.
 """
 
 from __future__ import annotations
@@ -250,13 +251,16 @@ def mass_scattering(gas: str, wl):
 def _band_weights(star_file, basic, t_star):
     """Yield wavelengths [m] and normalised trapezoid weights for each band.
 
-    The weight is the stellar spectrum in the part of the band that it covers. SOCRATES also
-    counts the rest of such a band, with a weight that rises from 0 at the band edge. A band
+    The weight is the spectrum in `star_file` in the part of the band that it covers. A band
     without stellar power uses the Planck function at t_star [K]. `basic` holds the band
     limits [m].
+
+    SOCRATES averages the other gases over the whole band: its weight rises from 0 at the band
+    edge to the first value of the spectrum, and beyond the last value it is sunlight. It gets
+    the spectrum from AGNI on equal steps of log wavelength, so a narrow line can differ.
     """
     wave_nm, flux = np.loadtxt(star_file, ndmin=2, unpack=True)
-    wave, first = np.unique(wave_nm / 1e9, return_index=True)  # [m]; AGNI keeps the first too
+    wave, first = np.unique(wave_nm, return_index=True)  # AGNI keeps the first value too
     if (
         wave.size < 2
         or not np.all(np.diff(wave_nm) >= 0)
@@ -265,20 +269,22 @@ def _band_weights(star_file, basic, t_star):
     ):
         raise ValueError(f'Invalid stellar spectrum in {star_file}')
     flux = np.maximum(flux[first], 0)  # AGNI raises negative flux to almost 0
-    for lo, hi in np.column_stack((basic.wavelength_short, basic.wavelength_long)):
+    # Rounded in nm, a band limit equals the same number in the star file bit for bit.
+    limits = np.round(np.column_stack((basic.wavelength_short, basic.wavelength_long)) * 1e9, 9)
+    for lo, hi in limits:
         if not 0 < lo < hi < np.inf:
-            raise ValueError(f'Invalid wavelength limits {lo}, {hi} m')
+            raise ValueError(f'Invalid wavelength limits {lo}, {hi} nm')
         left, right = max(lo, wave[0]), min(hi, wave[-1])
         # A star file can have 2 points per band, too few for a mean of wl**-4.
         wl = np.union1d(np.geomspace(left, right, 513), wave[(wave > left) & (wave < right)])
         w = np.interp(wl, wave, flux)
         if left >= right or not w.any():
             wl = np.geomspace(lo, hi, 513)
-            w = planck_weights(wl, t_star)
+            w = planck_weights(wl / 1e9, t_star)
         # Each interval contributes half its width to each endpoint. Dividing by the largest
         # weight first keeps the products of a very faint star above 0.
         weights = w / w.max() * (np.diff(wl, prepend=wl[0]) + np.diff(wl, append=wl[-1]))
-        yield wl, weights / weights.sum()
+        yield wl / 1e9, weights / weights.sum()
 
 
 def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
@@ -298,6 +304,8 @@ def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
     RuntimeError
         The spectral file holds 1 gas alone, a gas has no unique index, a coefficient
         is invalid or the SOCRATES table does not retain the coefficients.
+    ValueError
+        The stellar spectrum, a band limit or the temperature is not valid.
     """
     names = list(atmos.gas_soc_names)
     gases = sorted(set(names).intersection(_DISPERSION))

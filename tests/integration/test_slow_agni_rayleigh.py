@@ -28,7 +28,7 @@ from proteus.config import read_config_object
 from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.coupler import set_directories
 from proteus.utils.data import download_spectral_file
-from tests.atmos_clim.test_rayleigh import CO_MEASURED, from_polarisability
+from tests.helpers._rayleigh_reference import CO_MEASURED, from_polarisability
 
 RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 pytestmark = [

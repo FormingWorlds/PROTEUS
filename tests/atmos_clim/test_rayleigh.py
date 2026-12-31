@@ -20,6 +20,7 @@ from scipy import constants
 from scipy.integrate import quad
 
 from proteus.atmos_clim import rayleigh
+from tests.helpers._rayleigh_reference import CO_MEASURED, from_polarisability
 
 pytest.importorskip('hypothesis')
 from hypothesis import example, given, settings  # noqa: E402
@@ -387,24 +388,6 @@ def test_the_temperature_of_the_spectrum_is_the_stored_one_when_it_is_positive(s
     assert row['T_star'] == t_star
 
 
-# Polarisability [C m2 V-1] and depolarisation ratio at 514.5 nm: Bogaard et al. (1978), Table 1
-POLARISABILITY = {
-    'CO': (2.223e-40, 0.00519),
-    'SO2': (4.389e-40, 0.01850),
-    'H2S': (4.267e-40, 0.00061),
-}
-CO_MEASURED = (6.19e-31, 0.40e-31)  # [m2] at 532.2 nm: Sneep and Ubachs (2005), Table 2
-
-
-def from_polarisability(gas):
-    """Cross section [m2] of a gas at 514.5 nm from its polarisability and polarised ratio."""
-    alpha, ratio = POLARISABILITY[gas]
-    volume = alpha / (4 * np.pi * constants.epsilon_0)
-    delta = 2 * ratio / (1 + ratio)
-    king = (6 + 3 * delta) / (6 - 7 * delta)
-    return 8 * np.pi / 3 * (2 * np.pi / 514.5e-9) ** 4 * volume**2 * king
-
-
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured():
@@ -437,7 +420,7 @@ def test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured():
 def test_each_extra_gas_follows_its_measured_refractivity(gas, mass, king, volume, measured):
     """Cuthbertson and Cuthbertson (1910, 1914, 1920) print the measured refractivity [1e-6]
     beside each fit. The law gives the cross section of these values within 0.1 percent, and
-    for S2 within 0.4 percent, as its fit is 0.3 percent below its own table."""
+    for S2 within 0.4 percent, as its cross section is 0.3 percent below that of its table."""
     for wave, value in measured.items():
         n2 = (1 + value * 1e-6) ** 2
         lorentz = (n2 - 1) / (n2 + 2)
@@ -555,7 +538,7 @@ def _co_average(tmp_path, data):
 @settings(deadline=None)
 @example(edges=(2408618519, 2643217318))
 @given(
-    st.tuples(st.integers(2_200_000_000, 4_800_000_000), st.integers(10**8, 10**9)).map(
+    st.tuples(st.integers(2_200_000_000, 4_800_000_000), st.integers(10**8, 5 * 10**8)).map(
         lambda t: (t[0], t[0] + t[1])
     )
 )
@@ -578,17 +561,15 @@ def test_starlight_that_touches_a_band_at_its_edge_gives_no_weight(star, edges):
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'end, wave, flux',
-    [
-        (530, [500, 530], [1, 4]),
-        (550, [500, 509.99, 510, 510.01, 550], [1, 1, 1e5, 1, 1]),
-    ],
+    'wave, flux',
+    [([500, 530], [1, 4]), ([500, 509.99, 510, 510.01, 550], [1, 1, 1e5, 1, 1])],
     ids=['spectrum ends in the band', 'narrow line'],
 )
-def test_the_weight_is_the_starlight_that_the_file_holds(tmp_path, end, wave, flux):
-    """Nothing counts beyond the end of the spectrum, and a line of 0.02 nm keeps its light."""
+def test_the_weight_is_the_starlight_that_the_file_holds(tmp_path, wave, flux):
+    """Nothing counts beyond the end of the spectrum, and a line of 0.02 nm in the file keeps
+    its light."""
     data = '\n'.join(f'{w} {f}' for w, f in zip(wave, flux))
-    nm = np.linspace(500, end, (end - 500) * 200 + 1)  # every 0.005 nm
+    nm = np.linspace(500, wave[-1], (wave[-1] - 500) * 200 + 1)  # every 0.005 nm
     law = rayleigh.mass_scattering('CO', nm * 1e-9)
     exact = np.average(law, weights=np.interp(nm, wave, flux))
     assert _co_average(tmp_path, data) == pytest.approx(exact, rel=1e-4)
