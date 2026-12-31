@@ -194,7 +194,7 @@ def _setup(tmp_path, boundary, supply, kept=0.25, ic=1, floor=1.0e-6):
     config.interior_energetics.kappah_floor = floor
     config.atmos_clim.surface_d, config.atmos_clim.surface_k = 0.01, 1.0
     hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
-    hf_row.update(R_core=3.48e6, F_atm=1.45e7)
+    hf_row.update(R_core=3.48e6, F_atm=1.45e7, T_surf=1712.0)
     interior_o.ic = ic
     built = []
 
@@ -221,6 +221,15 @@ def test_aragog_gets_the_law_and_the_retention_when_the_law_is_on(tmp_path):
     kwargs = _setup(tmp_path, _WithLaw, supply=True, kept=0.25)
     assert (kwargs['lid_base_supply'], kwargs['lid_crystal_retention']) == (True, 0.25)
     assert kwargs['lid_mush_base'] is True
+
+
+@pytest.mark.parametrize('ic', [1, 2], ids=['new run', 'resume'])
+def test_the_solver_is_set_up_with_the_flux_of_the_row(tmp_path, ic):
+    """A resume with the law starts from the flux of its last row, not from 0. The 0 of a new run
+    is in the row itself."""
+    kwargs = _setup(tmp_path, _WithLaw, supply=True, ic=ic)
+    assert kwargs['outer_boundary_value'] == pytest.approx(1.45e7, rel=1e-15)
+    assert kwargs['surface_temperature'] == 1712.0
 
 
 @pytest.mark.parametrize(
@@ -258,13 +267,18 @@ def test_an_aragog_without_the_law_stops_the_run_when_the_law_is_on(tmp_path):
     assert 'fwl-aragog' in str(err.value)
 
 
-@pytest.mark.parametrize(('supply', 'want'), [(True, 1.65e5), (False, 1.45e7)])
-def test_the_initial_calls_take_the_flux_of_the_atmosphere_with_the_law(supply, want):
-    """The solver reads its boundary at the reset, so the flux of the row must be there before."""
-    bc = SimpleNamespace(outer_boundary_value=1.45e7)
+@pytest.mark.parametrize(
+    ('supply', 'want'), [(True, (1.65e5, 1712.0)), (False, (1.45e7, None))], ids=['on', 'off']
+)
+def test_the_initial_calls_take_the_atmosphere_with_the_law(supply, want):
+    """The solver reads its boundary at the reset, so the flux and the surface temperature of the
+    row must be there before. The flux alone would cover hot melt below a warm skin with a lid."""
+    bc = SimpleNamespace(outer_boundary_value=1.45e7, surface_temperature=None)
     solver, seen = MagicMock(solution=None, lid_structure_change=(0.0, 0.0)), []
     solver.parameters.boundary_conditions = bc
-    solver.reset.side_effect = lambda: seen.append(bc.outer_boundary_value)
+    solver.reset.side_effect = lambda: seen.append(
+        (bc.outer_boundary_value, bc.surface_temperature)
+    )
     interior_o = SimpleNamespace(
         ic=1, aragog_solver=solver, tides=None, _last_entropy=None, remelt_pending_reset=False
     )
@@ -275,9 +289,10 @@ def test_the_initial_calls_take_the_flux_of_the_atmosphere_with_the_law(supply, 
         patch.object(AragogRunner, 'update_structure'),
         patch.object(AragogRunner, '_refresh_entropy_eos'),
     ):
-        AragogRunner._apply_structure_update(config, {'F_atm': 1.65e5}, interior_o, 0.0)
+        row = {'F_atm': 1.65e5, 'T_surf': 1712.0}
+        AragogRunner._apply_structure_update(config, row, interior_o, 0.0)
     assert seen == [want]
-    assert bc.outer_boundary_value == want
+    assert (bc.outer_boundary_value, bc.surface_temperature) == want
 
 
 @pytest.mark.parametrize(

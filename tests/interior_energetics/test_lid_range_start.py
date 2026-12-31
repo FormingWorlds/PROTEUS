@@ -291,6 +291,27 @@ def test_a_surface_that_goes_back_and_forth_is_a_stall(moves):
     assert len(going.aragog_step_progress) == 200
 
 
+@pytest.mark.parametrize(
+    'window',
+    [
+        [(0.01, 1.0e7, 1500.0)] + [(200.0, 200.0)] * 198,
+        [(200.0, 200.0)] * 174 + [(0.01, 1.0e6, 1500.0 * COLDER**n) for n in range(25)],
+    ],
+    ids=['full steps after a long one', 'closure after short full steps'],
+)
+def test_a_long_step_that_ends_early_does_not_outweigh_the_full_ones(window):
+    """Each step counts alike in the long window. A closure ends a step of 1e7 yr after 0.01 yr,
+    and the next 198 steps of 200 yr run in full: only 0.4 percent of the sum of the years, but
+    99 percent of the steps. 1 full step of 10 yr in 200 does not save a run that stands still."""
+    from proteus.interior_energetics.aragog import InteriorStalledError
+
+    assert sum(row[0] for row in window) < 0.01 * sum(row[1] for row in window)
+    assert len(_short_steps([1090.0], window=window).aragog_step_progress) == 200
+    still = [(10.0, 10.0)] + [(0.01, 1000.0, 1500.0)] * 198
+    with pytest.raises(InteriorStalledError, match=r'last 200 steps.*0\.501% of a step'):
+        _short_steps([1500.0], window=still)
+
+
 def test_short_steps_that_end_at_another_event_are_a_stall(caplog):
     """The 20th short step in a row stops the run, also after 30 full steps, and each one gives
     a warning."""
