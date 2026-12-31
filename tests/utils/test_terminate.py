@@ -501,6 +501,30 @@ def test_check_maxtime_triggers(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('outcome', 'code'),
+    [(None, 13), (1.0, 13), (0.0, 13), (-1.0, 21)],
+    ids=['no-record', 'solved', 'no-outcome', 'failed'],
+)
+def test_the_stop_time_in_a_row_with_a_failed_interior_solve_is_an_error(
+    monkeypatch, patch_statusfile, outcome, code
+):
+    """A run stops at its stop time in any case. It is complete only when the interior solved the
+    last step; after a failed solve that row holds the interior of an earlier time."""
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+    h = _handler(_cfg())
+    h.loops['total'] = 3
+    if outcome is not None:
+        h.hf_row['interior_converged'] = outcome
+    h.hf_row['Time'] = 99.0
+    assert terminate.check_termination(h) is False
+    assert patch_statusfile == []
+    h.hf_row['Time'] = 100.0
+    assert terminate.check_termination(h) is True
+    assert [c for _, c in patch_statusfile] == [code]
+
+
+@pytest.mark.unit
 def test_check_mintime_blocks_until_min_elapsed(patch_statusfile):
     """Minimum time: exit is blocked and status 1 written if finished early."""
     cfg = _cfg()
