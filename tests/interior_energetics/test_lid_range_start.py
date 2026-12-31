@@ -217,53 +217,88 @@ COLDER, WARMER = 1.0 - LID_SURFACE_RANGE[0], 1.0 + LID_SURFACE_RANGE[1]
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'moves',
-    [[COLDER] * 60, [WARMER] * 60, [COLDER] * 6 + [WARMER] * 13],
-    ids=['cools', 'warms', 'turns once'],
-)
-def test_a_surface_that_moves_through_its_range_is_no_stall(moves, caplog):
+@pytest.mark.parametrize('move', [COLDER, WARMER], ids=['cools', 'warms'])
+def test_a_surface_that_moves_through_its_range_is_no_stall(move, caplog):
     """A new lid cools through its range in 0.01 yr of a step of 1000 yr. The next atmosphere then
-    starts at the new surface, so a row of such steps is progress. With 1 turn the 20 surfaces
-    still span 7.5 percent, the least that 20 steps can span. No step gives a warning."""
-    surfaces = 1500.0 * np.cumprod([1.0, *moves])
+    starts at the new surface, so a row of such steps is progress. 130 of them cool a surface
+    from 1500 K to 292 K or warm it from 700 K to 1523 K, and none gives a warning."""
+    surfaces = (1500.0 if move < 1.0 else 700.0) * move ** np.arange(131.0)
+    assert surfaces.min() > 290.0 and surfaces.max() < 1530.0
     interior = _short_steps(surfaces)
-    assert np.ptp(surfaces[-20:]) > 0.074 * surfaces[-20:].max()
     assert interior.aragog_step_progress[-1] == (0.01, 1000.0, pytest.approx(surfaces[-1]))
-    assert len(interior.aragog_step_progress) == 20
+    assert len(interior.aragog_step_progress) == 131
     assert 'of the interval this step asked for' not in caplog.text
 
 
-def test_a_few_stops_at_the_range_do_not_count_against_the_other_steps():
+@pytest.mark.parametrize('place', [0, 10, 19])
+def test_one_short_step_of_another_kind_among_range_stops_is_no_stall(place):
+    """A cooling lid can meet 1 other event. The 20 steps then cover 0.001 percent of the time,
+    but only 1 of them is short for another reason than the range."""
+    surfaces = 1500.0 * COLDER ** np.arange(19.0)
+    interior = _short_steps(surfaces[:place])
+    interior = _short_steps([1300.0], at_range=False, window=interior.aragog_step_progress)
+    interior = _short_steps(surfaces[place:], window=interior.aragog_step_progress)
+    window = interior.aragog_step_progress
+    assert len(window) == 20 and window[place] == (0.01, 1000.0)
+
+
+def test_stops_at_the_range_do_not_count_among_the_other_steps():
     """17 steps of 11 yr cover 1.1 percent of the time they ask for, above the limit of 1 percent.
-    With 3 stops at the range, whose surfaces lie close together, the share is the same. 3 such
-    steps that end at another event bring it to 0.94 percent."""
+    3 stops at the range do not change that. 3 such steps that end at another event bring the
+    share to 0.94 percent, also with 30 stops at the range between them and the 17 steps."""
     from proteus.interior_energetics.aragog import InteriorStalledError
 
     surfaces, others = [1500.0, 1481.0, 1463.0], [(11.0, 1000.0)] * 17
     assert _short_steps(surfaces, window=others).aragog_step_progress[:17] == others
-    with pytest.raises(InteriorStalledError, match='stopping at it'):
-        _short_steps(surfaces, at_range=False, window=others)
+    between = [(0.01, 1000.0, 1500.0 * COLDER**n) for n in range(30)]
+    for window in (others, others + between):
+        assert len(
+            _short_steps(surfaces[:2], at_range=False, window=window).aragog_solver.solves
+        )
+        with pytest.raises(InteriorStalledError, match='last 20 steps.*stopping at it'):
+            _short_steps(surfaces, at_range=False, window=window)
 
 
 @pytest.mark.parametrize(
-    'at_range, message',
-    [(True, 'between 1475.* and 1500.* K'), (False, 'stopping at it')],
-    ids=['back and forth', 'at another event'],
+    'moves',
+    [
+        [COLDER, WARMER, WARMER],
+        [COLDER] * 20 + [WARMER] * 42,
+        [COLDER] * 9 + [WARMER] * 10 + [None],
+    ],
+    ids=['narrow', 'wide and slow', 'with another step in each turn'],
 )
-def test_short_steps_that_leave_the_surface_in_place_are_a_stall(at_range, message, caplog):
-    """An atmosphere that sends the surface back after each stop holds the run at the same age:
-    the 20th step stops it, as it does for steps that end at another event."""
+def test_a_surface_that_goes_back_and_forth_is_a_stall(moves):
+    """An atmosphere that sends the surface back holds the run at the same age. The run stops at
+    step 200, whatever the size and the length of the cycle: 200 stops in 1 direction would cool
+    the surface 12 times or warm it 3.3 times. Steps that cover 2 percent carry the run on."""
     from proteus.interior_energetics.aragog import InteriorStalledError
 
-    surfaces = 1500.0 * np.cumprod([1.0, *[COLDER, WARMER, WARMER] * 7])[:20]
-    assert np.ptp(surfaces) < 0.02 * surfaces.max()
-    _short_steps(surfaces[:19], at_range=at_range)
-    assert ('of the interval this step asked for' in caplog.text) != at_range
-    with pytest.raises(InteriorStalledError, match=message):
-        _short_steps(surfaces, at_range=at_range)
-    # steps that cover 2 percent of the time asked for carry the run on
-    assert len(_short_steps(surfaces, 20.0, at_range).aragog_step_progress) == 20
+    def entries(number, years):
+        surface, rows = 1500.0, []
+        for n in range(number):
+            move = moves[n % len(moves)]
+            rows.append((years, 1000.0) if move is None else (years, 1000.0, surface))
+            surface *= move or 1.0
+        return rows
+
+    assert COLDER**200 < 1 / 12 and WARMER**200 > 3.3
+    window = entries(199, 0.01)
+    assert len(_short_steps([1490.0], window=window[1:]).aragog_step_progress) == 199
+    with pytest.raises(InteriorStalledError, match='last 200 steps.*between .* and .* K'):
+        _short_steps([1490.0], window=window)
+    going = _short_steps([1490.0], years=20.0, window=entries(400, 20.0))
+    assert len(going.aragog_step_progress) == 200
+
+
+def test_short_steps_that_end_at_another_event_are_a_stall(caplog):
+    """The 20th short step in a row stops the run, and each one gives a warning."""
+    from proteus.interior_energetics.aragog import InteriorStalledError
+
+    _short_steps([1500.0] * 19, at_range=False)
+    assert caplog.text.count('of the interval this step asked for') == 19
+    with pytest.raises(InteriorStalledError, match='last 20 steps.*stopping at it'):
+        _short_steps([1500.0] * 20, at_range=False)
 
 
 def test_a_refused_lid_of_another_kind_gets_no_short_step():

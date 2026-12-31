@@ -855,10 +855,10 @@ def test_resolve_takes_the_secant_from_the_start_of_the_call():
 def test_a_resolve_keeps_one_stall_window_entry_per_step():
     """The re-solve of the corrector runs the step again from its start: the stall window holds
     the entry of the re-solve only, not also the one of the discarded first solve."""
-    from proteus.interior_energetics.aragog import _STEP_PROGRESS_WINDOW
+    from proteus.interior_energetics.aragog import _STEP_PROGRESS_LONG_WINDOW
 
     runner, solver, io, seen = _corrector([710.0, 705.0], 15870.0, tangent=0.0)
-    full = [(100.0 + i, 100.0 + i) for i in range(_STEP_PROGRESS_WINDOW)]
+    full = [(100.0 + i, 100.0 + i) for i in range(_STEP_PROGRESS_LONG_WINDOW)]
     io.aragog_step_progress = list(full)
     solve = runner._solve_with_retry
 

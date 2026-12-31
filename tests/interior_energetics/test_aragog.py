@@ -2082,6 +2082,7 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
       steps the event shortened.
     """
     from proteus.interior_energetics.aragog import (
+        _STEP_PROGRESS_LONG_WINDOW,
         _STEP_PROGRESS_MIN_SHARE,
         _STEP_PROGRESS_WINDOW,
     )
@@ -2127,9 +2128,9 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
     # every one of its steps was cut short by the event.
     healthy = SimpleNamespace(aragog_step_progress=[], _last_entropy=None)
     halver, _, _ = _retry_ladder_runner(status=1, dt_actual=50.0)
-    for _ in range(2 * _STEP_PROGRESS_WINDOW):
+    for _ in range(2 * _STEP_PROGRESS_LONG_WINDOW):
         halver._solve_with_retry(hf_row, healthy)
-    assert len(healthy.aragog_step_progress) == _STEP_PROGRESS_WINDOW, (
+    assert len(healthy.aragog_step_progress) == _STEP_PROGRESS_LONG_WINDOW, (
         'the window grew past its length, so an old stretch of the run would '
         'keep weighing on the verdict'
     )
