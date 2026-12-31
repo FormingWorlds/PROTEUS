@@ -255,9 +255,9 @@ _RHO_CORE_MAX = 30000.0
 # a rolling window of steps before raising an unrecoverable stall error.
 _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
-# Relative span of the lid surfaces of a window of steps that end at their temperature range,
-# below which the surface goes back and forth. With at most 1 turn it is 7.5 % or more.
-_LID_CYCLE_SPAN = 0.05
+# Window for the steps that end at the temperature range of the lid surface: 200 of them in 1
+# direction would cool the surface 12 times or warm it 3.3 times, so it goes back and forth.
+_STEP_PROGRESS_LONG_WINDOW = 200
 # Largest kappah_floor [m2/s] without an effect on a lid with the supply law of its base.
 _LID_SUPPLY_FLOOR_MAX = 0.1
 
@@ -3275,11 +3275,11 @@ class AragogRunner:
         terms, which is what lets a stiff patch the interior works through
         leave nothing behind.
 
-        A step that ends at the temperature range of the lid surface counts in
-        full, however short it is: the next atmosphere starts at the new
-        surface. That holds as long as the surface moves. A window of such
-        steps whose surfaces all lie within :data:`_LID_CYCLE_SPAN` of each
-        other goes back and forth, and counts like any other short step.
+        A step that ends at the temperature range of the lid surface is left
+        out of that window, however short it is: the next atmosphere starts at
+        the new surface, which is progress as long as the surface moves on. All
+        steps count in a second window of :data:`_STEP_PROGRESS_LONG_WINDOW`
+        steps, which ends a run whose surface goes back and forth.
 
         The wrapper absorbs an ordinary solver failure by keeping the previous
         interior state for that step, on the expectation that the run steps
@@ -3306,8 +3306,8 @@ class AragogRunner:
         Raises
         ------
         InteriorStalledError
-            When the window is full and the interior covered less than
-            :data:`_STEP_PROGRESS_MIN_SHARE` of the time it was given.
+            When a window is full and the interior covered less than
+            :data:`_STEP_PROGRESS_MIN_SHARE` of the time its steps were given.
         """
         window = getattr(interior_o, 'aragog_step_progress', None)
         if window is None:
@@ -3315,7 +3315,7 @@ class AragogRunner:
             interior_o.aragog_step_progress = window
         at_range = () if lid_surface is None else (float(lid_surface),)
         window.append((float(dt_actual), float(dt_attempted), *at_range))
-        del window[:-_STEP_PROGRESS_WINDOW]
+        del window[:-_STEP_PROGRESS_LONG_WINDOW]
 
         share = dt_actual / dt_attempted if dt_attempted > 0.0 else 0.0
         if share < _STEP_PROGRESS_MIN_SHARE and not at_range:
@@ -3324,32 +3324,32 @@ class AragogRunner:
                 100.0 * share,
             )
 
-        if len(window) < _STEP_PROGRESS_WINDOW:
-            return
-        surfaces = [entry[2] for entry in window if len(entry) == 3]
-        cycle = len(surfaces) == len(window) and (
-            max(surfaces) - min(surfaces) < _LID_CYCLE_SPAN * max(surfaces)
-        )
-        advanced = sum(entry[0] for entry in window)
-        requested = sum(
-            entry[0] if len(entry) == 3 and not cycle else entry[1] for entry in window
-        )
-        covered = advanced / requested if requested > 0.0 else 0.0
-        if covered >= _STEP_PROGRESS_MIN_SHARE:
+        others = [entry for entry in window if len(entry) == 2][-_STEP_PROGRESS_WINDOW:]
+        for steps, length in (
+            (others, _STEP_PROGRESS_WINDOW),
+            (window, _STEP_PROGRESS_LONG_WINDOW),
+        ):
+            advanced = sum(entry[0] for entry in steps)
+            requested = sum(entry[1] for entry in steps)
+            covered = advanced / requested if requested > 0.0 else 0.0
+            if len(steps) == length and covered < _STEP_PROGRESS_MIN_SHARE:
+                break
+        else:
             return
 
         # Cleared so a resumed run starts its own window rather than
         # inheriting a verdict it cannot check.
         interior_o.aragog_step_progress = []
+        surfaces = [entry[2] for entry in steps if len(entry) == 3]
         raise InteriorStalledError(
-            f'Over its last {_STEP_PROGRESS_WINDOW} steps the interior advanced '
+            f'Over its last {length} steps the interior advanced '
             f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
             f'({100.0 * covered:.3f}%), reaching t={hf_row.get("Time", 0.0):.3e} yr. '
             + (
-                'Each step ended at the temperature range of the lid surface, which stayed '
-                f'between {min(surfaces):.1f} and {max(surfaces):.1f} K: the atmosphere moves '
-                'the surface back after each step.'
-                if cycle
+                f'{len(surfaces)} of them ended at the temperature range of the lid surface, '
+                f'which stayed between {min(surfaces):.1f} and {max(surfaces):.1f} K: the '
+                'atmosphere moves the surface back.'
+                if surfaces
                 else 'The run is not crossing the phase change, it is stopping at it. '
                 + self._stall_remedy()
             )
