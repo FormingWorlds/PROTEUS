@@ -1,5 +1,5 @@
 # Gas mass of an extended atmosphere: a short run with much hydrogen (docs/Tutorials/gas_mass.md)
-config_version = "3.4"
+config_version = "3.5"
 
 [params.out]
 path      = "tutorial_gas_mass"
