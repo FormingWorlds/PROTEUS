@@ -1095,7 +1095,7 @@ class AragogRunner:
                         )
                     # The stored lid first: a new solver otherwise starts the phantom lid, which
                     # refuses a top cell less than 1 J/kg/K above its solidus.
-                    restore_lid_start(
+                    new_lid = restore_lid_start(
                         solver,
                         dirs['output'],
                         hf_row['Time'],
@@ -1111,6 +1111,8 @@ class AragogRunner:
                         AragogRunner._replay_structure_update(
                             config, hf_row, interior_o, dt, hf_all=hf_all
                         )
+                    if new_lid:
+                        solver.check_new_lid_heat()
             else:
                 # Fresh run: set entropy IC from Zalmoxis T(r) profile
                 AragogRunner._set_entropy_ic(config, interior_o, dirs['output'], hf_row)
@@ -3930,7 +3932,7 @@ def _snapshot_top_cell(output_dir: str, time: float) -> tuple[float, float] | No
 
 def restore_lid_start(
     solver, output_dir: str, time: float, *, cover: float | None = None, remnant: float = 0.0
-) -> None:
+) -> bool:
     """Hand the sub-grid lid of the snapshot at ``time`` to the solver on resume.
 
     A solver with the lid off takes nothing. A snapshot without a finite lid
@@ -3956,6 +3958,12 @@ def restore_lid_start(
         ``lid_remnant_heat`` [J m-2] of the matching row. A cold remnant in the snapshot goes on
         from it; with 0 it counts as a lid that is lost now.
 
+    Returns
+    -------
+    bool
+        True if the snapshot lacks a usable lid state and the solver must check the
+        new lid after it restores the entropy.
+
     Raises
     ------
     ValueError
@@ -3966,7 +3974,7 @@ def restore_lid_start(
         that is not finite and above 0.
     """
     if not getattr(solver, '_n_lid', 0):
-        return
+        return False
     delta, status_d = _snapshot_scalar(output_dir, time, 'lid_delta_state')
     E_lid, status_e = _snapshot_scalar(output_dir, time, 'lid_E_state')
     if delta is None or E_lid is None:
@@ -3976,7 +3984,7 @@ def restore_lid_start(
             status_d,
             status_e,
         )
-        return
+        return True
     cell = _snapshot_top_cell(output_dir, time)
     if cell is None:
         log.warning('The snapshot holds no mass of the top cell; the lid keeps its thickness.')
@@ -3994,6 +4002,7 @@ def restore_lid_start(
         raise ValueError(
             f'Resume: the lid of the snapshot at t = {time} yr is refused: {e}'
         ) from e
+    return False
 
 
 def get_all_output_times(output_dir: str):

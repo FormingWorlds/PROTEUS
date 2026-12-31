@@ -116,6 +116,8 @@ When the entropy fits, PROTEUS restores the lid before it sets the entropy (`res
 - If the lid thickness or the lid energy is absent or not finite, PROTEUS logs a warning that names the status of both. The lid then restarts as the phantom lid of Aragog at `lid_delta_lo`; by the Aragog default that is half of `lid_delta_on`, 0.01 m for the default skin.
 - Otherwise PROTEUS calls the Aragog `set_initial_lid` with the thickness, energy and hand-over time of the snapshot, and with the cover and the remnant heat of the last row. A stored thickness and energy of 0 is a state whose lid was handed over to the mesh: the run goes on without a lid, with one warning, and its surface heat flow can be several times too low until the crust is thicker than the top cell. If Aragog refuses the stored lid, the resume stops with an error that names the snapshot time.
 
+For a new lid with its base in the mush, Aragog checks the initial profile after the entropy restore and any structure update. It uses the same heat balance and tolerance as for an accepted step. If the profile cannot hold the heat of the lid, the run stops before the first integration. The error gives the time, the ground and top cell temperatures, the solidus and the heat discrepancy with its limit. Start from an earlier row. A ground temperature below the solidus alone does not exclude a start.
+
 A helpfile written without the lid columns resumes with them read as zero, which means no lid.
 
 ## Settings the lid refuses
