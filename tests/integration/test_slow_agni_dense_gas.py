@@ -1,0 +1,378 @@
+"""Slow tests: scattering and refraction of light in dense gas, with the real AGNI and SOCRATES.
+
+`atmos_clim.agni.dense_scattering` lowers the Rayleigh scattering of gas whose molecules keep a
+distance from each other, and `atmos_clim.agni.refraction` includes the refractive index of the
+gas in the transport of light. AGNI takes both from the density law in its module `fluid`.
+"""
+
+from __future__ import annotations
+
+import csv
+import os
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import numpy as np
+import pytest
+from helpers import assert_legend_clear
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from scipy import constants
+from scipy.optimize import brentq
+
+import proteus.atmos_clim.agni as agni_mod
+from tests.integration.test_slow_agni_rayleigh import (
+    INDEX,
+    N_DARK,
+    T_STAR,
+    _atmosphere,
+    _band_limits,
+    _coefficients,
+    _finish,
+    _law,
+    _planck,
+)
+
+RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.timeout(1800),
+    pytest.mark.skipif(
+        not RUN_NIGHTLY, reason='needs the Julia AGNI install (PROTEUS_CI_NIGHTLY=1)'
+    ),
+]
+
+REFERENCE = Path(__file__).parents[1] / 'validation' / 'data' / 'dense_gas' / 'reference.csv'
+SWITCHES = {'dense_scattering': True, 'refraction': True}
+
+
+def _reference(quantity, *sources):
+    """Rows (gas, T [K], p [bar], value) of the stored reference values."""
+    with open(REFERENCE) as file:
+        rows = list(csv.DictReader(line for line in file if not line.startswith('#')))
+    return [
+        (r['gas'], float(r['T_K']), float(r['p_bar'] or 'nan'), float(r['value']))
+        for r in rows
+        if r['quantity'] == quantity and r['source'] in sources
+    ]
+
+
+@pytest.fixture(scope='module')
+def fluid():
+    """The dense gas module of AGNI."""
+    with _atmosphere({'N2': 1.0}, 1.0, 1000.0):
+        return agni_mod.jl.AGNI.fluid
+
+
+def _misses(fluid, rows):
+    """Miss of S(0) in AGNI against each reference row [%]."""
+    return np.array(
+        [100 * (fluid.volume_structure(g, t, p * 1e5)[1] / s0 - 1) for g, t, p, s0 in rows]
+    )
+
+
+def _own_law(fluid, gas, temp, p):
+    """Volume per molecule [m3] and S(0) at `temp` [K] and `p` [Pa] from the equation of the
+    docs page, solved here for the density, with the numbers of AGNI for the gas."""
+    d0, q, a, s = fluid.GASES[gas][:4]
+    kt = constants.k * temp
+    size = np.pi / 6 * (d0 * 1e-10 * (temp / 1500) ** -q) ** 3
+
+    def pressure(u):  # u = size times density
+        e = u / (1 + s * u)
+        z = (1 + e + e**2 - e**3) / (1 - e) ** 3
+        return kt * u / size * z - a * 1e-49 * (u / size) ** 2
+
+    u = brentq(lambda x: pressure(x) / p - 1, 1e-12, 0.99 / (1 - s), xtol=1e-15)
+    h = 1e-5 * u
+    return size / u, kt * 2 * h / size / (pressure(u + h) - pressure(u - h))
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_dense_nitrogen_and_carbon_dioxide_follow_their_equations_of_state(
+    fluid, validation_plot
+):
+    """S(0) of N2 within 5 % (700 to 1,000 K, to 21,900 bar) and of CO2 within 10 % (700 to
+    1,100 K, to 8,000 bar) of their reference equations. S(0) falls to 0.05 and 0.09 there, so a
+    dilute gas, which has S(0) = 1, misses by more than 10 times."""
+    for gas, source, limit in (('N2', 'span2000', 5), ('CO2', 'span1996', 10)):
+        rows = [row for row in _reference('S0', source) if row[1] >= fluid.T_FLOOR]
+        assert len(rows) >= 48 and {row[0] for row in rows} == {gas}
+        assert np.max(np.abs(_misses(fluid, rows))) < limit
+        assert min(row[3] for row in rows) < 0.1
+        # The numbers of the other gas miss the limit, so the test tells the gases apart
+        other = {'N2': 'CO2', 'CO2': 'N2'}[gas]
+        assert np.max(np.abs(_misses(fluid, [(other, *row[1:]) for row in rows]))) > limit
+    assert_legend_clear(_structure_figure(fluid))
+    validation_plot(lambda: _structure_figure(fluid), 'atmos_clim_dense_gas_structure_factor')
+
+
+def _structure_figure(fluid):
+    """S(0) of N2 and CO2 against pressure; dashed outside the range of the reference."""
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4.2), sharey=True)
+    size = axes[0].get_xticklabels()[0].get_fontsize()
+    for ax, (gas, source, top) in zip(
+        axes, (('N2', 'span2000', 21900), ('CO2', 'span1996', 8000))
+    ):
+        rows = _reference('S0', source)
+        for k, temp in enumerate((700, 1000, 2000)):
+            for p, inside in (
+                (np.geomspace(10, top, 30), temp < 2000),
+                (np.geomspace(top, 1e5, 10), False),
+            ):
+                s0 = [fluid.volume_structure(gas, float(temp), x * 1e5)[1] for x in p]
+                ax.loglog(p, s0, '-' if inside else '--', color=f'C{k}')
+            marks = np.array([(p, s0) for _, t, p, s0 in rows if t == temp and p >= 10])
+            ax.plot(*marks.reshape(-1, 2)[::2].T, 'o', ms=4, mfc='none', color=f'C{k}')
+            ax.plot([], [], color=f'C{k}', label=f'{temp} K')
+        ax.minorticks_off()
+        ax.set_title(gas.replace('2', '$_2$'), fontsize=size)
+        ax.set_xlabel('Pressure [bar]', fontsize=size)
+    axes[0].set_ylabel('Structure factor $S(0)$', fontsize=size)
+    ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=size)
+    fig.tight_layout()
+    return fig
+
+
+@pytest.mark.reference_pinned
+def test_hot_nitrogen_follows_its_second_virial_coefficient(fluid):
+    """B of N2 at 1,500 to 3,000 K, the first correction to the ideal gas law, is within
+    4 cm3/mol of the values of Hellmann et al. (2026). An ideal gas has B = 0."""
+    rows = _reference('B', 'hellmann2026')
+    assert [row[1] for row in rows] == [1500, 2000, 2500, 3000]
+    for gas, temp, _, target in rows:
+        volume = fluid.volume_structure(gas, temp, 1e5)[0]  # [m3] at 1 bar
+        b = (volume - constants.k * temp / 1e5) * constants.N_A * 1e6  # [cm3 mol-1]
+        assert abs(b - target) < 4
+        assert target > 30
+
+
+@pytest.mark.reference_pinned
+def test_hot_and_deep_gas_stays_near_other_descriptions(fluid, validation_plot):
+    """A guard against a wrong extension: S(0) of N2, CO, CO2 and H2O at 2,500 K and 10,000 to
+    100,000 bar, and of CO at 1,000 to 2,500 K and 1,000 to 100,000 bar, within 10 %. At 600 K
+    the equation itself also stays within 10 % for CO; AGNI does not use it below 700 K."""
+    rows = _reference('S0', 'belonoshko1992', 'zhang2009', 'zaug2013')
+    hot = [row for row in rows if row[1] >= fluid.T_FLOOR]
+    cold = [row for row in rows if row[1] < fluid.T_FLOOR]
+    assert len(hot) == 42 and {row[0] for row in hot} == {'N2', 'CO', 'CO2', 'H2O'}
+    assert np.max(np.abs(_misses(fluid, hot))) < 10
+    for gas, temp, p, _ in hot:
+        got = fluid.volume_structure(gas, temp, p * 1e5)
+        np.testing.assert_allclose(got, _own_law(fluid, gas, temp, p * 1e5), rtol=1e-6)
+    assert len(cold) == 9 and {row[:2] for row in cold} == {('CO', 600.0)}
+    for gas, temp, p, target in cold:
+        assert abs(_own_law(fluid, gas, temp, p * 1e5)[1] / target - 1) < 0.1
+    figure = lambda: _miss_figure(fluid, rows + _reference('S0', 'span1996'))  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_misses')
+
+
+def _miss_figure(fluid, rows):
+    """Miss of S(0) in AGNI against pressure, with open marks for gas below 700 K."""
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    miss = _misses(fluid, rows)
+    for k, (gas, marker) in enumerate((('N2', 'D'), ('CO', 'o'), ('CO2', 's'), ('H2O', '^'))):
+        for cold in (False, True):
+            part = [r[0] == gas and (r[1] < fluid.T_FLOOR) == cold for r in rows]
+            if any(part):
+                p = np.array([r[2] for r in rows])[part]
+                name = gas.replace('2', '$_2$') + (', below 700 K' if cold else '')
+                face = 'none' if cold else f'C{k}'
+                ax.semilogx(p, miss[part], marker, ms=5, color=f'C{k}', mfc=face, label=name)
+    ax.axhspan(-10, 10, alpha=0.12, lw=0)
+    ax.minorticks_off()
+    return _finish(fig, ax, 'Pressure [bar]', 'Difference in $S(0)$ [%]')
+
+
+@pytest.mark.reference_pinned
+def test_gas_colder_than_the_floor_has_a_known_miss(fluid):
+    """AGNI takes the values at 700 K for colder gas. CO2 at 550 to 650 K and 50 to 300 bar then
+    stays within 7 %, and at 500 K the miss is up to 14 %. CO at 600 K above 1,000 bar is up to
+    26 % too high: the law is not meant for such gas."""
+    rows = [r for r in _reference('S0', 'span1996', 'zaug2013') if r[1] < fluid.T_FLOOR]
+    miss = _misses(fluid, rows)
+    for gas, temps, low, high in (
+        ('CO2', (550, 600, 650), -7, 2),
+        ('CO2', (500,), -14, -4),
+        ('CO', (600,), 8, 26),
+    ):
+        part = miss[[r[0] == gas and r[1] in temps for r in rows]]
+        assert part.size == {550: 12, 500: 4, 600: 9}[temps[0]]
+        assert low < part.min() and part.max() < high
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'mix', [{'N2': 1.0}, {'CO': 1.0}, {'H2O': 0.7, 'CO2': 0.3}], ids=['N2', 'CO', 'steam_CO2']
+)
+def test_at_1_bar_dense_gas_changes_nothing(mix):
+    """With the ground at 1 bar each band flux with both options equals the one without them
+    within 0.5 % or 1e-5 W m-2, the round-off of the downward light, as the upward light of the
+    same band is up to 4,000 W m-2. The factors differ from 1, so not all bits are equal."""
+    fluxes = []
+    for options in ({}, SWITCHES):
+        with _atmosphere(mix, 1.0, 1500.0, scatter_missing_gases=True, **options) as atmos:
+            assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
+            fluxes.append(np.concatenate([atmos.band_u_lw, atmos.band_d_lw]))
+    np.testing.assert_allclose(fluxes[1], fluxes[0], rtol=5e-3, atol=1e-5)
+    assert not np.array_equal(*fluxes)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
+    """Below 290 nm N2 only scatters, so the share of the light of the ground that leaves is
+    1 / (1 + 0.83 tau), within 1 %. The depth tau sums the scattering of each layer times the
+    factor f and over the squared refractive index n2. All gas is at 3500 K, as light from colder
+    layers would add to the share. At 10,000 bar 1.7 times more light leaves."""
+    n2_alpha, n2_king = 1.7403e-30, 1.035268  # [m3], [1]
+    share = {on: [] for on in (False, True)}
+    exact = {on: [] for on in (False, True)}
+    pressures = (10.0, 100.0, 1000.0, 10000.0)  # [bar]
+    for p_surf in pressures:
+        for on in (False, True):
+            options = {name: on for name in SWITCHES}
+            with _atmosphere({'N2': 1.0}, p_surf, 3500.0, **options) as atmos:
+                assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
+                up = np.array(atmos.band_u_lw)[:, :N_DARK]
+                mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+                temp, p = np.array(atmos.tmp), np.array(atmos.p)
+                short, long = _band_limits(atmos)
+            if on:
+                volume, s0 = np.array([_own_law(fluid, 'N2', t, x) for t, x in zip(temp, p)]).T
+                y = 4 * np.pi / 3 * n2_alpha / volume
+                f = (s0 + n2_king - 1) / n2_king / (1 - y) ** 4
+                mass = mass * f * (1 - y) / (1 + 2 * y)
+            share[on].append(up[0] / up[-1])
+            exact[on].append([])
+            for band in range(N_DARK):
+                wl = np.linspace(short[band], long[band], 5001)
+                kappa = np.average(_law('N2', wl), weights=_planck(wl, T_STAR))
+                exact[on][-1].append(1 / (1 + 0.83 * kappa * mass.sum()))
+    for on in (False, True):
+        np.testing.assert_allclose(share[on], exact[on], rtol=1e-2)
+    gain = np.array(share[True]) / np.array(share[False])
+    assert np.all(np.abs(gain[0] - 1) < 0.02)
+    assert np.all((gain[-1] > 1.6) & (gain[-1] < 1.8))
+    figure = lambda: _share_figure(pressures, share, exact)  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_pressure')
+
+
+def _share_figure(pressures, share, exact):
+    """Share of the light at 264 to 290 nm that leaves N2 against the ground pressure."""
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    for k, (on, name, marker) in enumerate(((False, 'Dilute', 'o'), (True, 'Dense', 's'))):
+        band = N_DARK - 1
+        ax.loglog(
+            pressures, np.array(exact[on])[:, band], color=f'C{k}', label=f'{name}, exact'
+        )
+        ax.loglog(
+            pressures,
+            np.array(share[on])[:, band],
+            marker,
+            mfc='none',
+            color=f'C{k}',
+            label=f'{name}, AGNI',
+        )
+    return _finish(fig, ax, 'Ground pressure [bar]', '$F_\\mathrm{top} / F_\\mathrm{ground}$')
+
+
+@pytest.mark.reference_pinned
+def test_the_second_gas_array_acts_in_each_layer(fluid):
+    """SOCRATES takes the amounts for scattering from the second gas array, layer by layer. The
+    test sets the factors 0.25 and 0.75 in alternate layers by hand. In gas that only scatters the
+    upward light grows from the top down by 0.83 times the depth of each layer, in units of the
+    light at the top. So the growth across 1 layer gives the factor of this layer, within 1 %."""
+    call = agni_mod.jl.seval("""
+        function (a, f)
+            n, g = Int(a.spectrum.Dim.nd_species), a.atm.gas_mix_ratio
+            g[1, :, n+1:2n] .= g[1, :, 1:n] .* f
+            AGNI.atmosphere.SOCRATES.radiance_calc(
+                a.control, a.dimen, a.spectrum, a.atm, a.cld, a.aer, a.bound, a.radout)
+            up = a.radout.flux_up
+            return [up[i + (b-1)*a.nlev_l] for i in 1:a.nlev_l, b in 1:a.nbands]
+        end""")
+    with _atmosphere({'N2': 1.0}, 1000.0, 2500.0, dense_scattering=True) as atmos:
+        assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
+        factors = np.where(np.arange(len(atmos.tmp)) % 2, 0.25, 0.75)
+        up = np.array(call(atmos, agni_mod.convert(agni_mod.jl.Array, factors)))[:, :N_DARK]
+        mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+        kappa = _coefficients(atmos)[INDEX['N2'], :N_DARK]
+    depth = 0.83 * mass[:, None] * kappa
+    seen = np.diff(up, axis=0) / up[0] / depth
+    deep = depth.min(axis=1) > 0.01
+    assert deep.sum() > 10
+    np.testing.assert_allclose(seen[deep], np.tile(factors, (N_DARK, 1)).T[deep], rtol=1e-2)
+
+
+@pytest.mark.physics_invariant
+def test_the_heat_flow_through_thick_gas_grows_with_the_index(fluid, validation_plot):
+    """In gas that is thick at all wavelengths the heat flow is proportional to n2 dB/d(tau), so
+    refraction raises it by the squared refractive index n2 between the 2 layers beside a level.
+    Steam with CO2 has n2 from 1.02 to 1.3 at 1,000 to 10,000 bar, and dilute gas has n2 = 1."""
+    flux = {}
+    for on in (False, True):
+        mix = {'H2O': 0.7, 'CO2': 0.3}
+        with _atmosphere(mix, 10000.0, 3000.0, refraction=on) as atmos:
+            p, p_edge = np.array(atmos.p), np.array(atmos.pl)
+            for i, x in enumerate(p):
+                atmos.tmp[i] = max(800.0, 3000.0 * (x / p_edge[-1]) ** 0.1)
+            for i, x in enumerate(p_edge):
+                atmos.tmpl[i] = max(800.0, 3000.0 * (x / p_edge[-1]) ** 0.1)
+            agni_mod.jl.AGNI.atmosphere.calc_layer_props_b(atmos)
+            assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
+            flux[on] = np.array(atmos.flux_n_lw)
+            temp = np.array(atmos.tmp)
+    v = [[fluid.volume_structure(g, t, x)[0] for g in ('H2O', 'CO2')] for t, x in zip(temp, p)]
+    alpha = 0.7 * 1.506e-30 + 0.3 * 2.65e-30  # [m3]
+    y = 4 * np.pi / 3 * alpha / (np.array(v) @ [0.7, 0.3])
+    n2 = (1 + 2 * y) / (1 - y)
+    deep = np.flatnonzero(p_edge[:-1] > 1e8)
+    assert deep.size >= 3 and n2[-1] > 1.2
+    ratio = flux[True][deep] / flux[False][deep]
+    assert np.all(ratio > n2[deep - 1] * 0.995) and np.all(ratio < n2[deep] * 1.005)
+    figure = lambda: _index_figure(p / 1e5, n2, p_edge[deep] / 1e5, ratio)  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_refraction')
+
+
+def _index_figure(p, n2, p_deep, ratio):
+    """Ratio of the heat flow with and without refraction, and the squared refractive index."""
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    ax.semilogx(p[p > 100], n2[p > 100], color='C0', label='Squared refractive index')
+    ax.semilogx(p_deep, ratio, 'o', mfc='none', color='C1', label='Heat flow ratio in AGNI')
+    return _finish(fig, ax, 'Pressure [bar]', 'With refraction / without')
+
+
+def test_a_new_atmosphere_repeats_the_dense_gas_fluxes_in_all_bits():
+    """A run that resumes builds the atmosphere again. With both options on it then gets the same
+    factors and the same fluxes as before, in all bits."""
+    results = []
+    for _ in range(2):
+        with _atmosphere({'CO': 0.6, 'CO2': 0.4}, 5000.0, 2500.0, **SWITCHES) as atmos:
+            assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
+            names = ('scatter_fac', 'refract_sq', 'band_u_lw', 'band_d_lw')
+            results.append([np.array(getattr(atmos, name)) for name in names])
+    for first, second in zip(*results):
+        assert np.array_equal(first, second)
+    assert results[0][0].min() < 0.6 and results[0][1].max() > 1.1
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(data=st.data())
+def test_the_density_law_is_stable_for_each_gas(fluid, data):
+    """From 200 to 6,000 K and 1 Pa to 250,000 bar the density of each gas rises with pressure,
+    S(0) is above 0, and S(0) equals k_B T times the numerical derivative of the density."""
+    gas = data.draw(st.sampled_from(sorted(fluid.GASES)))
+    temp = data.draw(st.floats(200, 6000))
+    p = 10 ** data.draw(st.floats(0, np.log10(2.5e10)))
+    volume, s0 = fluid.volume_structure(gas, temp, p)
+    n_low, n_high = (1 / fluid.volume_structure(gas, temp, p * x)[0] for x in (0.9999, 1.0001))
+    assert 0 < n_low < 1 / volume < n_high
+    kt = constants.k * max(temp, fluid.T_FLOOR)
+    assert s0 > 0
+    assert s0 == pytest.approx(kt * (n_high - n_low) / (2e-4 * p), rel=2e-5)

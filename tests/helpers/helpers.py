@@ -312,16 +312,16 @@ def tree_snapshot(root: Path) -> dict[str, tuple]:
 
 
 def assert_legend_clear(fig):
-    """Assert that the legend overlaps neither the axes, the x label nor an x tick label, and
-    that no 2 x tick labels overlap; close the figure."""
+    """Assert that the legend of the figure overlaps no axes, x label or x tick label, and that
+    no 2 x tick labels of 1 panel overlap; close the figure."""
     import matplotlib.pyplot as plt
 
     fig.canvas.draw()
-    ax = fig.axes[0]
-    box = ax.get_legend().get_window_extent()
-    ticks = [t.get_window_extent() for t in ax.get_xticklabels()]
-    for other in (ax.get_window_extent(), ax.xaxis.label.get_window_extent(), *ticks):
-        assert not box.overlaps(other), other
-    for a, b in zip(ticks, ticks[1:]):
-        assert not a.overlaps(b), (a, b)
+    (box,) = (ax.get_legend().get_window_extent() for ax in fig.axes if ax.get_legend())
+    for ax in fig.axes:
+        ticks = [t.get_window_extent() for t in ax.get_xticklabels()]
+        for other in (ax.get_window_extent(), ax.xaxis.label.get_window_extent(), *ticks):
+            assert not box.overlaps(other), other
+        for a, b in zip(ticks, ticks[1:]):
+            assert not a.overlaps(b), (a, b)
     plt.close(fig)
