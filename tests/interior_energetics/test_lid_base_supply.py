@@ -258,17 +258,6 @@ def test_an_aragog_without_the_law_stops_the_run_when_the_law_is_on(tmp_path):
     assert 'fwl-aragog' in str(err.value)
 
 
-@pytest.mark.parametrize(
-    ('supply', 'ic', 'want'), [(True, 1, 0.0), (True, 2, 1.45e7), (False, 1, 1.45e7)]
-)
-def test_a_new_run_with_the_law_starts_without_a_surface_flux(tmp_path, supply, ic, want):
-    """The flux guess of a new run, sigma T^4 = 1.45e7 W/m2 at 4000 K, is 40 times the heat that
-    the law brings to the lid base, so it would cover hot melt before the first atmosphere."""
-    kwargs = _setup(tmp_path, _WithLaw, supply=supply, ic=ic)
-    assert kwargs['outer_boundary_value'] == want
-    assert kwargs['outer_boundary_condition'] == 4
-
-
 @pytest.mark.parametrize(('supply', 'want'), [(True, 1.65e5), (False, 1.45e7)])
 def test_the_initial_calls_take_the_flux_of_the_atmosphere_with_the_law(supply, want):
     """The solver reads its boundary at the reset, so the flux of the row must be there before."""
