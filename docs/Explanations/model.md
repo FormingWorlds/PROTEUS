@@ -261,6 +261,69 @@ SOCRATES assumes 293.15 K for the measured refractive index of methane, but the 
 
 **Where this is checked.** [The gas measurements and band averages](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) test the cross sections and their transfer to AGNI. The [tutorial](../Tutorials/scattering.md#step-6-an-atmosphere-of-carbon-monoxide) shows the effect in a run.
 
+### Scattering and refraction in dense gas
+
+How much less light does 1 kg of gas scatter when the gas is dense?
+At 1,000 K and 10,000 bar, 1 kg of nitrogen scatters about 0.22 times the light of 1 kg of dilute nitrogen, and more heat gets through a deep atmosphere.
+Two options of AGNI include this. Both are off by default.
+
+**Scattering.** Light scatters where the density of the gas changes from place to place.
+In a dilute gas each molecule moves on its own, and these changes are large.
+In a dense gas the molecules keep a distance from each other, and the density is more even.
+The structure factor $S(0)$ is the size of the density changes relative to a dilute gas:
+
+$$
+S(0) = k_\mathrm{B} T \left(\frac{\partial n}{\partial p}\right)_T .
+$$
+
+Here $n$ is the number of molecules per m$^3$, $p$ the pressure in Pa, $T$ the temperature in K and $k_\mathrm{B}$ the Boltzmann constant.
+A dilute gas has $S(0) = 1$.
+With `atmos_clim.agni.dense_scattering = true`, AGNI multiplies the Rayleigh scattering of each layer by a factor $f$.
+For 1 gas with polarisability $\alpha$ in m$^3$ and King factor $F$, which accounts for molecules that are not round, it is
+
+$$
+f = \frac{S(0) + F - 1}{F\,(1-y)^4}, \qquad y = \frac{4\pi}{3}\,\alpha\,n .
+$$
+
+The factor $(1-y)^{-4}$ is there because the light also acts on a molecule through its neighbours. It makes the scattering stronger and is 1 in a dilute gas.
+In a mixture, places with a different composition scatter too. With the mole fraction $x_i$, the volume per molecule $v_i$, the structure factor $S_i$, the polarisability $\alpha_i$ and the King factor $F_i$ of each gas, the factor is
+
+$$
+f = \frac{\beta^2 \sum_i x_i v_i^2 S_i + \sum_i x_i (\alpha_i - \beta v_i)^2 + \sum_i x_i \alpha_i^2 (F_i - 1)}{(1-y)^4 \sum_i x_i \alpha_i^2 F_i}, \qquad \beta = \frac{\sum_i x_i \alpha_i}{\sum_i x_i v_i}, \qquad y = \frac{4\pi}{3}\,\beta .
+$$
+
+The 3 sums in the numerator are the scattering by changes of density, of composition and of the direction of the molecules.
+
+**Refraction.** Light in a dense gas travels more slowly than in vacuum, and hot dense gas holds and emits more of it.
+With `atmos_clim.agni.refraction = true`, AGNI divides the mass of each layer in the transport of light by the squared refractive index[^cite-kowalski2004]
+
+$$
+n_\mathrm{r}^2 = \frac{1 + 2y}{1 - y} .
+$$
+
+In deep gas the heat flow of light grows by this factor. The option acts on the heat radiation and on the starlight.
+
+**The density.** Both options need the density of hot gas, up to pressures where no measurements exist.
+AGNI describes each gas as hard spheres that attract each other:
+
+$$
+p = n k_\mathrm{B} T\, Z(\eta) - a n^2, \qquad Z = \frac{1 + \eta + \eta^2 - \eta^3}{(1-\eta)^3} .
+$$
+
+$Z$ is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969] and $\eta$ is the share of the volume that the spheres fill.
+The spheres shrink when the gas gets hotter. The constants are in the table `GASES` of the AGNI module `fluid`. For 12 gases, helium included, they are fits to published equations of state. Neon, argon, krypton and xenon are hard spheres with sizes from their viscosities.
+This density sets only the scattering and the refraction. The heights and masses of the layers keep the density of `real_gas`.
+
+- **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
+- **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
+- **Sulphur vapour.** The equation for $n_\mathrm{r}$ has no value when $y$ reaches 1. In gas of almost pure S$_2$ this happens above about 50,000 bar at 1,500 K. The other gases stay far from this limit.
+- **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. More stops the run.
+- **No usable value.** The solver rejects a trial temperature without a usable density or index. If the final state has none, the run stops with the gas, the temperature and the pressure.
+
+With both options the heat loss still has an uncertainty of about 20 percent, and a planet with CO gas has more if CO breaks up into CO$_2$ and carbon at depth.
+
+**Where this is checked.** [Light in dense gas](../Validation/atmos_clim/dense_gas.md) compares the density law with reference data and the light in AGNI with exact solutions. The [tutorial](../Tutorials/scattering.md#step-7-light-in-dense-gas) shows both options in a run.
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN
@@ -977,3 +1040,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
 [^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94, 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
 [^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
+[^cite-kowalski2004]: P. M. Kowalski, D. Saumon, *[Radiative Transfer in the Refractive Atmospheres of Very Cool White Dwarfs](https://doi.org/10.1086/386280)*, The Astrophysical Journal, 607, 970-981, 2004.
+[^cite-carnahan1969]: N. F. Carnahan, K. E. Starling, *[Equation of State for Nonattracting Rigid Spheres](https://doi.org/10.1063/1.1672048)*, The Journal of Chemical Physics, 51, 635-636, 1969.

@@ -102,6 +102,7 @@ nav:
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
           - Rayleigh scattering (rayleigh.py): Validation/atmos_clim/rayleigh.md
+          - Light in dense gas (agni.py): Validation/atmos_clim/dense_gas.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
           - Slope of the heat loss (flux_slope.py): Validation/atmos_clim/flux_slope.md
