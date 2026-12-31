@@ -2178,7 +2178,9 @@ def _magma_reference(previous: pd.Series, current: dict) -> float:
     Notes
     -----
     Aragog's EntropySolver.get_state blends the lid base and the exposed
-    rock by area. Bare rock uses the top node alone.
+    rock by area. The exposed rock has the higher of the top node and the
+    lid base temperature. At zero cover the top node is enough, because the
+    stored magma temperature under a lid is never below the lid base.
     """
     T_magma = float(previous['T_magma'])
     T_node = previous.get('lid_T_node', 0.0)

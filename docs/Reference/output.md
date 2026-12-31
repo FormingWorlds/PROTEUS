@@ -87,7 +87,7 @@ description. The codes are:
 |------|---------|
 | 0 | Started |
 | 1 | Running |
-| 10 | Completed: mantle solidified, with no recorded failure of the last interior solve, or in strict mode of the solve before it |
+| 10 | Completed: mantle solidified, with no recorded failure of the last interior solve. In strict mode also with a failed last solve, if the row before it was solved and solidified |
 | 11 | Completed: maximum clock runtime |
 | 12 | Completed: maximum iterations reached |
 | 13 | Completed: target time reached, with no recorded failure of the last interior solve |
@@ -98,7 +98,7 @@ description. The codes are:
 | 18 | Completed: satellite disintegrated |
 | 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
-| 21 | Error: interior module, or a stop at the target time or solidification limit on a step whose [interior solve failed](../Explanations/coupling_loop.md#steps-with-a-failed-solve) (`interior_converged` = -1 in the last row) |
+| 21 | Error: interior module, or a stop at the target time or solidification limit on a step whose [interior solve failed](../Explanations/coupling_loop.md#steps-with-a-failed-solve) (`interior_converged` = -1 in the last row). Code 10 gives the exception in strict mode |
 | 22 | Error: atmosphere module |
 | 23 | Error: stellar module |
 | 24 | Error: chemistry module |

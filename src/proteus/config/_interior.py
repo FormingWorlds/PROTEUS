@@ -1229,17 +1229,17 @@ class Interior:
     tmagma_atol: float
         Absolute term [K] of the largest rise of T_magma and T_surf in one step,
         tmagma_atol + tmagma_rtol * T_magma_prev. PROTEUS clips a larger rise
-        (the clip on warming). For T_magma, an opening lid can raise the starting
-        value to account for the rock exposed at the new cover. The clip is off
-        at time zero and on an impact reset. It is also off when Aragog has
-        top_cell_dt_limit enabled, tau_drain is finite,
+        (the clip on warming). For T_magma, an opening lid can raise the reference
+        temperature, from which the rise counts, to account for the rock exposed
+        at the new cover. The clip is off at time zero and on an impact reset. It
+        is also off when Aragog has top_cell_dt_limit enabled, tau_drain is finite,
         and the step does not exceed tau_drain.
         SPIDER and the dummy interior also end a step where T_magma changes by
         this sum (SPIDER by tmagma_atol alone at time zero). The boundary interior
         ends a step where T_surf changes by tmagma_atol.
     tmagma_rtol: float
-        Relative term of the same limits (see tmagma_atol) [1]. It multiplies the
-        previous T_magma, also when an opening lid raises the starting value.
+        Relative term of the sum in tmagma_atol [1]. It multiplies the previous
+        T_magma, also when an opening lid raises the reference temperature.
     tmagma_tides_step: float
         SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
         by more than 1e-10 W/kg. The smaller of this limit and the limit from

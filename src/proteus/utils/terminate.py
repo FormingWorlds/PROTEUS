@@ -81,7 +81,7 @@ def _check_solid(handler: Proteus) -> bool:
     if handler.hf_row['Phi_global'] <= phi_crit:
         failed = _interior_failed(handler.hf_row)
         if failed and handler.finished_prev:
-            # Strict mode: a failed solve keeps the melt fraction of a solved first row.
+            # Strict mode: a solved first row at the limit decides.
             first = handler.hf_all.iloc[-2]
             failed = _interior_failed(first) or not first['Phi_global'] <= phi_crit
         _report_interior_stop(handler, 10, 'Planet solidified!', 'Solidification limit', failed)
