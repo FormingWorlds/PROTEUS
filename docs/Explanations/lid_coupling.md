@@ -30,14 +30,14 @@ Set `interior_energetics.aragog.lid_mush_base = true` to run the lid. PROTEUS th
 
 ### The heat into the lid base
 
-The heat that reaches the lid base decides how fast the lid grows. Two settings in `[interior_energetics.aragog]` choose the law:
+The heat that reaches the lid base decides how fast the lid grows. `interior_energetics.aragog.lid_base_supply` chooses the law:
 
-- `lid_base_supply = false` (default): the base takes the flux of the diffusivity floor `interior_energetics.kappah_floor` plus a boundary-layer flux.
-- `lid_base_supply = true`: the base takes the heat of conduction along the solidus and of convection, and the heat of the melt that rises to it. `lid_crystal_retention` is the fraction of the new crystals that stay on the lid: 1 (default) keeps all of them, 0 lets all of them sink.
+- `false` (default): the flux of the diffusivity floor `interior_energetics.kappah_floor` plus a boundary-layer flux.
+- `true`: the heat of conduction along the solidus, of convection and of the melt that rises to the base. `lid_crystal_retention` is the fraction of the new crystals that stay on the lid: 1 (default) keeps all of them, 0 lets all of them sink.
 
-The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file. The law cannot use `"mixture"`, because that drag needs the solid viscosity after yielding at the lid base, which the lid does not define. `interior_energetics.trans_grav_sep` must be true, its default, because it moves the melt.
+The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file.
 
-PROTEUS adds no equation to the law. It passes the two settings to Aragog when the law is on, and stops at setup when the installed Aragog does not have it. [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) on the Aragog page gives the equations and their limits, and names the checks of the law.
+The law itself is in Aragog: [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) gives its equations, its limits and its checks. PROTEUS passes the two settings on.
 
 ### Heat paths through the surface
 

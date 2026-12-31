@@ -47,7 +47,6 @@ UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the fi
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
 SUPPLY_KEY = 'interior_energetics.aragog.lid_base_supply'
-RETENTION_KEY = 'interior_energetics.aragog.lid_crystal_retention'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
@@ -278,17 +277,8 @@ def check_resume_separation_laws(
         old = rheology.get('enabled', False) if isinstance(rheology, dict) else False
         if old != aragog.rheology.enabled:
             switch('rheology.enabled', RHEOLOGY_KEY, old, aragog.rheology.enabled)
-        old = bool(stored.get('lid_mush_base', False))
-        if old != aragog.lid_mush_base:
-            switch('lid_mush_base', LID_KEY, old, aragog.lid_mush_base)
-        old = bool(stored.get('lid_base_supply', False))
-        if old != aragog.lid_base_supply:
-            switch('lid_base_supply', SUPPLY_KEY, old, aragog.lid_base_supply)
-        elif old:
-            old = stored.get('lid_crystal_retention', UNRECORDED_RETENTION)
-            if old != aragog.lid_crystal_retention:
-                new = aragog.lid_crystal_retention
-                switch('lid_crystal_retention', RETENTION_KEY, old, new)
+        for field, old, new in _lid_changes(stored, aragog):
+            switch(field, f'interior_energetics.aragog.{field}', old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):
@@ -303,6 +293,22 @@ def check_resume_separation_laws(
         if old != new:
             switch('core_module.ra_crit_cmb', RA_CRIT_KEY, old, new)
     return _finish(switches, refusals, notes)
+
+
+def _lid_changes(stored, aragog) -> list[tuple[str, object, object]]:
+    """Return ``(field, recorded value, new value)`` for each changed law of the sub-grid lid.
+
+    The retained crystal fraction counts only when both runs use the supply law.
+    """
+    changes = [
+        (field, bool(stored.get(field, False)), getattr(aragog, field))
+        for field in ('lid_mush_base', 'lid_base_supply')
+    ]
+    if aragog.lid_base_supply and changes[1][1]:
+        field = 'lid_crystal_retention'
+        old = stored.get(field, UNRECORDED_RETENTION)
+        changes.append((field, old, aragog.lid_crystal_retention))
+    return [change for change in changes if change[1] != change[2]]
 
 
 def _adiabat_changes(recorded, core) -> list[tuple[str, object, object]]:

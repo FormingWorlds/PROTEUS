@@ -61,7 +61,7 @@ def _interior(interior=None, **aragog):
 def test_the_supply_law_is_off_and_keeps_all_crystals_by_default():
     """A config that names neither option runs without the law."""
     assert Aragog().lid_base_supply is False
-    assert Aragog().lid_crystal_retention == 1.0
+    assert Aragog().lid_crystal_retention == pytest.approx(1.0, rel=1e-15)
 
 
 @pytest.mark.parametrize(
@@ -122,6 +122,7 @@ def test_the_retention_refuses_every_other_type(value):
     """A TOML true is no retained fraction of 1."""
     with pytest.raises(TypeError, match='`lid_crystal_retention` must be a number'):
         Aragog(lid_crystal_retention=value)
+    assert [Aragog(lid_crystal_retention=n).lid_crystal_retention for n in (0, 1)] == [0, 1]
 
 
 @pytest.mark.parametrize('value', ['true', 1, 0, 1.0, None])
@@ -129,6 +130,7 @@ def test_the_supply_law_switch_refuses_every_other_type(value):
     """A direct build of the config section takes a bool only, as the loader does."""
     with pytest.raises(TypeError, match='`lid_base_supply` must be a bool'):
         Aragog(lid_base_supply=value)
+    assert Aragog(lid_base_supply=True).lid_base_supply is True
 
 
 def _config_file(folder, name='user.toml', **aragog):
@@ -158,7 +160,8 @@ def test_both_options_survive_the_config_record(tmp_path_factory, supply, kept):
     config, _ = _config_file(folder, lid_base_supply=supply, lid_crystal_retention=kept)
     config.write(folder / 'init_coupler.toml')
     again = read_config_object(folder / 'init_coupler.toml').interior_energetics.aragog
-    assert (again.lid_base_supply, again.lid_crystal_retention) == (supply, kept)
+    assert again.lid_base_supply is supply
+    assert again.lid_crystal_retention == kept
 
 
 class _WithLaw:
@@ -315,11 +318,13 @@ def _record(folder, options):
     ],
     ids=['fraction not in the record', 'same law', 'law off', 'fraction without the law'],
 )
-def test_a_resume_under_the_same_law_goes_on(tmp_path, stored, new):
+def test_a_resume_under_the_same_law_goes_on(tmp_path, caplog, stored, new):
     """An unchanged law is no switch, nor is a fraction that no run uses with the law off."""
     config, path = _config_file(tmp_path, **new)
     _record(tmp_path, stored)
-    assert check_resume_separation_laws(config, path, tmp_path) == []
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.resume_laws'):
+        assert check_resume_separation_laws(config, path, tmp_path) == []
+    assert not [r for r in caplog.records if 'lid_' in r.getMessage()]
 
 
 def test_a_run_without_a_record_notes_that_the_law_is_unchecked(tmp_path, caplog):
