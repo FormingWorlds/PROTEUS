@@ -683,6 +683,8 @@ def _build_greygas_config():
                 spectral_file='greygas',
                 verbosity=2,
                 scatter_missing_gases=False,
+                dense_scattering=False,
+                refraction=False,
                 oceans=False,
                 rainout=False,
                 chemistry='none',
@@ -1627,6 +1629,25 @@ def test_runs_without_scattering_or_with_an_own_file_keep_their_coefficients(
     assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_setup_kwargs['flag_rayleigh'] is scatters
     assert ctx.filled == []
+
+
+@pytest.mark.parametrize(
+    'scattering, refraction', [(False, False), (True, False), (False, True)]
+)
+def test_dense_gas_options_reach_agni_only_when_they_are_on(
+    monkeypatch, tmp_path, scattering, refraction
+):
+    """AGNI gets the name of an option only when it is on, so a run without them also works
+    with an AGNI that does not know the names."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    ctx.config.atmos_clim.agni.dense_scattering = scattering
+    ctx.config.atmos_clim.agni.refraction = refraction
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    kwargs = ctx.fake_agni.last_setup_kwargs
+    expected = {'flag_dense_scattering': scattering, 'flag_refraction': refraction}
+    assert {k: v for k, v in kwargs.items() if k in expected} == {
+        k: v for k, v in expected.items() if v
+    }
 
 
 @pytest.mark.unit
@@ -2857,6 +2878,8 @@ def _make_run_agni_config(
                 dx_max=100.0,
                 perturb_all=False,
                 verbosity=0,
+                dense_scattering=False,
+                refraction=False,
             ),
             surf_state_int=1,
             surface_d=0.01,  # m
@@ -2877,6 +2900,101 @@ def _make_run_agni_config(
             )
         ),
     )
+
+
+def _dense_column(tmp, p_bar, fault=''):
+    """Solved column of CO and N2 with cell temperatures [K] and pressures [bar]."""
+    n = len(tmp)
+    return SimpleNamespace(
+        dense_fault=fault,
+        transparent=False,
+        tmp=np.array(tmp),
+        p=np.array(p_bar) * 1e5,
+        gas_names=['N2', 'CO'],
+        gas_vmr={'N2': [0.2] * n, 'CO': [0.8] * n},
+    )
+
+
+def _dense_config(scattering=True, refraction=True):
+    agni = SimpleNamespace(dense_scattering=scattering, refraction=refraction)
+    return SimpleNamespace(atmos_clim=SimpleNamespace(agni=agni))
+
+
+@pytest.mark.parametrize('scattering, refraction', [(True, False), (False, True)])
+def test_a_solved_column_without_dense_gas_values_stops_the_run(
+    monkeypatch, scattering, refraction
+):
+    """AGNI only rejects a trial with an unusable state. A solved column with one stops the run
+    with the gas, the temperature and the pressure that AGNI names."""
+    status = []
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda dirs, code: status.append(code))
+    column = _dense_column(
+        [900.0], [2e4], 'No refractive index for S2 1.0 at T=900 K, p=2e9 Pa'
+    )
+    config = _dense_config(scattering, refraction)
+    with pytest.raises(RuntimeError, match='S2 1.0 at T=900 K, p=2e9 Pa'):
+        agni_mod._check_dense_gas(column, config, {'output': 'a'})
+    assert status == [22]
+    # Without the options PROTEUS reads none of these fields, which an older AGNI lacks
+    agni_mod._check_dense_gas(SimpleNamespace(), _dense_config(False, False), {'output': 'a'})
+    assert status == [22]
+
+
+def test_layers_outside_the_tested_range_are_named_once_per_run(monkeypatch, caplog):
+    """The run goes on with 1 warning for gas below 700 K deeper than 100 bar and 1 for gas above
+    100,000 bar. Each names the deepest such layer with its temperature, pressure and main gas."""
+    monkeypatch.setattr(agni_mod, '_DENSE_WARNED', set())
+    config = _dense_config()
+    log = lambda: [r.getMessage() for r in caplog.records]  # noqa: E731
+
+    # Cold gas at low pressure and hot gas at depth are inside the range
+    agni_mod._check_dense_gas(
+        _dense_column([300.0, 701.0], [99.0, 9.9e4]), config, {'output': 'a'}
+    )
+    assert log() == []
+
+    cold = _dense_column([300.0, 650.0, 690.0, 900.0], [99.0, 150.0, 220.0, 500.0])
+    for run, count in (('a', 1), ('a', 1), ('b', 2)):
+        agni_mod._check_dense_gas(cold, config, {'output': run})
+        assert len(log()) == count
+    assert all(text in log()[0] for text in ('CO', '690 K', '220 bar', '700 K'))
+
+    agni_mod._check_dense_gas(_dense_column([3000.0], [2.5e5]), config, {'output': 'a'})
+    assert len(log()) == 3
+    assert all(text in log()[2] for text in ('CO', '3000 K', '250000 bar'))
+
+
+@pytest.mark.parametrize('transparent', [False, True])
+def test_run_agni_checks_the_solved_column_for_dense_gas(monkeypatch, transparent):
+    """The check acts on the state after the solver. A transparent column has no gas to check."""
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda *a: None)
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    def solve(atmos, *args, **kwargs):
+        atmos.dense_fault = 'No density for CO at T=900 K, p=2e9 Pa'
+        return atmos, False
+
+    monkeypatch.setattr(agni_mod, '_solve_energy', solve)
+    config = _make_run_agni_config()
+    config.atmos_clim.agni.refraction = True
+    atmos = _make_run_agni_atmos(transparent=transparent)
+    hf_row = {'P_surf': 1e-5, 'R_int': 6.371e6, 'p_xuv': 1e-3, 'gravity': 9.8, 'Time': 0.0}
+    args = (atmos, 1, {'output': 'a', 'output/plots': 'b'}, config, hf_row)
+    if transparent:
+        _, output = agni_mod.run_agni(*args, write_data=False)
+        assert output['T_surf'] == pytest.approx(1500.0, rel=1e-12)
+    else:
+        with pytest.raises(RuntimeError, match='No density for CO at T=900 K'):
+            agni_mod.run_agni(*args, write_data=False)
 
 
 def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
