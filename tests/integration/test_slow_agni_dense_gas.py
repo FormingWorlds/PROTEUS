@@ -25,10 +25,10 @@ from tests.integration.test_slow_agni_rayleigh import (
     N_DARK,
     T_STAR,
     _atmosphere,
+    _average,
     _band_limits,
     _coefficients,
     _finish,
-    _law,
     _planck,
 )
 
@@ -207,13 +207,13 @@ def test_gas_colder_than_the_floor_has_a_known_miss(fluid):
     26 % too high: the law is not meant for such gas."""
     rows = [r for r in _reference('S0', 'span1996', 'zaug2013') if r[1] < fluid.T_FLOOR]
     miss = _misses(fluid, rows)
-    for gas, temps, low, high in (
-        ('CO2', (550, 600, 650), -7, 2),
-        ('CO2', (500,), -14, -4),
-        ('CO', (600,), 8, 26),
+    for gas, temps, states, low, high in (
+        ('CO2', (550, 600, 650), 12, -7, 2),
+        ('CO2', (500,), 4, -14, -4),
+        ('CO', (600,), 9, 8, 26),
     ):
         part = miss[[r[0] == gas and r[1] in temps for r in rows]]
-        assert part.size == {550: 12, 500: 4, 600: 9}[temps[0]]
+        assert part.size == states
         assert low < part.min() and part.max() < high
 
 
@@ -251,7 +251,7 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
             with _atmosphere({'N2': 1.0}, p_surf, 3500.0, **options) as atmos:
                 assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
-                mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+                mass = np.array(atmos.layer_σ)  # [kg m-2]
                 temp, p = np.array(atmos.tmp), np.array(atmos.p)
                 short, long = _band_limits(atmos)
             if on:
@@ -260,11 +260,9 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
                 f = (s0 + n2_king - 1) / n2_king / (1 - y) ** 4
                 mass = mass * f * (1 - y) / (1 + 2 * y)
             share[on].append(up[0] / up[-1])
-            exact[on].append([])
-            for band in range(N_DARK):
-                wl = np.linspace(short[band], long[band], 5001)
-                kappa = np.average(_law('N2', wl), weights=_planck(wl, T_STAR))
-                exact[on][-1].append(1 / (1 + 0.83 * kappa * mass.sum()))
+            waves = [np.linspace(short[b], long[b], 5001) for b in range(N_DARK)]
+            kappa = np.array([_average('N2', wl, _planck(wl, T_STAR)) for wl in waves])
+            exact[on].append(1 / (1 + 0.83 * kappa * mass.sum()))
     for on in (False, True):
         np.testing.assert_allclose(share[on], exact[on], rtol=1e-2)
     gain = np.array(share[True]) / np.array(share[False])
@@ -313,7 +311,7 @@ def test_the_second_gas_array_acts_in_each_layer(fluid):
         assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
         factors = np.where(np.arange(len(atmos.tmp)) % 2, 0.25, 0.75)
         up = np.array(call(atmos, agni_mod.convert(agni_mod.jl.Array, factors)))[:, :N_DARK]
-        mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+        mass = np.array(atmos.layer_σ)  # [kg m-2]
         kappa = _coefficients(atmos)[INDEX['N2'], :N_DARK]
     depth = 0.83 * mass[:, None] * kappa
     seen = np.diff(up, axis=0) / up[0] / depth
@@ -338,7 +336,7 @@ def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
             assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
             down = np.array(atmos.band_d_sw)
             bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
-            mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+            mass = np.array(atmos.layer_σ)  # [kg m-2]
             mass = mass * np.array(atmos.scatter_fac) / np.array(atmos.refract_sq)
             tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
             c = np.cos(np.radians(atmos.zenith_degrees))
@@ -391,10 +389,9 @@ def test_the_heat_flow_through_thick_gas_grows_with_the_index(fluid, validation_
         mix = {'H2O': 0.7, 'CO2': 0.3}
         with _atmosphere(mix, 10000.0, 3000.0, refraction=on) as atmos:
             p, p_edge = np.array(atmos.p), np.array(atmos.pl)
-            for i, x in enumerate(p):
-                atmos.tmp[i] = max(800.0, 3000.0 * (x / p_edge[-1]) ** 0.1)
-            for i, x in enumerate(p_edge):
-                atmos.tmpl[i] = max(800.0, 3000.0 * (x / p_edge[-1]) ** 0.1)
+            for column, levels in ((atmos.tmp, p), (atmos.tmpl, p_edge)):
+                for i, x in enumerate(levels):
+                    column[i] = max(800.0, 3000.0 * (x / p_edge[-1]) ** 0.1)
             agni_mod.jl.AGNI.atmosphere.calc_layer_props_b(atmos)
             assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
             flux[on] = np.array(atmos.flux_n_lw)
