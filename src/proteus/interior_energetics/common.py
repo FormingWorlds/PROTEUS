@@ -1217,8 +1217,8 @@ class Interior_t:
         # The last Aragog call began outside the temperature range of its lid surface.
         self.lid_started_outside = False
 
-        # Rolling record of the interior steps as (advanced, requested) in years, with the
-        # surface temperature [K] for a step that ended at the range of the lid surface.
+        # Each step records (advanced, requested) in years. A step that started outside the
+        # range or ended at a limit also records the atmosphere surface temperature [K].
         self.aragog_step_progress: list[tuple[float, ...]] = []
 
         # True from a failed Zalmoxis re-solve (previous structure kept) to the next success;

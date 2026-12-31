@@ -158,8 +158,8 @@ def test_a_retry_outside_the_range_counts_only_the_accepted_interval():
         solve()
         if len(solver.solves) == 2:
             raise entropy_solver.AcceptedStateRangeError('Outside the EOS table')
-        solver.out.status = 1
-        solver.out.dt_actual = 60.0
+        solver.out = _lid_out_row(lid_weight=0.9, F_step=900.0, dt=60.0)
+        solver.out.lid_T_surface = solver.surface
 
     solver.solve = refuse_short_step
     solver.reset = lambda: None
@@ -246,7 +246,10 @@ def test_a_repeat_with_a_secant_that_starts_outside_also_gives_the_short_step():
     assert interior.aragog_step_progress == [(pytest.approx(200.0), 1000.0, 1500.0)]
 
 
-def _short_steps(surfaces, years=0.01, at_range=True, window=()):
+COLDER, WARMER = 1.0 - LID_SURFACE_RANGE[0], 1.0 + LID_SURFACE_RANGE[1]
+
+
+def _short_steps(surfaces, years=0.01, at_range=True, window=(), move=COLDER):
     """Solve 1 step of 1000 yr per surface temperature [K] after the steps in ``window``. Each ends
     after ``years``, at the temperature range of the lid surface or at another event. Return the
     interior."""
@@ -257,7 +260,8 @@ def _short_steps(surfaces, years=0.01, at_range=True, window=()):
 
     def short():
         solve()
-        solver.out.dt_actual = years
+        solver.out = _lid_out_row(lid_weight=0.9, F_step=900.0, dt=years)
+        solver.out.lid_T_surface = solver.surface * move if at_range else solver.surface
         solver._solution = SimpleNamespace(lid_surface_stop=np.bool_(at_range))
 
     solver.solve = short
@@ -265,9 +269,6 @@ def _short_steps(surfaces, years=0.01, at_range=True, window=()):
         solver.surface = solver.parameters.boundary_conditions.surface_temperature = surface
         runner._solve_with_retry(row, interior, np.arange(3.0))
     return interior
-
-
-COLDER, WARMER = 1.0 - LID_SURFACE_RANGE[0], 1.0 + LID_SURFACE_RANGE[1]
 
 
 @pytest.mark.physics_invariant
@@ -278,7 +279,7 @@ def test_a_surface_that_moves_through_its_range_is_no_stall(move, caplog):
     from 1500 K to 292 K or warm it from 700 K to 1523 K, and none gives a warning."""
     surfaces = (1500.0 if move < 1.0 else 700.0) * move ** np.arange(131.0)
     assert surfaces.min() > 290.0 and surfaces.max() < 1530.0
-    interior = _short_steps(surfaces)
+    interior = _short_steps(surfaces, move=move)
     assert interior.aragog_step_progress[-1] == (0.01, 1000.0, pytest.approx(surfaces[-1]))
     assert len(interior.aragog_step_progress) == 131
     assert 'of the interval this step asked for' not in caplog.text

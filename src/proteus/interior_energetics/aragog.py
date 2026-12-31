@@ -3354,8 +3354,13 @@ class AragogRunner:
         advanced, requested, mean = _covered(steps)
         percent = 100.0 * advanced / requested if requested else 0.0
         surfaces = [entry[2] for entry in steps if len(entry) == 3]
+        selection = (
+            ' that neither started outside the surface temperature range nor ended at a limit'
+            if len(steps) == _STEP_PROGRESS_WINDOW
+            else ''
+        )
         raise InteriorStalledError(
-            f'Over its last {len(steps)} steps the interior advanced '
+            f'Over its last {len(steps)} steps{selection} the interior advanced '
             f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
             f'({percent:.3f}%, on average {100.0 * mean:.3f}% of a step), '
             f'reaching t={hf_row.get("Time", 0.0):.3e} yr. '
