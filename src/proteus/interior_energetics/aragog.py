@@ -2632,8 +2632,8 @@ class AragogRunner:
             output['lid_range_heat'] = 0.0
             if outside:
                 area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
-                heat = output['lid_F_diff'] * area * out.dt_actual * secs_per_year
-                output['lid_range_heat'] = heat
+                seconds = (sim_time - hf_row['Time']) * secs_per_year
+                output['lid_range_heat'] = output['lid_F_diff'] * area * seconds
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -2671,6 +2671,7 @@ class AragogRunner:
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
+        interior_o.lid_started_outside = outside
         self._store_profiles(interior_o, out)
 
         return sim_time, output
@@ -2693,9 +2694,7 @@ class AragogRunner:
 
         try:
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
-            out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
-            interior_o.lid_started_outside = False
-            return out, False
+            return self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap), False
         except LidRangeError as error:
             if interior_o.lid_started_outside:
                 raise
@@ -2711,9 +2710,7 @@ class AragogRunner:
             params.solver.end_time - hf_row['Time'],
             reason,
         )
-        out = self._solve_with_retry(hf_row, interior_o, S0_entry)
-        interior_o.lid_started_outside = True
-        return out, True
+        return self._solve_with_retry(hf_row, interior_o, S0_entry), True
 
     def _correct_lid_cap(self, hf_row, interior_o, S0_entry, out, snap):
         """Solve the call once more with the secant slope where the cap acted at its end.

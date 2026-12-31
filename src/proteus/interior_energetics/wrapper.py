@@ -2287,8 +2287,8 @@ def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
         return
     lost = -hf_all['step_dE_F_int_J'].sum(skipna=False)
     log.warning(
-        '%d interior steps started outside the temperature range of the lid. Their heat errors '
-        'add up to %.4g J, %.3g %% of the heat that the planet lost',
+        '%d interior steps that started outside the temperature range of the lid have a heat '
+        'error. The errors add up to %.4g J, %.3g %% of the heat that the planet lost',
         (size != 0.0).sum(),
         size.sum(skipna=False),
         100.0 * size.sum(skipna=False) / lost if lost > 0.0 else np.nan,
@@ -2492,7 +2492,8 @@ def _remelt_aragog(
             if key in output:
                 hf_row[key] = output[key]
         hf_row['lid_F_predicted'] = hf_row['lid_slope_applied'] = 0.0
-        hf_row['lid_slope_source'] = 0
+        hf_row['lid_slope_source'] = hf_row['lid_slope_guard'] = 0
+        interior_o.lid_started_outside = False
         # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
         if core_module:
             hf_row['core_T_top'] = output['T_cmb']
