@@ -17,11 +17,15 @@ Invariants asserted:
 - ``lid_stop_with_melt`` is 0 or 1 in every row, and 0 in a row without cover.
 - The heat of the column closes to 1e-4 of its change over the run.
 
-Two short starts of a cooler planet under a grey skin check the limit itself. At 80 kW/m2 the
-error gives the ground temperature, the loss and the limit, and the row is not converged. At
-4.9 kW/m2 the first real call and a resume without a stored lid both succeed.
+Two starts of a cooler planet close the surface in the first call that covers time, one on each
+side of the 10 kW/m2:
 
-Wall time: from 5 to 10 min on a busy Mac (M-series) for the long run.
+- At 80 kW/m2 the run stops at its third failed call. The error gives the surface temperature of
+  the lid, the loss and the limit, and the 2 rows before the stop are not converged.
+- At 4.5 kW/m2 the lid covers the surface after this call and the energy closes. A resume without
+  the stored lid checks the heat of its new lid once and goes on.
+
+Wall time: from 5 to 10 min for each of the 3 runs on a busy Mac (M-series).
 
 See also:
 - docs/How-to/testing.md
@@ -46,6 +50,15 @@ from proteus.config._interior import default_rtol
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 
 LOOPS = 20  # coupling iterations; the surface closes at about the 17th
+
+
+@pytest.fixture(autouse=True)
+def _supply_law():
+    """Skip on an Aragog without the supply law of the lid base."""
+    from aragog.parser import _BoundaryConditionsParameters
+
+    if 'lid_base_supply' not in inspect.signature(_BoundaryConditionsParameters).parameters:
+        pytest.skip('the installed fwl-aragog has no supply law of the lid base')
 
 
 def _config_file(folder):
@@ -75,12 +88,8 @@ def _config_file(folder):
 
 def test_a_coupled_run_with_the_supply_law_grows_a_lid_and_closes_its_energy(tmp_path):
     """The law of the config file reaches the solver, and the rows keep its invariants."""
-    from aragog.parser import _BoundaryConditionsParameters
-
     from proteus.interior_energetics.aragog import AragogRunner
 
-    if 'lid_base_supply' not in inspect.signature(_BoundaryConditionsParameters).parameters:
-        pytest.skip('the installed fwl-aragog has no supply law of the lid base')
     runner = Proteus(config_path=_config_file(tmp_path))
     seen, setup = [], AragogRunner.setup_or_update_solver
 
@@ -107,28 +116,43 @@ def test_a_coupled_run_with_the_supply_law_grows_a_lid_and_closes_its_energy(tmp
     assert abs(last['E_residual_cons_frac']) < 1.0e-4
 
 
-def _cool_start(folder, gamma):
-    """The same planet with a core at 4000 K, whose first atmosphere closes the surface."""
+def _cool_start(folder, tcmb, gamma, end):
+    """The same planet with a core at ``tcmb`` [K], the grey opacity factor ``gamma`` and steps of
+    2e-3 yr up to ``end`` [yr]."""
     path = _config_file(folder)
     doc = tomlkit.parse(path.read_text())
-    doc['planet']['tcmb_init'] = 4000.0  # [K]
+    doc['planet']['tcmb_init'] = tcmb
     doc['atmos_clim']['dummy']['gamma'] = gamma
     doc['params']['dt'].update(initial=1.0e-3, minimum=1.0e-4, maximum=2.0e-3)  # [yr]
-    doc['params']['stop']['time'].update(minimum=0.0, maximum=4.0e-3)  # [yr]
+    doc['params']['stop']['time'].update(minimum=0.0, maximum=end)
+    doc['params']['stop']['solid']['enabled'] = False
     path.write_text(tomlkit.dumps(doc))
     return path
 
 
-def test_a_cool_start_above_the_loss_limit_names_its_ground_loss_and_limit(tmp_path):
-    """At 80 kW/m2 the first real call fails with an error, and its row is not converged."""
+def _rows(folder):
+    """The helpfile of the run, and its rows after the first call that covers time."""
+    rows = pd.read_csv(folder / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
+    return rows, rows[rows['Time'] > rows['Time'].iloc[3]]
+
+
+def _status(folder):
+    """The number in the status file of the run."""
+    return int((folder / 'run' / 'status').read_text().split()[0])
+
+
+def test_a_cool_start_above_the_loss_limit_names_its_lid_surface_loss_and_limit(tmp_path):
+    """At 80 kW/m2 each call fails: 2 rows are not converged and the third failure stops the run."""
     from aragog.lid_balance import LidFluxError
 
     with pytest.raises(LidFluxError, match='misses the stored heat') as caught:
-        Proteus(config_path=_cool_start(tmp_path, 0.2)).start(resume=False, offline=True)
-    rows = pd.read_csv(tmp_path / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
+        Proteus(config_path=_cool_start(tmp_path, 4000.0, 0.2, 1.0)).start(
+            resume=False, offline=True
+        )
+    rows, calls = _rows(tmp_path)
     loss = rows['F_atm'].iloc[0]
     assert loss == pytest.approx(8.0e4, rel=1e-3)
-    base, ground, lost, limit = (
+    base, surface, lost, limit = (
         float(re.search(pattern, str(caught.value)).group(1))
         for pattern in (
             r'base ([\d.]+) K',
@@ -138,48 +162,50 @@ def test_a_cool_start_above_the_loss_limit_names_its_ground_loss_and_limit(tmp_p
         )
     )
     # The skin conducts 200 W/m2/K, and a new lid holds a drop of at most 50 K.
-    assert base - ground == pytest.approx(loss / 200.0, abs=0.01)
+    assert base - surface == pytest.approx(loss / 200.0, abs=0.01)
     assert (lost, limit) == pytest.approx((loss, 1.0e4), rel=1e-4)
-    calls = rows[rows['Time'] > rows['Time'].iloc[3]]
-    assert len(calls) >= 1
+    assert _status(tmp_path) == 20
+    assert len(calls) == 2
     assert (calls['interior_converged'] == -1.0).all()
     assert (calls['step_dE_F_int_J'] == 0.0).all()
 
 
-def test_a_cool_start_below_the_loss_limit_runs_and_resumes_without_a_stored_lid(tmp_path):
-    """At 4.9 kW/m2 the first real call succeeds. A resume without the lid of the snapshot checks
-    the heat of its new lid once and goes on."""
+def test_a_cool_start_below_the_loss_limit_closes_and_resumes_without_a_stored_lid(tmp_path):
+    """At 4.5 kW/m2 the lid closes in the first call. A resume without the lid of the snapshot
+    checks the heat of its new lid once and goes on."""
     from aragog.solver.entropy_solver import EntropySolver
 
     from proteus.utils.coupler import _interior_snapshot_names
 
-    path = _cool_start(tmp_path, 0.672)
+    path = _cool_start(tmp_path, 2940.0, 0.635, 2.05e-3)
     checked, check = [], EntropySolver.check_new_lid_heat
 
     def _record(solver):
-        check(solver)
         checked.append(solver.parameters.solver.start_time)
-
-    def _rows():
-        return pd.read_csv(tmp_path / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
+        check(solver)
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(EntropySolver, 'check_new_lid_heat', _record)
         Proteus(config_path=path).start(resume=False, offline=True)
-        rows = _rows()
-        end = rows['Time'].iloc[-1]
+        rows, calls = _rows(tmp_path)
         assert not checked
+        assert (rows['lid_weight'].iloc[:4] == 0.0).all()
+        assert rows['T_surf'].iloc[3] < rows['lid_T_base'].iloc[3]
+        assert (calls['lid_weight'] > 0.99).all()
+
+        end = rows['Time'].iloc[-1]
         name = _interior_snapshot_names(end, 'aragog')[0]
         with nc.Dataset(tmp_path / 'run' / 'data' / name, 'a') as ds:
             ds['lid_delta_state'][...] = ds['lid_E_state'][...] = math.nan
         doc = tomlkit.parse(path.read_text())
-        doc['params']['stop']['time']['maximum'] = end + 1.0e-3  # [yr]
+        doc['params']['stop']['time']['maximum'] = end + 5.0e-5  # [yr]
         path.write_text(tomlkit.dumps(doc))
         Proteus(config_path=path).start(resume=True, offline=True)
     assert checked == pytest.approx([end], rel=1e-9)
-    resumed = _rows()
+    resumed, calls = _rows(tmp_path)
     assert len(resumed) > len(rows)
-    calls = resumed[resumed['Time'] > rows['Time'].iloc[3]]
     assert calls['F_atm'].between(1.0e3, 5.0e3).all()
+    assert (calls['lid_weight'] > 0.99).all()
     assert (calls['interior_converged'] >= 0.0).all()
     assert (calls['step_dE_F_int_J'] < 0.0).all()
+    assert (calls['E_residual_cons_frac'].abs() < 1.0e-4).all()
