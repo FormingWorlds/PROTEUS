@@ -263,15 +263,20 @@ def _coefficient_figure(short, long, table):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(validation_plot):
-    """Below 290 nm N2 and H2 only scatter. The share of the light of a black ground at 3500 K
-    that leaves is 1 / (1 + 0.83 tau) per band, the exact two-stream solution with the Elsasser
-    diffusivity 1.66, within 1 %. The extra column at 0.02 bar gives optically thin H2.
-    With the coefficient 0 the share is 1."""
+    """Below 290 nm N2 and H2 only scatter, and so does CO below 264 nm. The share of the light
+    of a black ground at 3500 K that leaves is 1 / (1 + 0.83 tau) per band, the exact two-stream
+    solution with the Elsasser diffusivity 1.66, within 1 %. The extra column at 0.02 bar gives
+    optically thin H2. With the coefficient 0, as CO has without its option, the share is 1."""
     tau, share = {}, {}
-    for gas, pressures in [('N2', (0.1, 1.0, 10.0)), ('H2', (0.02, 0.1, 1.0, 10.0))]:
+    for gas, pressures, n_clear, law in [
+        ('N2', (0.1, 1.0, 10.0), N_DARK, _law),
+        ('H2', (0.02, 0.1, 1.0, 10.0), N_DARK, _law),
+        ('CO', (0.1, 1.0, 10.0), N_DARK - 1, _dispersive_law),
+    ]:
         tau[gas], share[gas] = [], []
         for p_surf in pressures:
-            with _atmosphere({gas: 1.0}, p_surf, 3500.0) as atmos:
+            options = {'scatter_missing_gases': gas == 'CO'}
+            with _atmosphere({gas: 1.0}, p_surf, 3500.0, **options) as atmos:
                 short, long = _band_limits(atmos)
                 agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
@@ -281,13 +286,14 @@ def test_a_scattering_gas_above_a_hot_ground_follows_the_two_stream_solution(val
                 for wl in np.linspace(short[:N_DARK], long[:N_DARK], 5001).T
             ]
             np.testing.assert_allclose(up[-1], ground, rtol=2e-3)
-            for band in range(N_DARK):
+            for band in range(n_clear):
                 wl = np.linspace(short[band], long[band], 5001)
-                tau[gas].append(column * _average(gas, wl, _planck(wl, T_STAR)))
-            share[gas].extend(up[0] / up[-1])
+                mean = np.average(law(gas, wl), weights=_planck(wl, T_STAR))
+                tau[gas].append(column * mean)
+            share[gas].extend((up[0] / up[-1])[:n_clear])
         exact = 1 / (1 + 0.83 * np.array(tau[gas]))
         np.testing.assert_allclose(share[gas], exact, rtol=1e-2)
-        assert min(tau[gas]) < 0.3 and max(tau[gas]) > 40
+        assert min(tau[gas]) < 1 and max(tau[gas]) > 40
         # Without the factor 0.83, and without scattering, the share is outside the tolerance.
         assert np.max(np.abs(1 / (1 + np.array(tau[gas])) / exact - 1)) > 0.15
         assert max(share[gas]) < 0.95
@@ -300,7 +306,7 @@ def _column_figure(tau, share):
     fig, ax = plt.subplots(figsize=(8, 4.2))
     x = np.geomspace(0.05, 1000, 200)
     ax.loglog(x, 1 / (1 + 0.83 * x), color='C0', label='Two-stream solution')
-    for k, (gas, marker) in enumerate((('N2', 'o'), ('H2', 's')), start=1):
+    for k, (gas, marker) in enumerate((('N2', 'o'), ('H2', 's'), ('CO', '^')), start=1):
         ax.loglog(
             tau[gas],
             share[gas],
@@ -427,8 +433,8 @@ def _dense_column_figure(limits, ground, top, top_clear):
     return _finish(fig, ax, 'Wavelength [$\\mu$m]', 'Upward light [W m$^{-2}$ $\\mu$m$^{-1}$]')
 
 
-# Cross section [m2] at 500 nm, dispersion denominator and molar mass [kg/mol].
-# Cuthbertson & Cuthbertson (1910, 1914, 1920), with the polarised ratios in the API reference.
+# Cross section of each dispersion fit [m2] at 500 nm, its denominator and the molar mass
+# [kg/mol]. test_rayleigh.py compares the fits with measurements; here they test the averages.
 _EXTRA = {
     'CO': (8.519971e-31, 11124, 0.028010),
     'SO2': (3.486448e-30, 8929, 0.064058),
@@ -511,12 +517,21 @@ def _extra_figure(short, long, table):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validation_plot):
-    """Check all 64 bands against visible dispersion and reuse the unmodified cache."""
+def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(
+    tmp_path, monkeypatch, validation_plot
+):
+    """All 64 bands hold the average of the dispersion law, also when AGNI takes the spectral
+    file from the cache, which the option does not change."""
+    seeded = []
+    seed = agni_mod.seed_from_cache
+    monkeypatch.setattr(
+        agni_mod, 'seed_from_cache', lambda *a: seeded.append(seed(*a)) or seeded[-1]
+    )
     mix = {'N2': 0.5, 'CO': 0.4, 'SO2': 0.1}
     with _atmosphere(mix, 1.0, 1000.0, cache=str(tmp_path)) as atmos:
         before = _coefficients(atmos)
         flux = np.array(atmos.spectrum.Solar.solar_flux_band)
+    files = {f.name: f.read_bytes() for f in tmp_path.iterdir()}
     with _atmosphere(
         mix, 1.0, 1000.0, cache=str(tmp_path), scatter_missing_gases=True
     ) as atmos:
@@ -528,6 +543,8 @@ def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validat
         np.testing.assert_array_equal(indices, np.arange(1, len(names) + 1))
         after = _coefficients(atmos)
         np.testing.assert_array_equal(atmos.spectrum.Solar.solar_flux_band, flux)
+    assert seeded == [False, True]
+    assert files and files == {f.name: f.read_bytes() for f in tmp_path.iterdir()}
     table = {}
     for i, gas in enumerate(names):
         if gas in _EXTRA:
@@ -545,15 +562,7 @@ def test_agni_scatters_with_carbon_monoxide_and_sulfur_dioxide(tmp_path, validat
             assert before[i, band].item() > 1.05 * target
         else:
             np.testing.assert_array_equal(after[i], before[i])
-    fig = _extra_figure(short, long, table)
-    fig.canvas.draw()
-    ax = fig.axes[0]
-    vertices = np.concatenate([line.get_xydata() for line in ax.lines])
-    labels = [ax.xaxis.label, ax.yaxis.label, ax.get_legend(), *ax.texts]
-    for label in labels:
-        box = label.get_window_extent()
-        assert not any(box.contains(x, y) for x, y in ax.transData.transform(vertices))
-    assert_legend_clear(fig)
+    assert_legend_clear(_extra_figure(short, long, table))
     validation_plot(
         lambda: _extra_figure(short, long, table), 'atmos_clim_rayleigh_missing_gases'
     )

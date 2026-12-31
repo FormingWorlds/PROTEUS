@@ -63,9 +63,7 @@ def test_valid_rayleigh_rejects_dummy_module():
     module; the validator raises with an 'incompatible with Rayleigh
     scattering' message.
     """
-    instance = SimpleNamespace(
-        module='dummy', agni=SimpleNamespace(scatter_missing_gases=False, spectral_file=None)
-    )
+    instance = SimpleNamespace(module='dummy', agni=SimpleNamespace(spectral_file=None))
     with pytest.raises(ValueError, match='incompatible with Rayleigh scattering'):
         valid_rayleigh(instance, attribute=None, value=True)
     # Discrimination: the same instance with value=False must NOT raise,
@@ -81,10 +79,7 @@ def test_valid_rayleigh_rejects_agni_greygas():
     (no band structure to scatter in); the validator raises with a
     'grey gas is incompatible' message.
     """
-    instance = SimpleNamespace(
-        module='agni',
-        agni=SimpleNamespace(scatter_missing_gases=False, spectral_file='greygas'),
-    )
+    instance = SimpleNamespace(module='agni', agni=SimpleNamespace(spectral_file='greygas'))
     with pytest.raises(ValueError, match='grey gas is incompatible with Rayleigh scattering'):
         valid_rayleigh(instance, attribute=None, value=True)
     # Discrimination: swapping the spectral_file from greygas to a real
@@ -102,10 +97,7 @@ def test_valid_rayleigh_passes_when_disabled():
     Both module='dummy' and the AGNI-greygas combination would normally
     raise; passing value=False must short-circuit before either guard.
     """
-    instance = SimpleNamespace(
-        module='dummy',
-        agni=SimpleNamespace(scatter_missing_gases=False, spectral_file='greygas'),
-    )
+    instance = SimpleNamespace(module='dummy', agni=SimpleNamespace(spectral_file='greygas'))
     result = valid_rayleigh(instance, attribute=None, value=False)
     assert result is None  # contract: validator returns None silently on the pass path
     assert instance.module == 'dummy'  # validator must not mutate the input instance
@@ -887,18 +879,13 @@ def test_only_agni_refuses_a_zero_transparent_limit(module):
 @hypothesis.example(float('inf'))
 @hypothesis.example('false')
 def test_extra_rayleigh_gases_require_a_boolean(value):
-    """Only explicit booleans select the extra gases, both in TOML and in Python."""
-    from proteus.config import converter
-
+    """Only explicit booleans select the extra gases; test_bool_fields.py covers TOML."""
     assert AtmosClim().agni.scatter_missing_gases is False
     if isinstance(value, bool):
-        options = converter.structure({'scatter_missing_gases': value}, Agni)
-        assert AtmosClim(agni=options).agni.scatter_missing_gases is value
+        assert Agni(scatter_missing_gases=value).scatter_missing_gases is value
     else:
         with pytest.raises(TypeError, match='scatter_missing_gases'):
             Agni(scatter_missing_gases=value)
-        with pytest.raises(TypeError, match='true or false'):
-            converter.structure(value, bool)
 
 
 @pytest.mark.parametrize(

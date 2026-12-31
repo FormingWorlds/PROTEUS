@@ -390,36 +390,57 @@ def _from_polarisability(alpha, ratio):
     """Cross section [m2] at 514.5 nm from SI polarisability and polarised ratio."""
     volume = alpha / (4 * np.pi * constants.epsilon_0)
     delta = 2 * ratio / (1 + ratio)
-    return (
-        8
-        * np.pi
-        / 3
-        * (2 * np.pi / 514.5e-9) ** 4
-        * volume**2
-        * (6 + 3 * delta)
-        / (6 - 7 * delta)
-    )
+    king = (6 + 3 * delta) / (6 - 7 * delta)
+    return 8 * np.pi / 3 * (2 * np.pi / 514.5e-9) ** 4 * volume**2 * king
 
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured():
-    """Bogaard et al. (1978), Table 1, and Sneep and Ubachs (2005), Table 2.
+    """Bogaard et al. (1978), Table 1, with H2S, and Sneep and Ubachs (2005), Table 2.
 
-    The direct CO measurement at 532.2 nm has a larger uncertainty than 5 percent.
+    The direct CO measurement at 532.2 nm has an uncertainty of 6.5 percent.
     """
     for gas, mass, alpha, ratio in (
         ('CO', 0.028010, 2.223e-40, 0.00519),
         ('SO2', 0.064058, 4.389e-40, 0.01850),
+        ('H2S', 0.034076, 4.267e-40, 0.00061),
     ):
         target = _from_polarisability(alpha, ratio)
         sigma = rayleigh.mass_scattering(gas, 514.5e-9) * mass / constants.N_A
         assert sigma == pytest.approx(target, rel=0.05, abs=0)
-        assert abs(sigma * 1e3 / target - 1) > 0.05  # g/mol in place of kg/mol
-        assert 1e-31 < sigma < 1e-29
+        # The gas density at 293.15 K in place of 273.15 K is outside the tolerance.
+        assert abs(sigma * (293.15 / 273.15) ** 2 / target - 1) > 0.1
     co = rayleigh.mass_scattering('CO', 532.2e-9) * 0.028010 / constants.N_A
     assert co == pytest.approx(6.19e-31, abs=0.40e-31)
-    assert co > 1.05 * 6.19e-31
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'gas, mass, king, volume, measured',
+    [
+        ('CO', 0.028010, 1.01609, 0.0224140, {670.8: 333.27, 546.1: 336.40, 480.0: 339.20}),
+        ('SO2', 0.064058, 1.06323, 0.0224288, {670.0: 656.40, 546.1: 663.97, 500.0: 668.63}),
+        ('H2S', 0.034076, 1.00203, 0.0224288, {656.3: 636.22, 546.1: 644.03, 486.1: 650.98}),
+        ('NH3', 0.017031, 1.00361, 0.0224288, {670.8: 373.76, 546.1: 378.60, 480.0: 383.00}),
+        ('S2', 0.064120, 1.0, 0.0224288, {690.0: 1091.5, 546.1: 1120.5, 508.6: 1132.5}),
+    ],
+)
+def test_each_extra_gas_follows_its_measured_refractivity(gas, mass, king, volume, measured):
+    """Cuthbertson and Cuthbertson (1910, 1914, 1920) print the measured refractivity [1e-6]
+    beside each fit. The law gives the cross section of these values within 0.4 percent, the
+    miss of the S2 fit from its own table."""
+    for wave, value in measured.items():
+        n2 = (1 + value * 1e-6) ** 2
+        lorentz = (n2 - 1) / (n2 + 2)
+        target = 24 * np.pi**3 * (lorentz * volume / constants.N_A) ** 2 * king
+        target /= (wave * 1e-9) ** 4
+        sigma = rayleigh.mass_scattering(gas, wave * 1e-9) * mass / constants.N_A
+        assert sigma == pytest.approx(target, rel=4e-3, abs=0)
+        # The fit without its dispersion term misses the value.
+        a, b = rayleigh._DISPERSION[gas][:2]
+        assert abs((a / b) ** 2 / (value * 1e-6) ** 2 - 1) > 0.02
 
 
 def _gas_table(gases):
@@ -432,7 +453,6 @@ def _gas_table(gases):
             wavelength_short=np.array([200e-9, 500e-9]),
             wavelength_long=np.array([240e-9, 550e-9]),
         ),
-        Solar=SimpleNamespace(solar_flux_band=np.array([0.0, 1.0])),
         Rayleigh=SimpleNamespace(
             n_gas_rayleigh=len(gases),
             index_rayleigh=np.arange(len(gases), 0, -1),
@@ -462,10 +482,10 @@ def test_stellar_and_planck_weights_follow_the_rayleigh_indices(tmp_path):
         w = wl**-5 / np.expm1(constants.h * constants.c / (wl * constants.k * T_STAR))
         dark = np.trapezoid(w * rayleigh.mass_scattering(gas, wl), wl) / np.trapezoid(w, wl)
         assert table[i, 0] == pytest.approx(dark, rel=1e-4)
-        wl = np.arange(510, 551, 10) * 1e-9
-        w = np.arange(1, 10, 2)
+        wl = np.linspace(510e-9, 550e-9, 5001)
+        w = np.interp(wl * 1e9, [510, 520, 530, 540, 560], [1, 3, 5, 7, 11])
         light = np.trapezoid(w * rayleigh.mass_scattering(gas, wl), wl) / np.trapezoid(w, wl)
-        assert table[i, 1] == pytest.approx(light, rel=1e-10)
+        assert table[i, 1] == pytest.approx(light, rel=1e-4)
         assert abs(rayleigh.mass_scattering(gas, 525e-9) / light - 1) > 0.01
 
 
@@ -491,8 +511,72 @@ def test_bad_rayleigh_indices_leave_the_table_untouched(tmp_path, bad):
     np.testing.assert_array_equal(table, before)
 
 
+@pytest.mark.physics_invariant
+def test_a_coarse_star_spectrum_gives_the_exact_band_averages(tmp_path):
+    """The dummy star writes 600 wavelengths from 0.1 nm to 10 cm, 2 to 3 per band. The band
+    averages stay within 0.1 percent of the Planck average, which a sum over these points alone
+    misses by up to 1.4 percent."""
+    atmos, table = _gas_table(['N2', 'CH4', 'CO', 'S2'])
+    wave = np.geomspace(0.1, 1e8, 600)  # [nm]
+    flux = rayleigh.planck_weights(wave * 1e-9, T_STAR)
+    star = tmp_path / 'dummy.sflux'
+    np.savetxt(star, np.column_stack((wave, flux)))
+    rayleigh.add_missing_gases(atmos, star, 9999.0)
+    basic = atmos.spectrum.Basic
+    for row, gas in ((0, 'S2'), (1, 'CO')):
+        for band, limits in enumerate(zip(basic.wavelength_short, basic.wavelength_long)):
+            wl = np.linspace(*limits, 5001)
+            w = wl**-5 / np.expm1(constants.h * constants.c / (wl * constants.k * T_STAR))
+            exact = np.average(rayleigh.mass_scattering(gas, wl), weights=w)
+            assert table[row, band] == pytest.approx(exact, rel=1e-3, abs=0)
+
+
+@pytest.mark.parametrize('scale', [1.0, 1e-320])
+def test_repeated_wavelengths_and_faint_stars_keep_the_band_averages(tmp_path, scale):
+    """AGNI keeps the first of equal wavelengths. A flux near the smallest number of the
+    computer has the averages of a bright star."""
+    tables = []
+    for data in ('205 1\n230 2\n510 1\n560 1', '205 1\n230 2\n230 9\n510 1\n560 1'):
+        atmos, table = _gas_table(['N2', 'CH4', 'CO'])
+        star = tmp_path / 'star.sflux'
+        rows = [line.split() for line in data.split('\n')]
+        star.write_text('\n'.join(f'{w} {float(f) * scale!r}' for w, f in rows))
+        rayleigh.add_missing_gases(atmos, star, T_STAR)
+        tables.append(table)
+    np.testing.assert_array_equal(tables[0], tables[1])
+    wl = np.linspace(500e-9, 550e-9, 5001)
+    weight = np.interp(wl * 1e9, [230, 510], [2, 1])
+    exact = np.average(rayleigh.mass_scattering('CO', wl), weights=weight)
+    assert tables[0][0, 1] == pytest.approx(exact, rel=1e-2 if scale < 1 else 1e-4)
+
+
+def test_the_log_names_the_gases_that_scatter(tmp_path, caplog):
+    """The option states what it changes, and warns when the file holds none of its gases."""
+    caplog.set_level(logging.INFO, logger='fwl')
+    atmos, _ = _gas_table(['N2', 'CH4', 'CO', 'S2'])
+    star = tmp_path / 'star.sflux'
+    star.write_text('200 1\n600 1')
+    rayleigh.add_missing_gases(atmos, star, T_STAR)
+    (record,) = caplog.records
+    assert record.levelno == logging.INFO
+    assert all(gas in record.getMessage() for gas in ('CO', 'S2', 'CH4'))
+    assert 'NH3' not in record.getMessage()
+
+
+@pytest.mark.parametrize('gas', ['CO', 'CH4'])
+def test_a_file_with_1_gas_is_refused_by_name(gas):
+    """SOCRATES keeps no table per gas for a file with 1 gas."""
+    ray = SimpleNamespace(rayleigh_coeff=np.zeros(2), index_rayleigh=None)
+    atmos = SimpleNamespace(
+        gas_soc_names=[gas], spectrum=SimpleNamespace(Rayleigh=ray, Basic=None)
+    )
+    with pytest.raises(RuntimeError, match='more than 1 gas'):
+        rayleigh.add_missing_gases(atmos, 'unused', T_STAR)
+    np.testing.assert_array_equal(ray.rayleigh_coeff, [0, 0])
+
+
 @pytest.mark.parametrize(
-    'data', ['500 0\n500 2', '500 1\n550 nan', '500 -1\n550 1', '0 1\n550 2']
+    'data', ['500 1\n500 2', '550 1\n500 2', '500 1\n550 nan', '500 -1\n550 1', '0 1\n550 2']
 )
 def test_invalid_stellar_spectrum_cannot_change_scattering(tmp_path, data):
     """An invalid weight or wavelength must leave the methane factor intact."""
@@ -518,8 +602,8 @@ def test_gas_table_writes_reach_socrates(tmp_path, monkeypatch):
         rayleigh.add_missing_gases(atmos, tmp_path / 'unused', T_STAR)
 
 
-def test_water_only_spectrum_needs_no_extra_data():
-    """A water-only file has no per-gas table and keeps its total coefficient."""
+def test_water_only_spectrum_needs_no_extra_data(caplog):
+    """A water-only file has no per-gas table and keeps its total coefficient, with a warning."""
     values = np.array([3e-4, 2e-6])
     atmos = SimpleNamespace(
         gas_soc_names=['H2O'],
@@ -527,4 +611,5 @@ def test_water_only_spectrum_needs_no_extra_data():
     )
     rayleigh.add_missing_gases(atmos, 'unused', T_STAR)
     np.testing.assert_array_equal(values, [3e-4, 2e-6])
-    assert not hasattr(atmos.spectrum.Rayleigh, 'rayleigh_coeff_gas')
+    (record,) = caplog.records
+    assert record.levelno == logging.WARNING and 'no effect' in record.getMessage()

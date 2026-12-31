@@ -589,6 +589,7 @@ class _FakeAtmosphere:
         self.timescale_rad = [1e6]
         # Gas composition
         self.gas_names = ['H2O']
+        self.gas_soc_names = ['H2O']
         self.gas_vmr = {'H2O': [1.0]}
         self.gas_ovmr = {'H2O': [1.0]}
         # Ocean diagnostics
@@ -1533,17 +1534,18 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'cached, use_cache',
-    [(False, True), (True, True), (True, False)],
-    ids=['first_build', 'first_build_from_the_cache', 'later_build'],
+    'cached, use_cache, more_gases',
+    [(False, True, True), (True, True, True), (True, False, True), (False, True, False)],
+    ids=['first_build', 'first_build_from_the_cache', 'later_build', 'no_extra_gases'],
 )
 def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
-    monkeypatch, tmp_path, cached, use_cache
+    monkeypatch, tmp_path, cached, use_cache, more_gases
 ):
     """With Rayleigh scattering on, each new atmosphere gets the coefficients of its dark bands
     once, from the base file and the temperature of the star at the time of its spectrum
     (3250 K), not at this row (3300 K). A file from the cache is no exception, so an entry that
-    an earlier version wrote is safe to use, and neither is a build after the first one."""
+    an earlier version wrote is safe to use, and neither is a build after the first one. The
+    extra gases come after the dark bands, which would set them back to 0."""
     cache = tmp_path / 'cache'
     cache.mkdir()
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
@@ -1552,9 +1554,8 @@ def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
         key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=True, aerosols=None)
         for suffix in ('', '_k'):
             (cache / f'{key}.sf{suffix}').write_text('from an earlier run')
-    extra = []
-    ctx.config.atmos_clim.agni.scatter_missing_gases = True
-    monkeypatch.setattr(agni_mod, 'add_missing_gases', lambda *args: extra.append(args))
+    ctx.config.atmos_clim.agni.scatter_missing_gases = more_gases
+    monkeypatch.setattr(agni_mod, 'add_missing_gases', lambda *args: ctx.filled.append(args))
     ctx.hf_row['star_spec_temp'] = 3250.0
 
     atmos = init_agni_atmos(
@@ -1562,11 +1563,10 @@ def test_bands_without_stellar_flux_are_filled_in_each_new_atmosphere(
     )
 
     assert (ctx.fake_agni.last_allocate_input_star == '') is (cached and use_cache)
-    assert len(ctx.filled) == 1
-    spectrum, spectral_file, t_star = ctx.filled[0]
+    (spectrum, spectral_file, t_star), *extra = ctx.filled
     assert spectrum is atmos.spectrum
     assert spectral_file == str(ctx.base_sf)
-    assert extra == [(atmos, str(ctx.sflux), t_star)]
+    assert extra == ([(atmos, str(ctx.sflux), t_star)] if more_gases else [])
     assert t_star == pytest.approx(3250.0, rel=1e-12)
     assert ctx.hf_row['T_star'] == pytest.approx(3300.0, rel=1e-12)
 
@@ -2401,6 +2401,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         timescale_conv=[1e3, 2e3],
         timescale_rad=[1e6, 1e6],
         gas_names=['H2O'],
+        gas_soc_names=['H2O'],
         gas_vmr={'H2O': [1.0]},
         gas_ovmr={'H2O': [1.0]},
         ocean_areacov=0.0,
