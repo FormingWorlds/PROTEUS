@@ -1,8 +1,9 @@
 """Slow tests: scattering and refraction of light in dense gas, with the real AGNI and SOCRATES.
 
-`atmos_clim.agni.dense_scattering` lowers the Rayleigh scattering of gas whose molecules keep a
+`atmos_clim.agni.dense_scattering` changes the Rayleigh scattering of gas whose molecules keep a
 distance from each other, and `atmos_clim.agni.refraction` includes the refractive index of the
-gas in the transport of light. AGNI takes both from the density law in its module `fluid`.
+gas in the transport of light. AGNI takes both from the density law in its module `fluid`. The
+tests skip with an AGNI that has no such module.
 """
 
 from __future__ import annotations
@@ -59,11 +60,21 @@ def _reference(quantity, *sources):
     ]
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope='module', autouse=True)
 def fluid():
     """The dense gas module of AGNI."""
     with _atmosphere({'N2': 1.0}, 1.0, 1000.0):
+        if not hasattr(agni_mod.jl.AGNI, 'fluid'):
+            pytest.skip('the installed AGNI has no options for dense gas')
         return agni_mod.jl.AGNI.fluid
+
+
+def test_proteus_and_agni_use_the_same_floor(fluid):
+    """The warning of PROTEUS for cold gas starts at the temperature below which AGNI keeps the
+    values of the density law."""
+    assert agni_mod.DENSE_COLD_TMP == fluid.T_FLOOR
+    volumes = [fluid.volume_structure('CO', t, 1e8)[0] for t in (300.0, 700.0, 710.0)]
+    assert volumes[0] == volumes[1] < volumes[2]
 
 
 def _misses(fluid, rows):
@@ -96,7 +107,7 @@ def test_dense_nitrogen_and_carbon_dioxide_follow_their_equations_of_state(
     fluid, validation_plot
 ):
     """S(0) of N2 within 5 % (700 to 1,000 K, to 21,900 bar) and of CO2 within 10 % (700 to
-    1,100 K, to 8,000 bar) of their reference equations. S(0) falls to 0.05 and 0.09 there, so a
+    1,100 K, to 8,000 bar) of their reference equations. S(0) falls to 0.03 and 0.06 there, so a
     dilute gas, which has S(0) = 1, misses by more than 10 times."""
     for gas, source, limit in (('N2', 'span2000', 5), ('CO2', 'span1996', 10)):
         rows = [row for row in _reference('S0', source) if row[1] >= fluid.T_FLOOR]
@@ -153,8 +164,9 @@ def test_hot_nitrogen_follows_its_second_virial_coefficient(fluid):
 @pytest.mark.reference_pinned
 def test_hot_and_deep_gas_stays_near_other_descriptions(fluid, validation_plot):
     """A guard against a wrong extension: S(0) of N2, CO, CO2 and H2O at 2,500 K and 10,000 to
-    100,000 bar, and of CO at 1,000 to 2,500 K and 1,000 to 100,000 bar, within 10 %. At 600 K
-    the equation itself also stays within 10 % for CO; AGNI does not use it below 700 K."""
+    100,000 bar, and of CO at 1,000 to 2,500 K and 1,000 to 100,000 bar, within 10 %. The last
+    rows check the constants alone, in the equation of this file: without the limit of 700 K,
+    which AGNI has, they would also hold for CO at 600 K."""
     rows = _reference('S0', 'belonoshko1992', 'zhang2009', 'zaug2013')
     hot = [row for row in rows if row[1] >= fluid.T_FLOOR]
     cold = [row for row in rows if row[1] < fluid.T_FLOOR]
@@ -310,6 +322,65 @@ def test_the_second_gas_array_acts_in_each_layer(fluid):
     np.testing.assert_allclose(seen[deep], np.tile(factors, (N_DARK, 1)).T[deep], rtol=1e-2)
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen():
+    """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam with the
+    cosine c of the zenith angle, the 2-stream equations (PIFM80) let the share
+    [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The depth tau has the
+    factors of dense gas, so more light gets through 10,000 bar than without the options."""
+    share = {}
+    for on in (False, True):
+        options = {name: on for name in SWITCHES}
+        with _atmosphere(
+            {'N2': 1.0}, 10000.0, 2500.0, state={'F_ins': 1000.0}, **options
+        ) as atmos:
+            assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
+            down = np.array(atmos.band_d_sw)
+            bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
+            mass = np.array(getattr(atmos, 'layer_σ'))  # [kg m-2]
+            mass = mass * np.array(atmos.scatter_fac) / np.array(atmos.refract_sq)
+            tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
+            c = np.cos(np.radians(atmos.zenith_degrees))
+        assert bands.size >= 3 and tau.min() > 100 and down[0, bands].min() > 1
+        share[on] = down[-1, bands] / down[0, bands]
+        exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
+        np.testing.assert_allclose(share[on], exact, rtol=1e-2)
+    assert np.all(share[True] > 1.5 * share[False])
+
+
+@pytest.mark.physics_invariant
+def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch, caplog):
+    """`run_agni` solves N2 with 20,000 bar at a ground of 2500 K. The net flux is the same at
+    every level, and with both options the heat loss is larger. The gas between 100 and 20,000 bar
+    is hotter than 700 K, so there is no warning. S2 that is too cold for a refractive index stops
+    the run with the gas, the temperature and the pressure in the error."""
+    monkeypatch.setattr(agni_mod, '_DENSE_WARNED', set())
+    options = dict(
+        real_gas=True, rainout=False, oceans=False, conduction=False, sens_heat=False
+    )
+    options.update(surf_state='fixed', solution_rtol=1e-3, solution_atol=0.1)
+    loss = {}
+    for on in (False, True):
+        switches = {name: on for name in SWITCHES}
+        with _atmosphere({'N2': 1.0}, 2e4, 2500.0) as atmos:
+            start = np.maximum(700.0, 2500.0 * (np.array(atmos.p) / 2e9) ** 0.25)
+        with _atmosphere(
+            {'N2': 1.0}, 2e4, 2500.0, start, state={'F_ins': 0.0}, **options, **switches
+        ) as atmos:
+            net = np.array(atmos.flux_tot)
+        np.testing.assert_allclose(net, net[0], atol=0.5, rtol=1e-2)
+        loss[on] = net[0]
+    assert 1.05 * loss[False] < loss[True] < 5 * loss[False]
+    assert 'dense gas law' not in caplog.text
+    with pytest.raises(RuntimeError, match='S2.*T=.*p='):
+        with _atmosphere(
+            {'S2': 1.0}, 1e5, 1000.0, np.full(len(start), 1000.0), **options, **SWITCHES
+        ):
+            pass
+
+
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_heat_flow_through_thick_gas_grows_with_the_index(fluid, validation_plot):
     """In gas that is thick at all wavelengths the heat flow is proportional to n2 dB/d(tau), so

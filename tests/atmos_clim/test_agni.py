@@ -1642,11 +1642,31 @@ def test_dense_gas_options_reach_agni_only_when_they_are_on(
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     ctx.config.atmos_clim.agni.dense_scattering = scattering
     ctx.config.atmos_clim.agni.refraction = refraction
+    if scattering or refraction:
+        with pytest.raises(RuntimeError, match='newer AGNI'):
+            init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+        assert ctx.fake_agni.last_setup_kwargs is None
+        ctx.fake_agni.fluid = SimpleNamespace()
     init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     kwargs = ctx.fake_agni.last_setup_kwargs
     for name, on in (('flag_dense_scattering', scattering), ('flag_refraction', refraction)):
         assert (name in kwargs) is on
         assert kwargs.get(name, True) is True
+
+
+@pytest.mark.parametrize('scattering', [False, True])
+def test_a_refused_allocation_names_the_scattering_of_dense_gas(
+    monkeypatch, tmp_path, scattering
+):
+    """AGNI refuses a spectral file with 1 gas for the scattering of dense gas. The error then
+    names the option, and it does not when the option is off."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    ctx.config.atmos_clim.agni.dense_scattering = scattering
+    ctx.fake_agni.fluid = SimpleNamespace()
+    monkeypatch.setattr(ctx.fake_agni.atmosphere, 'allocate_b', lambda *_a, **_k: False)
+    with pytest.raises(RuntimeError, match='Could not allocate') as excinfo:
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    assert ('dense_scattering' in str(excinfo.value)) is scattering
 
 
 @pytest.mark.unit
