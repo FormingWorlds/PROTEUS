@@ -177,7 +177,7 @@ def test_a_run_stored_without_the_lid_columns_resumes_as_no_lid(tmp_path):
     from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS, GetHelpfileKeys
 
     lid_keys = [k for k in GetHelpfileKeys() if k.startswith('lid_')]
-    assert len(lid_keys) == 25
+    assert len(lid_keys) == 26
     assert {
         'lid_surface_share',
         'lid_slope_applied',
