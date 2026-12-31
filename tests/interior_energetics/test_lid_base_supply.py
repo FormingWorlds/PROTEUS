@@ -317,12 +317,33 @@ LAW_OFF = {'lid_base_supply': False}
             'lid_crystal_retention',
             1.0,
         ),
+        (
+            {**LAW_OFF, 'lid_crystal_retention': 0.3},
+            {'lid_base_supply': True, 'lid_crystal_retention': 0.6},
+            'lid_base_supply',
+            False,
+        ),
+        (
+            {'lid_base_supply': True, 'lid_crystal_retention': 0.3},
+            {**LAW_OFF, 'lid_crystal_retention': 0.6},
+            'lid_base_supply',
+            True,
+        ),
     ],
-    ids=['switch on', 'no field in the record', 'switch off', 'keep more', 'keep less'],
+    ids=[
+        'switch on',
+        'no field in the record',
+        'switch off',
+        'keep more',
+        'keep less',
+        'on with another fraction',
+        'off with another fraction',
+    ],
 )
 @pytest.mark.parametrize('allow', [False, True])
 def test_a_resume_keeps_the_supply_law_of_the_run(tmp_path, stored, new, field, old, allow):
-    """A changed law or fraction refuses the resume, or is one reported switch when allowed."""
+    """A changed law or fraction refuses the resume, or is one reported switch when allowed. The
+    fraction counts only when both runs use the law."""
     config, path = _config_file(tmp_path, allow_resume_law_change=allow, **new)
     _record(tmp_path, stored)
     if allow:
