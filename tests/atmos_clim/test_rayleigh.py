@@ -386,8 +386,18 @@ def test_the_temperature_of_the_spectrum_is_the_stored_one_when_it_is_positive(s
     assert row['T_star'] == t_star
 
 
-def _from_polarisability(alpha, ratio):
-    """Cross section [m2] at 514.5 nm from SI polarisability and polarised ratio."""
+# Polarisability [C m2 V-1] and depolarisation ratio at 514.5 nm: Bogaard et al. (1978), Table 1
+POLARISABILITY = {
+    'CO': (2.223e-40, 0.00519),
+    'SO2': (4.389e-40, 0.01850),
+    'H2S': (4.267e-40, 0.00061),
+}
+CO_MEASURED = (6.19e-31, 0.40e-31)  # [m2] at 532.2 nm: Sneep and Ubachs (2005), Table 2
+
+
+def from_polarisability(gas):
+    """Cross section [m2] of a gas at 514.5 nm from its polarisability and polarised ratio."""
+    alpha, ratio = POLARISABILITY[gas]
     volume = alpha / (4 * np.pi * constants.epsilon_0)
     delta = 2 * ratio / (1 + ratio)
     king = (6 + 3 * delta) / (6 - 7 * delta)
@@ -401,18 +411,14 @@ def test_carbon_monoxide_and_sulfur_dioxide_scatter_as_measured():
 
     The direct CO measurement at 532.2 nm has an uncertainty of 6.5 percent.
     """
-    for gas, mass, alpha, ratio in (
-        ('CO', 0.028010, 2.223e-40, 0.00519),
-        ('SO2', 0.064058, 4.389e-40, 0.01850),
-        ('H2S', 0.034076, 4.267e-40, 0.00061),
-    ):
-        target = _from_polarisability(alpha, ratio)
+    for gas, mass in (('CO', 0.028010), ('SO2', 0.064058), ('H2S', 0.034076)):
+        target = from_polarisability(gas)
         sigma = rayleigh.mass_scattering(gas, 514.5e-9) * mass / constants.N_A
         assert sigma == pytest.approx(target, rel=0.05, abs=0)
         # The gas density at 293.15 K in place of 273.15 K is outside the tolerance.
         assert abs(sigma * (293.15 / 273.15) ** 2 / target - 1) > 0.1
     co = rayleigh.mass_scattering('CO', 532.2e-9) * 0.028010 / constants.N_A
-    assert co == pytest.approx(6.19e-31, abs=0.40e-31)
+    assert co == pytest.approx(CO_MEASURED[0], abs=CO_MEASURED[1])
 
 
 @pytest.mark.reference_pinned
@@ -622,12 +628,14 @@ def test_repeated_wavelengths_and_faint_stars_keep_the_band_averages(tmp_path, s
 
 
 def test_the_log_names_the_gases_that_scatter(tmp_path, caplog):
-    """The option states what it changes, and warns when the file holds none of its gases."""
+    """The log names each gas with a new coefficient, and no other gas."""
     caplog.set_level(logging.INFO, logger='fwl')
-    atmos, _ = _gas_table(['N2', 'CH4', 'CO', 'S2'])
+    atmos, table = _gas_table(['N2', 'CH4', 'CO', 'S2'])
     star = tmp_path / 'star.sflux'
     star.write_text('200 1\n600 1')
+    before = table.copy()
     rayleigh.add_missing_gases(atmos, star, T_STAR)
+    assert np.all(table != before, axis=1).tolist() == [True, True, True, False]
     (record,) = caplog.records
     assert record.levelno == logging.INFO
     assert all(gas in record.getMessage() for gas in ('CO', 'S2', 'CH4'))

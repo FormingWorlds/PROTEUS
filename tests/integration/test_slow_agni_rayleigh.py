@@ -28,6 +28,7 @@ from proteus.config import read_config_object
 from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.coupler import set_directories
 from proteus.utils.data import download_spectral_file
+from tests.atmos_clim.test_rayleigh import CO_MEASURED, from_polarisability
 
 RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 pytestmark = [
@@ -490,21 +491,20 @@ def _extra_figure(short, long, table):
         # Leave the band with the laboratory measurements clear for CO and SO2.
         bands = visible[1::2] if gas in ('CO', 'SO2') else visible[::2]
         ax.plot(centre[bands] * 1e9, table[gas][bands], 'o', ms=4, mfc='none', color=f'C{i}')
-    # Cross sections [m2] from the polarisabilities at 514.5 nm (Bogaard et al. 1978).
-    for gas, sigma in (('CO', 7.56761e-31), ('SO2', 3.08274e-30)):
+    for gas in ('CO', 'SO2'):
         ax.plot(
             514.5,
-            sigma * constants.N_A / _EXTRA[gas][2],
+            from_polarisability(gas) * constants.N_A / _EXTRA[gas][2],
             '+',
             ms=8,
             color=plt.rcParams['text.color'],
             label='Polarisability' if gas == 'CO' else None,
         )
-    scale = constants.N_A / _EXTRA['CO'][2]
+    measured, error = np.array(CO_MEASURED) * constants.N_A / _EXTRA['CO'][2]
     ax.errorbar(
         532.2,
-        6.19e-31 * scale,
-        yerr=0.4e-31 * scale,
+        measured,
+        yerr=error,
         fmt='s',
         ms=3,
         capsize=3,

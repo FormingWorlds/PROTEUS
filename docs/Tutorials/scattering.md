@@ -243,10 +243,10 @@ after 1062 yr: ground 2931 K
 
 ### Compare the 2 runs
 
-- **Visible light.** CO absorbs only part of it. Without the option, 41 % of the light between 556 and 610 nm leaves the planet. With the option it is 2 %.
+- **Visible light.** The gases absorb almost none of the light between 383 and 610 nm. Without the option only the 1 % of CO$_2$ in the gas scatters it, and 41 % of the light between 556 and 610 nm leaves the planet. With the option CO scatters it too, and 2 % leaves.
 - **Heat loss.** It falls from 2213680 to 387101 W m$^{-2}$, to about 1/6.
 - **Cooling.** The planet cools more slowly: after about 1050 yr the ground is at 2931 K with the option and at 2281 K without it.
-- **Light below 383 nm.** In both runs the 1 % of CO$_2$ in the gas scatters light. So even without the option, less than 10 % of this light leaves.
+- **Light below 383 nm.** At short wavelengths CO$_2$ scatters more, and hot CO also absorbs. So even without the option, less than 10 % of this light leaves.
 
 The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carbon-monoxide-sulphur-dioxide-and-3-more-gases) compares the coefficients with measurements.
 
