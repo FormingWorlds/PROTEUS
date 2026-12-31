@@ -8624,12 +8624,16 @@ def test_evaluate_molten_state_restores_solution_and_writes_keys(monkeypatch, tm
     assert evaluate_molten_state(NoGetStateSolver(), hf_row) is None
 
     hf_row_noget = {'Time': 250.0, 'M_mantle': 4.2e24, 'Phi_global': 1.2, 'F_atm': 100.0}
-    _remelt_aragog(
-        config,
-        {'output': str(tmp_path), 'spider_eos_dir': ''},
-        hf_row_noget,
-        SimpleNamespace(aragog_solver=NoGetStateSolver(), impact_reset=False),
+    lid = ('lid_F_predicted', 'lid_slope_applied', 'lid_slope_source', 'lid_slope_guard')
+    hf_row_noget.update(dict.fromkeys(lid, 2))
+    noget_o = SimpleNamespace(
+        aragog_solver=NoGetStateSolver(), impact_reset=False, lid_started_outside=True
     )
+    _remelt_aragog(
+        config, {'output': str(tmp_path), 'spider_eos_dir': ''}, hf_row_noget, noget_o
+    )
+    assert [hf_row_noget[key] for key in lid] == [0, 0, 0, 0]
+    assert not noget_o.lid_started_outside
     assert hf_row_noget['M_mantle_liquid'] == pytest.approx(4.2e24, rel=1e-12)
     assert hf_row_noget['M_mantle_solid'] == pytest.approx(0.0, rel=1e-12)
     assert hf_row_noget['M_mantle_liquid'] + hf_row_noget['M_mantle_solid'] == pytest.approx(

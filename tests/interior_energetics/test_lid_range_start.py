@@ -152,14 +152,23 @@ def test_the_heat_error_is_the_lost_heat_minus_the_loss_at_the_flux_of_the_colum
     assert got['lid_range_heat'] == pytest.approx(loss, rel=1e-11)
 
 
-def test_a_short_step_without_a_row_is_no_start_outside():
-    """A failure after the solve discards the short step, so the next call can take one again."""
-    runner, interior, row = _step(1481.0)
-    with patch.object(AragogRunner, '_build_helpfile_output', side_effect=ValueError('no row')):
-        with pytest.raises(ValueError, match='no row'):
-            runner.run_solver(row, interior, {}, write_data=False)
-    assert len(interior.aragog_solver.solves) == 2
-    assert not interior.lid_started_outside
+@pytest.mark.parametrize(('surface', 'mark'), [(1481.0, False), (1500.0, True)])
+@pytest.mark.parametrize(
+    'stage', ['_build_helpfile_output', '_write_output_ncdf', '_store_profiles']
+)
+def test_a_discarded_step_keeps_the_mark_of_the_step_before(stage, surface, mark):
+    """A failure after the solve discards the step, short or not: a start outside is no start in a
+    row for the next call, and a start inside does not end a row."""
+    runner, interior, row = _step(surface)
+    interior.lid_started_outside = mark
+    with (
+        patch.object(AragogRunner, '_write_output_ncdf'),
+        patch.object(AragogRunner, stage, side_effect=ValueError('no row')),
+        pytest.raises(ValueError, match='no row'),
+    ):
+        runner.run_solver(row, interior, {'output': ''}, write_data=True)
+    assert len(interior.aragog_solver.solves) == (1 if mark else 2)
+    assert interior.lid_started_outside is mark
 
 
 def test_the_short_step_is_not_repeated_with_a_secant():
@@ -287,15 +296,13 @@ def test_the_run_reports_the_sum_of_the_sizes_in_percent_of_the_heat_lost(errors
     """Errors of both signs do not cancel; the planet lost 2e30 J net of 1e30 J that it gained."""
     n = len(errors)
     rows = _history([0.0, *errors], [1.0e30, *([-3.0e30 / n] * n)])
-    count = sum(e != 0.0 for e in errors)
+    total = sum(map(abs, errors))
     with patch.object(wrapper.log, 'warning') as warning:
         wrapper.summarise_lid_range(rows)
-    assert warning.call_count == (count > 0)
-    if count:
+    assert warning.call_count == (total > 0.0)
+    if total:
         text, *values = warning.call_args.args
-        assert values[0] == count
-        assert values[1] == pytest.approx(sum(map(abs, errors)), rel=1e-12)
-        assert values[2] == pytest.approx(sum(map(abs, errors)) / 2.0e28, rel=1e-9)
+        assert values == pytest.approx([total, total / 2.0e28], rel=1e-9)
         assert '%' in text % tuple(values)
 
 

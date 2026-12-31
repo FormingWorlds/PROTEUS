@@ -138,10 +138,18 @@ def test_signed_flux_error_at_next_converged_column(caplog, actual, count, sourc
 
 @pytest.mark.parametrize(
     'flux,predicted,count',
-    [(0.0, 0.04, 0), (0.0, 0.06, 1), (0.5, 0.54, 0), (10.0, 10.4, 0), (10.0, 10.6, 1)],
+    [
+        (0.0, 0.04, 0),
+        (0.0, 0.05, 0),  # at the limit
+        (0.0, 0.06, 1),
+        (0.5, 0.54, 0),
+        (10.0, 10.4, 0),
+        (10.0, 10.51, 1),  # above 5 percent of the flux, below 5 percent of the prediction
+        (-10.0, -9.6, 0),  # the planet gains heat
+    ],
 )
 def test_the_limit_of_the_flux_error_is_the_larger_of_two(caplog, flux, predicted, count):
-    """A small flux has the limit of 0.05 W/m2 and a large one the limit of 5 percent."""
+    """A small flux has the limit of 0.05 W/m2 and a large one 5 percent of its size."""
     row = dict(Time=30.0, F_atm=flux, atm_converged=1.0, atm_fluxes_carried=0.0)
     row.update(lid_F_predicted=predicted, lid_slope_source=1)
     wrapper._check_lid_prediction(SimpleNamespace(), row)
