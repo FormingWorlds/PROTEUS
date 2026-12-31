@@ -319,6 +319,7 @@ The division is exact for gas that is thick to light and for gas that only scatt
 Between these limits a layer exchanges too little heat with the light. In [tests with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
 Starlight keeps the full mass of each layer.
 The index does not change how fast starlight fades with depth: a vertical beam does not bend, and in the equations of scattered light the index cancels.
+This holds for starlight that the gas also absorbs. Starlight that is only scattered [would need the factor](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain).
 
 #### The density behind both options
 

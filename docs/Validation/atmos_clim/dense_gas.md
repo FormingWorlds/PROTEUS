@@ -92,7 +92,7 @@ A second test uses the same solution. It sets the factors 0.25 and 0.75 in alter
 
 A fourth test needs no solution. At 1 bar it runs N$_2$, CO and steam with CO$_2$ with and without the options. Each band flux changes by less than 0.5 % or 1e-5 W m$^{-2}$, the round-off of the smallest fluxes.
 
-**How we know the right answer.** For a gas that only scatters, the two-stream equations have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$. The optical depth $\tau$ sums the scattering coefficient times the mass of each layer. In dense gas we multiply each layer by the factor $f$ and divide it by the squared refractive index $n_\mathrm{r}^2$. The test calculates both with its own solution of the density equation. It uses the gas constants of AGNI, so this case does not test these constants.
+**How we know the right answer.** For a gas that only scatters, the two-stream equations have the exact solution $F_\mathrm{top} / F_\mathrm{ground} = 1 / (1 + 0.83\,\tau)$. The optical depth $\tau$ sums the scattering coefficient times the mass of each layer. In dense gas we multiply each layer by the factor $f$. For heat radiation we also divide it by the squared refractive index $n_\mathrm{r}^2$. The test calculates both with its own solution of the density equation. It uses the gas constants of AGNI, so this case does not test these constants.
 
 For starlight with the cosine $c$ of the zenith angle the exact share is $[1 - (1 - e^{-\tau/c})(1/2 - 3c/4)] / (1 + 3\tau/4)$. The factors 3/4 and 1/2 belong to the 2-stream scheme PIFM80 that AGNI uses for starlight.
 
@@ -155,6 +155,7 @@ With both options the heat loss still has an uncertainty of about 20 percent. Th
 - No measurement gives $S(0)$ of any gas at 2,000 K and more than 10,000 bar.
 - Pairs of close molecules also scatter light. AGNI does not include this. A simple upper estimate lowers the heat loss by 5 % in the planet with N$_2$ and by 18 % in the planet with CO.
 - With `refraction` the exchange of heat between a layer and the light is too weak, except in gas that is thick to light or that only scatters. The exact form changes the heat loss of 4 deep atmospheres by 0.3 % or less in another radiation code. Two partial tests in AGNI gave 0.4 and 1.1 %.
+- Starlight keeps the full mass of each layer. For starlight that is only scattered and never absorbed this is wrong where $n_\mathrm{r}^2$ is above 1: AGNI then lets too little of it through. We looked at 6 atmospheres of hot rocky planets, with 700 to 105,000 bar of mostly CO or N$_2$. At the depth where 1 % of the starlight is left, $n_\mathrm{r}^2$ is between 1.02 and 1.30.
 - In a mixture AGNI adds the volumes of the pure gases.
 - Almost pure S$_2$ has no value in this law above about 9,000 bar at 700 K, 18,300 bar at 1,500 K, 32,700 bar at 3,000 K and 49,700 bar at 5,000 K, because its refractive index then comes close to a singularity of the equation. A run with such gas stops. All other gases have values to 300,000 bar.
 
