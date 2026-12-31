@@ -598,7 +598,8 @@ def test_the_rise_reference_is_the_temperature_of_stored_aragog_rows():
 def test_a_bare_node_can_be_colder_than_the_lid_base():
     """At zero cover only the top node enters, and under a part of a lid the warmer base."""
     row = pd.Series(HOT_BASE)
-    assert _magma_reference(row, {'lid_weight': 0.05}) == pytest.approx(1800.0, rel=1e-14)
+    for cover in (0.05, 1.0):
+        assert _magma_reference(row, {'lid_weight': cover}) == pytest.approx(1800.0, rel=1e-14)
     assert _magma_reference(row, {'lid_weight': 0.0}) == row['lid_T_node']
     assert _magma_reference(row.drop('lid_T_base'), {'lid_weight': 0.0}) == row['lid_T_node']
 

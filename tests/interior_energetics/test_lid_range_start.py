@@ -382,6 +382,8 @@ def test_a_long_step_that_ends_early_does_not_outweigh_the_full_ones(window):
     assert sum(row[0] for row in window) < 0.01 * sum(row[1] for row in window)
     for wait in ((0.0, 0.0, 1500.0), (0.01, 1000.0, 1500.0)):  # a step of 0 yr covers nothing
         assert len(_stalled_steps([wait] * 199 + [(10.0, 10.0)])) == 200
+    for full in (1e-3, 0.5):  # a full step below 1 yr counts like a long one
+        assert _stalled_steps([(full, full, 1500.0)] * 200) == []
     assert len(_short_steps([1090.0], window=window).aragog_step_progress) == 200
     still = [(10.0, 10.0)] + [(0.01, 1000.0, 1500.0)] * 198
     with pytest.raises(
