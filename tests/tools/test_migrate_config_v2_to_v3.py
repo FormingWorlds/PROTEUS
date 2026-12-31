@@ -154,6 +154,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.continua',
         # Read only with surface_d = 'convection', which no v2 config names.
         'atmos_clim.surface_convection_coefficient',
+        'atmos_clim.agni.scatter_missing_gases',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
