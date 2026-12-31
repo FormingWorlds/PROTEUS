@@ -5807,13 +5807,15 @@ def _solver_output(dt_actual):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_opening_lid_sets_the_magma_temperature_and_leaves_the_ground_to_the_atmosphere():
-    """The interior returns the exposed rock temperature [K] without a new ground temperature."""
+def test_aragog_leaves_the_ground_temperature_to_the_atmosphere_at_lid_opening():
+    """The wrapper copies both solver temperatures [K] and leaves the ground unchanged."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     row = {'Time': 1249629.4, 'T_surf': 1838.97, 'F_atm': 86.28, 'lid_weight': 1.0}
     out = _solver_output(1.62)
-    out.T_magma = out.T_basic[-1] = 2024.56
+    # Distinct inputs identify which solver field supplies each column.
+    out.T_magma = 2024.56
+    out.T_basic[-1] = 2024.57
     out.lid_delta = out.lid_weight = 0.0
     out.lid_T_surface = out.T_magma
     out.jconv_b = out.jcond_b = np.zeros(4)
@@ -5822,8 +5824,8 @@ def test_opening_lid_sets_the_magma_temperature_and_leaves_the_ground_to_the_atm
     assert 'T_surf' not in result
     assert row['T_surf'] == pytest.approx(1838.97)
     assert result['lid_weight'] == 0
-    assert result['T_magma'] == result['lid_T_node'] == out.T_magma
-    assert out.T_magma - row['T_surf'] > 57.0
+    assert result['T_magma'] == out.T_magma
+    assert result['lid_T_node'] == out.T_basic[-1]
 
 
 @pytest.mark.unit

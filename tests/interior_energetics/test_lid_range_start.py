@@ -294,7 +294,9 @@ def test_one_short_step_of_another_kind_among_range_stops_is_no_stall(place):
     interior = _short_steps([1300.0], at_range=False, window=interior.aragog_step_progress)
     interior = _short_steps(surfaces[place:], window=interior.aragog_step_progress)
     window = interior.aragog_step_progress
-    assert len(window) == 20 and window[place] == (0.01, 1000.0)
+    assert len(window) == 20
+    assert window[place] == (0.01, 1000.0)
+    assert [entry[2] for entry in window if len(entry) == 3] == pytest.approx(surfaces)
 
 
 def test_stops_at_the_range_do_not_count_among_the_other_steps():

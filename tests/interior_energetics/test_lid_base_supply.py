@@ -229,7 +229,7 @@ def test_the_solver_is_set_up_with_the_flux_of_the_row(tmp_path, ic):
     is in the row itself."""
     kwargs = _setup(tmp_path, _WithLaw, supply=True, ic=ic)
     assert kwargs['outer_boundary_value'] == pytest.approx(1.45e7, rel=1e-15)
-    assert kwargs['surface_temperature'] == 1712.0
+    assert kwargs['surface_temperature'] == pytest.approx(1712.0, rel=1e-15)
 
 
 @pytest.mark.parametrize(
@@ -292,6 +292,8 @@ def test_the_initial_calls_keep_the_flux_of_the_setup(supply, start):
         row = {'F_atm': 8.0e4, 'T_surf': 1367.0}
         AragogRunner._apply_structure_update(config, row, interior_o, 0.0)
     assert seen == [(start, None)]
+    assert (bc.outer_boundary_value, bc.surface_temperature) == (start, None)
+    assert (row['lid_struct_dP'], row['lid_struct_dF']) == (0.0, 0.0)
 
 
 @pytest.mark.parametrize(

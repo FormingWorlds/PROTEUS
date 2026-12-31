@@ -55,12 +55,22 @@ def _msg_termination(msg: str):
     log.info('')
 
 
+def _report_interior_stop(handler: Proteus, code: int, message: str) -> None:
+    """Report a time or solidification stop with the outcome of the last interior call."""
+    if handler.hf_row.get('interior_converged', 0.0) == -1.0:
+        criterion = 'Solidification limit' if code == 10 else 'Target time'
+        message = f'{criterion} reached after a failed interior solve'
+        UpdateStatusfile(handler.directories, 21, reason=message)
+    else:
+        UpdateStatusfile(handler.directories, code)
+    _msg_termination(message)
+
+
 # Solidified condition
 def _check_solid(handler: Proteus) -> bool:
     log.debug('Check solidification')
     if handler.hf_row['Phi_global'] <= handler.config.params.stop.solid.phi_crit:
-        UpdateStatusfile(handler.directories, 10)
-        _msg_termination('Planet solidified!')
+        _report_interior_stop(handler, 10, 'Planet solidified!')
         return True
     return False
 
@@ -234,13 +244,7 @@ def _check_maxtime(handler: Proteus) -> bool:
     log.debug('Check maximum time')
 
     if handler.hf_row['Time'] >= handler.config.params.stop.time.maximum:
-        if handler.hf_row.get('interior_converged', 0.0) == -1.0:
-            # The row keeps the interior of the last solved step, so the run is not complete.
-            UpdateStatusfile(handler.directories, 21)
-            _msg_termination('Target time reached after a failed interior solve')
-            return True
-        UpdateStatusfile(handler.directories, 13)
-        _msg_termination('Target time reached')
+        _report_interior_stop(handler, 13, 'Target time reached')
         return True
     return False
 

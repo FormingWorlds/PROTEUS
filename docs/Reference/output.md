@@ -1,8 +1,8 @@
 # Output format
 
-PROTEUS writes simulation output to a directory inside `output/`. This page
-documents the structure of that directory and the contents of the main output
-files.
+Use the `status` file to check why a simulation stopped. The helpfile
+`runtime_helpfile.csv` records the state of the planet at each step.
+The tables below give the units and source of each column.
 
 ## Directory structure
 
@@ -92,7 +92,7 @@ description. The codes are:
 | 10 | Completed: mantle solidified |
 | 11 | Completed: maximum clock runtime |
 | 12 | Completed: maximum iterations reached |
-| 13 | Completed: target time reached, with a solved interior in the last row |
+| 13 | Completed: target time reached, with no recorded failure of the last interior solve |
 | 14 | Completed: net flux is small (radiative equilibrium) |
 | 15 | Completed: atmosphere escaped |
 | 16 | Completed: planet disintegrated |
@@ -100,7 +100,7 @@ description. The codes are:
 | 18 | Completed: satellite disintegrated |
 | 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
-| 21 | Error: interior module, or target time reached in a row with a failed interior solve (`interior_converged` = -1) |
+| 21 | Error: interior module, or a stop at the target time or solidification limit after a failed interior solve (`interior_converged` = -1) |
 | 22 | Error: atmosphere module |
 | 23 | Error: stellar module |
 | 24 | Error: chemistry module |

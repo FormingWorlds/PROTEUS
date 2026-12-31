@@ -131,7 +131,7 @@ def _cool_start(folder, tcmb, gamma, end):
 
 
 def _rows(folder):
-    """The helpfile of the run, and its rows after the first call that covers time."""
+    """Return all rows and those after the initial calls at the start time."""
     rows = pd.read_csv(folder / 'run' / 'runtime_helpfile.csv', sep=r'\s+')
     return rows, rows[rows['Time'] > rows['Time'].iloc[3]]
 
@@ -191,6 +191,9 @@ def test_a_cool_start_below_the_loss_limit_closes_and_resumes_without_a_stored_l
         assert not checked
         assert (rows['lid_weight'].iloc[:4] == 0.0).all()
         assert rows['T_surf'].iloc[3] < rows['lid_T_base'].iloc[3]
+        assert _status(tmp_path) == 13
+        assert not calls.empty
+        assert (calls['interior_converged'] == 1.0).all()
         assert (calls['lid_weight'] > 0.99).all()
 
         end = rows['Time'].iloc[-1]
@@ -203,9 +206,10 @@ def test_a_cool_start_below_the_loss_limit_closes_and_resumes_without_a_stored_l
         Proteus(config_path=path).start(resume=True, offline=True)
     assert checked == pytest.approx([end], rel=1e-9)
     resumed, calls = _rows(tmp_path)
+    assert _status(tmp_path) == 13
     assert len(resumed) > len(rows)
     assert calls['F_atm'].between(1.0e3, 5.0e3).all()
     assert (calls['lid_weight'] > 0.99).all()
-    assert (calls['interior_converged'] >= 0.0).all()
+    assert (calls['interior_converged'] == 1.0).all()
     assert (calls['step_dE_F_int_J'] < 0.0).all()
     assert (calls['E_residual_cons_frac'].abs() < 1.0e-4).all()

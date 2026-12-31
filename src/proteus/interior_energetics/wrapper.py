@@ -2172,18 +2172,25 @@ def _magma_reference(previous: pd.Series, current: dict) -> float:
     -------
     float
         The higher of the stored magma temperature and the temperature
-        the same rock would expose at the new cover. Without a lid or
-        a valid top node, use the stored value.
+        the same rock would expose at the new cover. Use the stored
+        value if the previous lid or a required field is absent.
+
+    Notes
+    -----
+    Aragog's EntropySolver.get_state blends the lid base and the exposed
+    rock by area. Bare rock uses the top node alone.
     """
-    magma = float(previous['T_magma'])
-    node = previous.get('lid_T_node', 0.0)
-    if not (previous.get('lid_weight', 0.0) > 0 and 0 < node < np.inf):
-        return magma
-    weight = current['lid_weight']
+    T_magma = float(previous['T_magma'])
+    T_node = previous.get('lid_T_node', 0.0)
+    if not (0 < previous.get('lid_weight', 0.0) <= 1 and 0 < T_node < np.inf):
+        return T_magma
+    weight = current.get('lid_weight', np.nan)
     if weight == 0:
-        return max(magma, node)
-    base = previous['lid_T_base']
-    return max(magma, weight * base + (1 - weight) * max(node, base))
+        return max(T_magma, T_node)
+    T_base = previous.get('lid_T_base', 0.0)
+    if not (0 < weight <= 1 and 0 < T_base < np.inf):
+        return T_magma
+    return max(T_magma, weight * T_base + (1 - weight) * max(T_node, T_base))
 
 
 def guard_t_magma_clip(

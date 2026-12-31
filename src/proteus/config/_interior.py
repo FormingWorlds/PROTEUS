@@ -1227,15 +1227,15 @@ class Interior:
         Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport
         from freezing out.
     tmagma_atol: float
-        Maximum increase in T_magma and T_surf per PROTEUS step (maximum
-        increase atol + rtol * T_magma_prev) [K]; disabled on Aragog steps
-        where interior_energetics.aragog.top_cell_dt_limit is true,
-        tau_drain is finite, and the step does not exceed tau_drain.
+        Absolute term [K] in the allowed rise of T_magma and T_surf, given by
+        tmagma_atol + tmagma_rtol * T_magma_prev. When a lid opens, the magma
+        reference accounts for the rock exposed at the new cover. No clip on
+        an impact reset or when the Aragog top_cell_dt_limit covers the step.
     tmagma_rtol: float
-        Maximum relative increase in T_magma and T_surf per PROTEUS step
-        (maximum increase atol + rtol * T_magma_prev); disabled on Aragog
-        steps where interior_energetics.aragog.top_cell_dt_limit is true,
-        tau_drain is finite, and the step does not exceed tau_drain.
+        Relative term in the allowed rise of T_magma and T_surf. It multiplies
+        the previous T_magma even when an opening raises the magma reference.
+        The clip is off on an impact reset and on Aragog steps with
+        top_cell_dt_limit enabled that do not exceed a finite tau_drain.
     tmagma_tides_step: float
         SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
         by more than 1e-10 W/kg. The smaller of this limit and the limit from

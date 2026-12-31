@@ -211,7 +211,7 @@ The lowest specific entropy in the table is $S_{\min}$.
 
 ### How the drain cap interacts with other limits
 
-PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When it acts on `T_magma`, it also keeps the last `Phi_global`.
+PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When a lid opens, the [reference temperature](../Reference/lid_coupling.md#clipped-magma-temperature) accounts for the hotter rock that the opening exposes. The allowed rise still uses the last `T_magma`. A clip of `T_magma` stops a step with an active lid. Without a lid, it keeps the last `Phi_global`.
 
 - The drain cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
@@ -417,6 +417,8 @@ One failed solve seldom ends the run. The run goes on with an older or approxima
 | `struct_converged` | The planet keeps its old radius and density profile until a later update. | eighth failure in a row |
 | `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
 | `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
+
+If the run stops at the target time or the solidification limit on a step with `interior_converged = -1`, PROTEUS reports status 21.
 
 **What a skipped step means.** Time goes on, but the mantle does not cool. With Aragog the next solve does not catch up, so the mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps. SPIDER keeps its own clock and catches up in the first step that is longer than the delay.
 
