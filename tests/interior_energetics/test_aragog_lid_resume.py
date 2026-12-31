@@ -93,6 +93,10 @@ class _LidSolver:
     def set_initial_entropy(self, S):
         self.calls.append('entropy')
 
+    def check_new_lid_heat(self):
+        """Record the initial heat check in the sequence of calls."""
+        self.calls.append('heat')
+
 
 def _top_cell(r_b):
     """Density [kg/m3] and surface area [m2] of the top cell of a mesh with the radii r_b [m]."""
@@ -133,12 +137,12 @@ def test_snapshot_without_the_lid_stores_no_lid_and_warns_nothing(tmp_path, capl
     assert not [r for r in caplog.records if 'lid' in r.getMessage()]
 
 
-@pytest.mark.parametrize('kind', sorted(LIDS))
+@pytest.mark.parametrize('kind', [*sorted(LIDS), 'new'])
 def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
-    """A resume starts the lid from the snapshot, not as the phantom lid at lid_delta_lo."""
+    """Only a new lid needs the heat check after the entropy restore."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    out = _snapshot(tmp_path, LIDS[kind])
+    out = _snapshot(tmp_path, LIDS.get(kind))
     interior_o = MagicMock()
     interior_o.aragog_solver = None
     solver = _LidSolver()
@@ -172,6 +176,10 @@ def test_resume_hands_the_snapshot_lid_to_the_solver(tmp_path, kind, caplog):
             config, row, interior_o, 100.0, {'output': out}, hf_all=rows
         )
     assert got_rows == [rows]
+    if kind == 'new':
+        assert solver.calls == ['entropy', 'heat']
+        assert not solver.seen
+        return
     assert (solver._lid_start_cover, solver._lid_start_remnant) == (cover, 3.0e7)
     delta, E, t_ho = LIDS[kind]
     assert len(solver.seen) == 1
@@ -235,7 +243,7 @@ def test_restore_of_missing_nan_and_out_of_range_lid_fields(tmp_path):
         log.addHandler(handler)
         try:
             off = _LidSolver(n_lid=0)
-            restore_lid_start(off, out, T_SNAP)
+            assert restore_lid_start(off, out, T_SNAP) is False
             assert off.seen == [] and records == []
             solver = _LidSolver()
             if want == 'refuse':
@@ -244,7 +252,8 @@ def test_restore_of_missing_nan_and_out_of_range_lid_fields(tmp_path):
                 ):
                     restore_lid_start(solver, out, T_SNAP)
             else:
-                restore_lid_start(solver, out, T_SNAP)
+                new_lid = restore_lid_start(solver, out, T_SNAP)
+                assert new_lid is (want == 'phantom')
             warned = [r for r in records if r.levelno == logging.WARNING]
             if want == 'phantom':
                 assert solver.seen == []
