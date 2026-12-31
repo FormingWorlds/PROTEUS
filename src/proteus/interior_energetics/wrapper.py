@@ -133,6 +133,7 @@ _ARAGOG_CALL_KEYS = (
     'lid_remnant_time',
     'lid_lost',
     'lid_lost_heat',
+    'lid_stop_with_melt',
     'lid_weight_max',
     'lid_F_diff',
     'lid_F_predicted',

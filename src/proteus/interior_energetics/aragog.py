@@ -591,13 +591,37 @@ def _lid_onset_out(interior_o) -> float:
     return float(bc.lid_delta_on)
 
 
+def _lid_supply_options(config) -> dict:
+    """Aragog boundary options of the supply law of the lid base, empty with the law off.
+
+    Raises
+    ------
+    ValueError
+        When the law is on and the installed Aragog does not have it.
+    """
+    aragog = config.interior_energetics.aragog
+    if not aragog.lid_base_supply:
+        return {}
+    options = {
+        'lid_base_supply': True,
+        'lid_crystal_retention': aragog.lid_crystal_retention,
+    }
+    if not options.keys() <= inspect.signature(_BoundaryConditionsParameters).parameters.keys():
+        raise ValueError(
+            'interior_energetics.aragog.lid_base_supply = true needs an fwl-aragog with the '
+            'supply law of the lid base; the installed one does not have it'
+        )
+    return options
+
+
 def _lid_out(out, name: str) -> float:
-    """Lid value ``name`` of a solver output as a float, 0 where it is absent.
+    """Lid value ``name`` of a solver output as a float, 0 where it is absent or None.
 
     Without a live lid NaN reads as 0 too. A NaN of a live lid stays, so that the check before
     the atmosphere call stops the run.
     """
-    value = float(getattr(out, name, 0.0))
+    value = getattr(out, name, None)
+    value = 0.0 if value is None else float(value)
     live = float(getattr(out, 'lid_delta', 0.0)) > 0.0
     return value if live or not np.isnan(value) else 0.0
 
@@ -1261,6 +1285,7 @@ class AragogRunner:
                 'Aragog sub-grid lid onset thickness lid_delta_on = %.6g m',
                 lid_kw['lid_delta_on'],
             )
+            lid_kw.update(_lid_supply_options(config))
 
         boundary_conditions = _BoundaryConditionsParameters(
             # 4 = prescribed heat flux (PROTEUS coupling mode, from hf_row['F_atm'])
@@ -3356,6 +3381,7 @@ class AragogRunner:
             'lid_remnant_heat': _lid_out(out, 'lid_remnant_heat'),
             'lid_lost': _lid_out(out, 'lid_lost'),
             'lid_lost_heat': _lid_out(out, 'lid_lost_heat'),
+            'lid_stop_with_melt': _lid_out(out, 'lid_stop_with_melt'),
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'lid_F_predicted': _lid_prediction(hf_row, out.lid_T_surface) if live else 0.0,
             'lid_slope_source': hf_row.get('lid_slope_source', 0) if live else 0,

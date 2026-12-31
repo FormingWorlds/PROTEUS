@@ -284,8 +284,8 @@ def _check_aragog_lid(interior) -> None:
     """Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act.
 
     ``lid_mush_base`` needs the Aragog module, the solid rheology, the flux surface mode, a
-    diffusivity floor ``kappah_floor > 0`` and the EOS tables, and refuses the ``gradient``
-    and ``bower2018`` core boundaries and ``param_utbl``. Aragog refuses an onset thickness at
+    diffusivity floor ``kappah_floor > 0`` (or ``lid_base_supply``) and the EOS tables, and
+    refuses the ``gradient`` and ``bower2018`` core boundaries and ``param_utbl``. Aragog refuses an onset thickness at
     or above 0.8 of the top-cell width at setup; the atmosphere-side rules are in
     ``lid_requires_the_skin_atmosphere``.
     """
@@ -316,16 +316,40 @@ def _check_aragog_lid(interior) -> None:
             f'{key} cannot be used with interior_energetics.param_utbl = true: the lid replaces '
             'the surface flux that the ultra-thin boundary layer acts on'
         )
-    if not interior.kappah_floor > 0.0:
+    if not interior.kappah_floor > 0.0 and not aragog.lid_base_supply:
         raise ValueError(
             f'{key} needs interior_energetics.kappah_floor > 0, got {interior.kappah_floor!r}: '
-            'the base flux of the mush base is the floor flux'
+            'without lid_base_supply the base flux of the mush base is the floor flux'
         )
     if interior.const_properties:
         raise ValueError(
             f'{key} cannot be used with interior_energetics.const_properties = true: the lid '
             'needs the EOS tables'
         )
+
+
+def _check_lid_base_supply(interior) -> None:
+    """Reject the supply law of the lid base where Aragog refuses it at setup.
+
+    ``lid_base_supply`` needs the lid (``lid_mush_base``), the gravitational separation with
+    the drag of the pure melt, which carries the melt to the base, and a finite
+    ``kappah_floor`` [m2/s].
+    """
+    aragog = interior.aragog
+    if not aragog.lid_base_supply:
+        return
+    key = 'interior_energetics.aragog.lid_base_supply = true needs interior_energetics.'
+    if not aragog.lid_mush_base:
+        raise ValueError(f'{key}aragog.lid_mush_base = true: without the lid it has no base')
+    if not interior.trans_grav_sep:
+        raise ValueError(f'{key}trans_grav_sep = true: melt that rises feeds the lid base')
+    if aragog.separation_viscosity != 'melt':
+        raise ValueError(
+            f"{key}aragog.separation_viscosity = 'melt', got {aragog.separation_viscosity!r}: "
+            'the law takes the drag of the pure melt'
+        )
+    if not math.isfinite(interior.kappah_floor):
+        raise ValueError(f'{key}kappah_floor to be finite, got {interior.kappah_floor!r}')
 
 
 def _check_aragog_top_cell_dt_limit_surface_bc(interior) -> None:
@@ -649,7 +673,8 @@ class Aragog:
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base, interior_energetics.mixing_length or the core temperature law
+    lid_mush_base, lid_base_supply, lid_crystal_retention,
+    interior_energetics.mixing_length or the core temperature law
     (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
     values in the run's init_coupler.toml, with one warning per switched law in the log. False
     stops such a resume, because the changed law would act from the resume row on. A
@@ -657,8 +682,8 @@ class Aragog:
     every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
     laws for Aragog. A separation law or a mixing length the record does not hold must be set
     in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
-    counts as off. A record that names any interior module or holds an Aragog table, and lacks
+    separation_viscosity counts as 'melt', and one that lacks the rheology, lid_mush_base
+    or lid_base_supply counts as off. A record that names any interior module or holds an Aragog table, and lacks
     the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length
     and the core temperature law, a record that names no module the mixing length and the laws
     of its Aragog table; from a record of another interior module a resume reads only the core
@@ -696,10 +721,25 @@ class Aragog:
 
     lid_mush_base: bool = field(default=False, validator=_valid_bool)
     """Run the sub-grid lid with its base at the solidus. It needs the Aragog module with the
-    solid rheology, surface_bc_mode = 'flux', kappah_floor > 0, the EOS tables and the dummy
+    solid rheology, surface_bc_mode = 'flux', kappah_floor > 0 (0 is allowed with
+    lid_base_supply), the EOS tables and the dummy
     (without fixed_flux) or AGNI atmosphere with surf_state = 'skin' and a numeric surface_d,
     and is refused with core_bc gradient or bower2018, with param_utbl and with
     planet.prevent_warming. A resume that changes it stops unless allow_resume_law_change is true."""
+
+    lid_base_supply: bool = field(default=False, validator=_valid_bool)
+    """Take the heat into the lid base from the conduction along the solidus, the convection and
+    the melt that rises to the base, in place of the floor flux and the boundary-layer flux. It
+    needs lid_mush_base = true, trans_grav_sep = true, separation_viscosity = 'melt' (the default
+    here is 'mixture') and an Aragog that has the law. A resume that changes it stops unless
+    allow_resume_law_change is true."""
+
+    lid_crystal_retention: float | int = field(
+        default=1.0, validator=(_valid_number, ge(0), le(1))
+    )
+    """Fraction [1] of the new crystals that stay on the lid, from 0 (all sink) to 1 (all stay).
+    Read only with lid_base_supply = true. A resume that changes it under that law stops unless
+    allow_resume_law_change is true."""
 
     lid_delta_on: float | str | None = field(
         default=None, converter=none_if_none, validator=_valid_lid_delta_on
@@ -1543,6 +1583,7 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
+        _check_lid_base_supply(self)
         _check_aragog_mixing_length(self)
 
 

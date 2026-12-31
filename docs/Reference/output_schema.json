@@ -1623,6 +1623,25 @@
       "consumers_possible": []
     },
     {
+      "name": "lid_stop_with_melt",
+      "unit": "1",
+      "description": "1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "lid_struct_dP",
       "unit": "1",
       "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid",

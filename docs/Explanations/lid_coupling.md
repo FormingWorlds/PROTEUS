@@ -28,6 +28,17 @@ the helpfile column `lid_conductance`. Here $k_\mathrm{lid}$ is `interior_energe
 
 Set `interior_energetics.aragog.lid_mush_base = true` to run the lid. PROTEUS then passes `subgrid_lid` and `lid_mush_base` to Aragog. The Aragog lid also needs the solid rheology, `interior_energetics.aragog.rheology.enabled = true`.
 
+### The heat into the lid base
+
+The heat that reaches the lid base decides how fast the lid grows. Two settings in `[interior_energetics.aragog]` choose the law:
+
+- `lid_base_supply = false` (default): the base takes the flux of the diffusivity floor `interior_energetics.kappah_floor` plus a boundary-layer flux.
+- `lid_base_supply = true`: the base takes the heat of conduction along the solidus and of convection, and the heat of the melt that rises to it. `lid_crystal_retention` is the fraction of the new crystals that stay on the lid: 1 (default) keeps all of them, 0 lets all of them sink.
+
+The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file. The law cannot use `"mixture"`, because that drag needs the solid viscosity after yielding at the lid base, which the lid does not define. `interior_energetics.trans_grav_sep` must be true, its default, because it moves the melt.
+
+PROTEUS adds no equation to the law. It passes the two settings to Aragog when the law is on, and stops at setup when the installed Aragog does not have it. [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) on the Aragog page gives the equations and their limits, and names the checks of the law.
+
 ### Heat paths through the surface
 
 [![Schematic of the top of the column with the sub-grid lid: the atmosphere above one surface temperature, a lid part of weight w with a solid lid over melt, an open part of weight 1 - w with a thin skin over melt, and the temperature with depth in both parts](../assets/lid_coupling_schematic.svg#only-light){ width="100%" }](../assets/lid_coupling_schematic.svg)
@@ -166,11 +177,11 @@ More than one stable temperature can satisfy the balance near the onset. See [Se
 
 Each interior snapshot of a run with the lid stores the lid thickness, the lid energy and the time of a hand-over. On `proteus start -r`, PROTEUS restores the lid of the snapshot first and then its entropy profile. A stored lid that is absent or not finite restarts, with a warning, as the phantom lid of Aragog at `lid_delta_lo`: by the Aragog default half of `lid_delta_on`. A stored lid that Aragog refuses stops the resume with an error. [Resume of a run with the lid](../Reference/lid_coupling.md#resume-of-a-run-with-the-lid) gives the snapshot fields and every case.
 
-A resume that changes `lid_mush_base` from the value in the run's `init_coupler.toml` stops with status 20, unless `interior_energetics.aragog.allow_resume_law_change` is true; see [Resume stops on a separation law](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
+A resume that changes `lid_mush_base`, `lid_base_supply` or, with the supply law on, `lid_crystal_retention` from the value in the run's `init_coupler.toml` stops with status 20, unless `interior_energetics.aragog.allow_resume_law_change` is true; see [Resume stops on a separation law](../How-to/troubleshooting.md#resume-stops-on-a-separation-law).
 
 ## Helpfile columns
 
-The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share`. The interior writes the other lid columns. With the lid off the columns read 0, except `lid_T_node` (the temperature at the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
+The atmosphere wrapper writes `lid_F_open`, `lid_F_resid` and `lid_surface_share`. The interior writes the other lid columns. With the lid off the columns read 0, except `lid_T_node` (the temperature at the top basic node of the Aragog mesh) and `lid_F_open` (`F_atm`). With the lid on and $w = 0$, `lid_delta` holds the thin phantom lid, so read it with `lid_weight`. The columns `lid_weight`, `lid_conductance`, `lid_delta`, `lid_delta_on`, `lid_T_base` and `lid_T_node` hold $w$, $G_\mathrm{lid}$, $\delta$, $\delta_\mathrm{on}$, $T_b$ and $T_\mathrm{node}$. With `lid_base_supply = true`, `lid_stop_with_melt` is 1 in each step in which the thickness limit slows the growth of the lid over melt: the lid cannot fill more than 0.8 of the top cell, so it is then too thin. [Output format](../Reference/output.md) gives the unit and meaning of every lid column.
 
 ## Limits
 

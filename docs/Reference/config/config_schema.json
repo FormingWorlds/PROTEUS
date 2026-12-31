@@ -5759,7 +5759,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled, lid_mush_base, interior_energetics.mixing_length or the core temperature law (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per switched law in the log. False stops such a resume, because the changed law would act from the resume row on. A resume compares the core temperature law with interior_struct.module = 'zalmoxis', for every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other laws for Aragog. A separation law or a mixing length the record does not hold must be set in the config file either way; a record that names the Aragog module and lacks separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base counts as off. A record that names any interior module or holds an Aragog table, and lacks the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length and the core temperature law, a record that names no module the mixing length and the laws of its Aragog table; from a record of another interior module a resume reads only the core temperature law. A missing record, or one that names no module and holds no Aragog table, leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml records false.",
+      "description": "Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled, lid_mush_base, lid_base_supply, lid_crystal_retention, interior_energetics.mixing_length or the core temperature law (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per switched law in the log. False stops such a resume, because the changed law would act from the resume row on. A resume compares the core temperature law with interior_struct.module = 'zalmoxis', for every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other laws for Aragog. A separation law or a mixing length the record does not hold must be set in the config file either way; a record that names the Aragog module and lacks separation_viscosity counts as 'melt', and one that lacks the rheology, lid_mush_base or lid_base_supply counts as off. A record that names any interior module or holds an Aragog table, and lacks the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length and the core temperature law, a record that names no module the mixing length and the laws of its Aragog table; from a record of another interior module a resume reads only the core temperature law. A missing record, or one that names no module and holds no Aragog table, leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml records false.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -5868,7 +5868,48 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Run the sub-grid lid with its base at the solidus. It needs the Aragog module with the solid rheology, surface_bc_mode = 'flux', kappah_floor > 0, the EOS tables and the dummy (without fixed_flux) or AGNI atmosphere with surf_state = 'skin' and a numeric surface_d, and is refused with core_bc gradient or bower2018, with param_utbl and with planet.prevent_warming. A resume that changes it stops unless allow_resume_law_change is true.",
+      "description": "Run the sub-grid lid with its base at the solidus. It needs the Aragog module with the solid rheology, surface_bc_mode = 'flux', kappah_floor > 0 (0 is allowed with lid_base_supply), the EOS tables and the dummy (without fixed_flux) or AGNI atmosphere with surf_state = 'skin' and a numeric surface_d, and is refused with core_bc gradient or bower2018, with param_utbl and with planet.prevent_warming. A resume that changes it stops unless allow_resume_law_change is true.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.lid_base_supply",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Take the heat into the lid base from the conduction along the solidus, the convection and the melt that rises to the base, in place of the floor flux and the boundary-layer flux. It needs lid_mush_base = true, trans_grav_sep = true, separation_viscosity = 'melt' (the default here is 'mixture') and an Aragog that has the law. A resume that changes it stops unless allow_resume_law_change is true.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.lid_crystal_retention",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float or int",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Fraction [1] of the new crystals that stay on the lid, from 0 (all sink) to 1 (all stay). Read only with lid_base_supply = true. A resume that changes it under that law stops unless allow_resume_law_change is true.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -14740,6 +14781,7 @@
       "module": "_interior.py",
       "attached_to": [
         "interior_energetics.aragog.core_bc",
+        "interior_energetics.aragog.lid_base_supply",
         "interior_energetics.aragog.lid_mush_base",
         "interior_energetics.aragog.rheology.enabled",
         "interior_energetics.const_properties",
@@ -14750,6 +14792,7 @@
       ],
       "touches": [
         "interior_energetics.aragog.core_bc",
+        "interior_energetics.aragog.lid_base_supply",
         "interior_energetics.aragog.lid_mush_base",
         "interior_energetics.aragog.rheology.enabled",
         "interior_energetics.const_properties",
@@ -14802,6 +14845,25 @@
         "interior_energetics.surface_bc_mode"
       ],
       "doc": "Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."
+    },
+    {
+      "validator": "_check_lid_base_supply",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.lid_base_supply",
+        "interior_energetics.aragog.lid_mush_base",
+        "interior_energetics.aragog.separation_viscosity",
+        "interior_energetics.kappah_floor",
+        "interior_energetics.trans_grav_sep"
+      ],
+      "touches": [
+        "interior_energetics.aragog.lid_base_supply",
+        "interior_energetics.aragog.lid_mush_base",
+        "interior_energetics.aragog.separation_viscosity",
+        "interior_energetics.kappah_floor",
+        "interior_energetics.trans_grav_sep"
+      ],
+      "doc": "Reject the supply law of the lid base where Aragog refuses it at setup."
     },
     {
       "validator": "_check_top_cell_dt_rel_dT_pair",

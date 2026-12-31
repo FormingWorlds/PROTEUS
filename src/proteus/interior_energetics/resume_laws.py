@@ -11,7 +11,8 @@ The mesh end cells (``cmb_cell_thickness``, ``surface_cell_thickness``) must sta
 snapshot entropy is put back node by node, so other end cells would move every node. The
 allow switch does not cover them. A record without a cell field does not tell the mesh of
 the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the snapshot. ``rheology.mlt_bottom_slope`` is a law like the two above
-when the rheology is on in the run and in the resume.
+when the rheology is on in the run and in the resume, and ``lid_crystal_retention`` when
+``lid_base_supply`` is.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
 ``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of
@@ -45,6 +46,8 @@ LAW_FIELDS = ('separation_viscosity', 'separation_buoyancy')
 UNRECORDED_VISCOSITY = 'melt'  # aragog's default, which a record without the field ran under
 RHEOLOGY_KEY = 'interior_energetics.aragog.rheology.enabled'
 LID_KEY = 'interior_energetics.aragog.lid_mush_base'
+SUPPLY_KEY = 'interior_energetics.aragog.lid_base_supply'
+RETENTION_KEY = 'interior_energetics.aragog.lid_crystal_retention'
 SLOPE_KEY = 'interior_energetics.aragog.rheology.mlt_bottom_slope'
 MIXING_KEY = 'interior_energetics.mixing_length'
 MLT_MODULES = ('aragog', 'spider')  # modules with a mixing-length flux
@@ -55,6 +58,8 @@ UNRECORDED_RA_CRIT = 450.0
 CORE_KEY = 'interior_energetics.aragog.core_module'
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
+# The retained crystal fraction a record without the field ran under.
+UNRECORDED_RETENTION = 1.0
 # The permission to switch a separation law holds for one resume, so the record keeps it off.
 RECORD_OVERRIDES = {'interior_energetics.aragog.allow_resume_law_change': False}
 
@@ -262,11 +267,12 @@ def check_resume_separation_laws(
             continue
         if old != new:
             switch(field, key, old, new, f' ({source})')
-    # A record without the rheology table ran with the rheology off, one without
-    # lid_mush_base without the lid; with no Aragog table at all neither is known.
+    # A record without the rheology table, lid_mush_base or lid_base_supply ran with it off;
+    # with no Aragog table at all none of them is known.
     if blank_record:
         note_unrecorded(RHEOLOGY_KEY, aragog.rheology.enabled)
         note_unrecorded(LID_KEY, aragog.lid_mush_base)
+        note_unrecorded(SUPPLY_KEY, aragog.lid_base_supply)
     else:
         rheology = stored.get('rheology')
         old = rheology.get('enabled', False) if isinstance(rheology, dict) else False
@@ -275,6 +281,14 @@ def check_resume_separation_laws(
         old = bool(stored.get('lid_mush_base', False))
         if old != aragog.lid_mush_base:
             switch('lid_mush_base', LID_KEY, old, aragog.lid_mush_base)
+        old = bool(stored.get('lid_base_supply', False))
+        if old != aragog.lid_base_supply:
+            switch('lid_base_supply', SUPPLY_KEY, old, aragog.lid_base_supply)
+        elif old:
+            old = stored.get('lid_crystal_retention', UNRECORDED_RETENTION)
+            if old != aragog.lid_crystal_retention:
+                new = aragog.lid_crystal_retention
+                switch('lid_crystal_retention', RETENTION_KEY, old, new)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):

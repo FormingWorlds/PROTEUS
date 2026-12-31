@@ -1079,6 +1079,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_remnant_heat',
         'lid_remnant_time',
         'lid_slope_guard',
+        'lid_stop_with_melt',
         'lid_struct_dF',
         'lid_struct_dP',
         'lid_surface_share',
@@ -1243,6 +1244,7 @@ def GetHelpfileKeys():
         'lid_remnant_heat',  # largest heat outside the lid profile so far of the cold lid remnant at the end of the step, 0 without one; a resume goes on from it [J m-2]
         'lid_lost',  # number of lids that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K [1]
         'lid_lost_heat',  # heat outside the lid profile that cold lid remnants gained in the step, above their largest heat before; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
+        'lid_stop_with_melt',  # 1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off [1]
         'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
         'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
         'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
