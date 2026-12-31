@@ -225,7 +225,13 @@ def test_aragog_gets_the_law_and_the_retention_when_the_law_is_on(tmp_path):
 
 @pytest.mark.parametrize(
     ('supply', 'floor', 'warns'),
-    [(True, 10.0, True), (True, 0.1, False), (True, 1.0e-6, False), (False, 10.0, False)],
+    [
+        (True, 10.0, True),
+        (True, 1.0, True),
+        (True, 0.1, False),
+        (True, 1.0e-6, False),
+        (False, 10.0, False),
+    ],
 )
 def test_a_large_diffusivity_floor_under_the_supply_law_gives_a_warning(
     tmp_path, caplog, supply, floor, warns
@@ -235,7 +241,7 @@ def test_a_large_diffusivity_floor_under_the_supply_law_gives_a_warning(
     _setup(tmp_path, _WithLaw, supply=supply, floor=floor)
     lines = [r.getMessage() for r in caplog.records if 'kappah_floor' in r.getMessage()]
     assert len(lines) == warns
-    assert all('10' in line and '1e-6' in line for line in lines)
+    assert all(f'{floor:.3g} m2/s' in line and '= 1e-6' in line for line in lines)
 
 
 def test_an_aragog_without_the_law_runs_when_the_law_is_off(tmp_path):

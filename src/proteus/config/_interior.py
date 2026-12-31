@@ -734,8 +734,9 @@ class Aragog:
     """Take the heat into the lid base from the conduction along the solidus, the convection and
     the melt that rises to the base, in place of the floor flux and the boundary-layer flux. It
     needs lid_mush_base = true, trans_grav_sep = true, separation_viscosity = 'melt' (the default
-    here is 'mixture') and an Aragog that has the law. A resume that changes it stops unless
-    allow_resume_law_change is true."""
+    here is 'mixture') and an Aragog that has the law. Set kappah_floor = 1e-6 with it: the
+    default of 10 m2/s makes a late lid about 10 % too thin. A resume that changes it stops
+    unless allow_resume_law_change is true."""
 
     lid_crystal_retention: float | int = field(
         default=1.0, validator=(_valid_number, ge(0), le(1))

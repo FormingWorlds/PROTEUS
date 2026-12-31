@@ -258,6 +258,8 @@ _STEP_PROGRESS_WINDOW = 20
 # Relative span of the lid surfaces of a window of steps that end at their temperature range,
 # below which the surface goes back and forth. With at most 1 turn it is 7.5 % or more.
 _LID_CYCLE_SPAN = 0.05
+# Largest kappah_floor [m2/s] without an effect on a lid with the supply law of its base.
+_LID_SUPPLY_FLOOR_MAX = 0.1
 
 
 def _resolve_step_cap(cap: float) -> float:
@@ -1301,6 +1303,13 @@ class AragogRunner:
                 lid_kw['lid_delta_on'],
             )
             lid_kw.update(_lid_supply_options(config))
+            floor = config.interior_energetics.kappah_floor
+            if lid_kw.get('lid_base_supply') and floor > _LID_SUPPLY_FLOOR_MAX:
+                log.warning(
+                    'kappah_floor = %.3g m2/s makes a late lid too thin with lid_base_supply; '
+                    'set interior_energetics.kappah_floor = 1e-6',
+                    floor,
+                )
             if lid_kw.get('lid_base_supply') and interior_o.ic == 1:
                 # The flux guess of a new run is above the supply and would cover hot melt.
                 F_surface = 0.0

@@ -37,6 +37,8 @@ The heat that reaches the lid base decides how fast the lid grows. `interior_ene
 
 The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file.
 
+With the supply law, also set `interior_energetics.kappah_floor = 1e-6`. The default of 10 m$^2$ s$^{-1}$ mixes the mush below the lid and brings too much heat to it. In a test of one planet with 160 levels, the lid was 30,000 years after its closure 52.8 m thick with the default and 60.0 m with 1e-6, so 12 % too thin. It was 9 % too thin after 100,000 years, and it started to thin 15 % too early. PROTEUS logs a warning for a value above 0.1 m$^2$ s$^{-1}$ with this law. Without the supply law keep the default, because the floor is then a part of the heat into the base.
+
 The law itself is in Aragog: [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) gives its equations, its limits and its checks. PROTEUS passes the two settings on.
 
 ### Heat paths through the surface
