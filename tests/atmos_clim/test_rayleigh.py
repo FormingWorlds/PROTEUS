@@ -485,7 +485,9 @@ def test_short_waves_keep_the_inverse_fourth_power_to_the_grid_limit(bad):
     """Below 200 nm only the refractivity stays constant, down to positive wavelengths."""
     uv = rayleigh.mass_scattering('S2', np.array([100, 200, 500]) * 1e-9)
     assert uv[0] / uv[1] == pytest.approx(16, rel=1e-12)
-    assert uv[1] / uv[2] > (500 / 200) ** 4
+    # The fit of S2 still grows down to 200 nm: 90 / wl**2 is 2250 there and 360 at 500 nm.
+    growth = np.sqrt(uv[1] / uv[2]) * (200 / 500) ** 2
+    assert growth == pytest.approx((4600 - 360) / (4600 - 2250), rel=1e-3)
     with pytest.raises(ValueError, match='wavelength'):
         rayleigh.mass_scattering('CO', [500e-9, bad])
 
@@ -653,7 +655,14 @@ def test_a_file_with_1_gas_is_refused_by_name(gas):
 
 @pytest.mark.parametrize(
     'data',
-    ['500 1\n500 2', '550 1\n500 2', '500 1\n550 nan', '500 1\n500 nan\n550 1', '0 1\n550 2'],
+    [
+        '500 1\n500 2',
+        '550 1\n500 2',
+        '500 1\n550 nan',
+        '500 1\n500 nan\n550 1',
+        '0 1\n550 2',
+        '500 1\ninf 2',
+    ],
 )
 def test_invalid_stellar_spectrum_cannot_change_scattering(tmp_path, data):
     """An invalid weight or wavelength must leave the methane factor intact."""
@@ -690,9 +699,10 @@ def test_gas_table_writes_reach_socrates(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match='SOCRATES'):
         rayleigh.add_missing_gases(atmos, tmp_path / 'unused', T_STAR)
     np.testing.assert_array_equal(table, before)
-    table[0, 0] = np.nan
-    with pytest.raises(RuntimeError, match='CH4'):
-        rayleigh.add_missing_gases(atmos, tmp_path / 'unused', T_STAR)
+    for bad in (np.nan, np.inf):
+        table[0, 0] = bad
+        with pytest.raises(RuntimeError, match='Invalid Rayleigh coefficient for CH4'):
+            rayleigh.add_missing_gases(atmos, tmp_path / 'unused', T_STAR)
 
 
 def test_water_only_spectrum_needs_no_extra_data(caplog):
