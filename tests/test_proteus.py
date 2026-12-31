@@ -4433,9 +4433,17 @@ def test_start_cleans_only_a_fresh_output(tmp_path, resume, offline):
         (0.0, False, 0.0),
         (1234.5, False, 1234.5),
         (-1.0, True, 0.0),
+        (0.0, True, 0.0),
         (1234.5, True, 0.0),
     ],
-    ids=['black_body', 'zero_is_a_value', 'prescribed', 'lid_supply', 'lid_supply_prescribed'],
+    ids=[
+        'black_body',
+        'zero_is_a_value',
+        'prescribed',
+        'lid_supply',
+        'lid_supply_zero',
+        'lid_supply_prescribed',
+    ],
 )
 def test_first_row_holds_the_inventory_and_the_structure_reference(
     tmp_path, caplog, flux_guess, supply, flux
@@ -4507,10 +4515,10 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(
     assert [equilibrated[k] for k in _STRUCT_REF_KEYS] == [0.0, 3000.0, 0.9]
     assert [p.hf_row[k] for k in _STRUCT_REF_KEYS] == [0.0, 2900.0, 0.8]
     assert p.interior_o.ic == 1
-    unused = [
-        r for r in caplog.records if 'flux_guess = 1.23e+03 W/m2 is not used' in r.message
-    ]
-    assert len(unused) == (supply and flux_guess > 0)
+    note = 'is not used with lid_base_supply'
+    notes = [r.message for r in caplog.records if note in r.message]
+    assert len(notes) == (supply and flux_guess > 0)
+    assert all('flux_guess = 1.23e+03 W/m2' in line for line in notes)
 
 
 @pytest.mark.parametrize(

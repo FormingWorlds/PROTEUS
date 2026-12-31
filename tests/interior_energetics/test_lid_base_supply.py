@@ -268,12 +268,12 @@ def test_an_aragog_without_the_law_stops_the_run_when_the_law_is_on(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ('supply', 'want'), [(True, (1.65e5, 1712.0)), (False, (1.45e7, None))], ids=['on', 'off']
+    ('supply', 'start'), [(True, 0.0), (False, 1.45e7)], ids=['law on', 'law off']
 )
-def test_the_initial_calls_take_the_atmosphere_with_the_law(supply, want):
-    """The solver reads its boundary at the reset, so the flux and the surface temperature of the
-    row must be there before. The flux alone would cover hot melt below a warm skin with a lid."""
-    bc = SimpleNamespace(outer_boundary_value=1.45e7, surface_temperature=None)
+def test_the_initial_calls_keep_the_flux_of_the_setup(supply, start):
+    """The melt stays bare until the first step in time. The flux of a cool skin, 8.0e4 W/m2 at
+    1367 K, would cover melt of 1767 K in a call of 0 yr and hand the atmosphere 1545 K."""
+    bc = SimpleNamespace(outer_boundary_value=start, surface_temperature=None)
     solver, seen = MagicMock(solution=None, lid_structure_change=(0.0, 0.0)), []
     solver.parameters.boundary_conditions = bc
     solver.reset.side_effect = lambda: seen.append(
@@ -289,10 +289,9 @@ def test_the_initial_calls_take_the_atmosphere_with_the_law(supply, want):
         patch.object(AragogRunner, 'update_structure'),
         patch.object(AragogRunner, '_refresh_entropy_eos'),
     ):
-        row = {'F_atm': 1.65e5, 'T_surf': 1712.0}
+        row = {'F_atm': 8.0e4, 'T_surf': 1367.0}
         AragogRunner._apply_structure_update(config, row, interior_o, 0.0)
-    assert seen == [want]
-    assert (bc.outer_boundary_value, bc.surface_temperature) == want
+    assert seen == [(start, None)]
 
 
 @pytest.mark.parametrize(
@@ -411,19 +410,23 @@ def test_a_resume_under_the_same_law_goes_on(tmp_path, caplog, stored, new):
 
 @pytest.mark.parametrize('field', ['lid_mush_base', 'lid_base_supply'])
 @pytest.mark.parametrize(
-    'value, changed', [(True, False), ('false', True), ('true', True), (2, True), (False, True)]
+    'value, changed',
+    [(True, False), ('false', True), ('true', True), (1, True), (1.0, True), (False, True)],
 )
 def test_a_recorded_law_of_another_type_counts_as_a_change(field, value, changed):
     """A run with both laws on resumes only from a record that holds them as true: the text "false"
     is a true value in Python, but no law that was on."""
     from proteus.interior_energetics.resume_laws import _lid_changes
 
-    aragog = SimpleNamespace(
-        lid_mush_base=True, lid_base_supply=True, lid_crystal_retention=1.0
-    )
-    stored = {'lid_mush_base': True, 'lid_base_supply': True, field: value}
+    on = {'lid_mush_base': True, 'lid_base_supply': True, 'lid_crystal_retention': 0.5}
+    aragog = SimpleNamespace(**on)
+    stored = {**on, field: value}
     found = [name for name, _, _ in _lid_changes(stored, aragog)]
     assert found == ([field] if changed else [])
+    # the fraction counts only next to a law that both runs have on
+    stored['lid_crystal_retention'] = 0.25
+    fraction = [] if changed and field == 'lid_base_supply' else ['lid_crystal_retention']
+    assert [name for name, _, _ in _lid_changes(stored, aragog)] == found + fraction
     aragog.lid_mush_base = aragog.lid_base_supply = False
     assert _lid_changes({}, aragog) == []
 

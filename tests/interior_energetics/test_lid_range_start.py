@@ -100,7 +100,8 @@ def _warnings(caplog):
 @pytest.mark.parametrize('surface', [1481.0, 1509.1], ids=['colder', 'warmer'])
 def test_a_start_outside_the_range_runs_the_shortest_step_without_the_range(surface, caplog):
     """1.27 percent below or 0.61 percent above the column of 1500 K: 1 step of 200 yr from the
-    same start, and the row has its heat loss minus the loss at the flux of the column."""
+    same start, and the row has its heat loss minus the loss at the flux of the column. The stall
+    check books it as a step at the range: 200 yr of the 1000 yr that the step asked for."""
     runner, interior, row = _step(surface)
     before = dict(row)
     time, got = runner.run_solver(row, interior, {}, write_data=False)
@@ -114,7 +115,7 @@ def test_a_start_outside_the_range_runs_the_shortest_step_without_the_range(surf
     assert got['lid_range_heat'] == pytest.approx(error, rel=1e-9)
     assert abs(got['lid_range_heat']) < abs(got['step_dE_F_int_J']) / 8.0
     assert interior.lid_started_outside
-    assert interior.aragog_step_progress == [(pytest.approx(200.0), pytest.approx(200.0))]
+    assert interior.aragog_step_progress == [(pytest.approx(200.0), 1000.0, 1500.0)]
     assert len(_warnings(caplog)) == 1
 
 
@@ -189,7 +190,7 @@ def test_a_repeat_with_a_secant_that_starts_outside_also_gives_the_short_step():
         time, got = runner.run_solver(row, interior, {}, write_data=False)
     assert time == pytest.approx(AGE + SHORTEST, rel=1e-14)
     assert got['lid_range_heat'] < 0.0 and interior.lid_started_outside
-    assert interior.aragog_step_progress == [(pytest.approx(200.0), pytest.approx(200.0))]
+    assert interior.aragog_step_progress == [(pytest.approx(200.0), 1000.0, 1500.0)]
 
 
 def _short_steps(surfaces, years=0.01, at_range=True, window=()):
@@ -303,13 +304,15 @@ def test_a_long_step_that_ends_early_does_not_outweigh_the_full_ones(window):
     """Each step counts alike in the long window. A closure ends a step of 1e7 yr after 0.01 yr,
     and the next 198 steps of 200 yr run in full: only 0.4 percent of the sum of the years, but
     99 percent of the steps. 1 full step of 10 yr in 200 does not save a run that stands still."""
-    from proteus.interior_energetics.aragog import InteriorStalledError
+    from proteus.interior_energetics.aragog import InteriorStalledError, _stalled_steps
 
     assert sum(row[0] for row in window) < 0.01 * sum(row[1] for row in window)
+    for wait in ((0.0, 0.0, 1500.0), (0.01, 1000.0, 1500.0)):  # a step of 0 yr covers nothing
+        assert len(_stalled_steps([wait] * 199 + [(10.0, 10.0)])) == 200
     assert len(_short_steps([1090.0], window=window).aragog_step_progress) == 200
     still = [(10.0, 10.0)] + [(0.01, 1000.0, 1500.0)] * 198
     with pytest.raises(
-        InteriorStalledError, match=r'last 200 steps.*average 0\.501% of a step'
+        InteriorStalledError, match=r'last 200 steps.*\(0\.006%, on average 0\.501% of'
     ):
         _short_steps([1500.0], window=still)
 
