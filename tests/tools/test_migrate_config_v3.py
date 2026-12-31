@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import tomllib
 import types
 from contextlib import nullcontext
 from pathlib import Path
@@ -31,7 +32,8 @@ if 'proteus.proteus' not in sys.modules:
 
 import migrate_config_v3 as mig  # noqa: E402
 
-from proteus.config import read_config_object  # noqa: E402
+from proteus.config import Config, read_config_object  # noqa: E402
+from proteus.config.orphans import find_key_problems  # noqa: E402
 
 _V3_0 = """config_version = "3.0"
 
@@ -277,32 +279,90 @@ _SOLID = """
         porosity_thresh = 0.02  # kept
         bulk_l = 1e9
         dbulk_power = 1.5
+[interior_struct.zalmoxis]
+    lookup_nS = 300  # kept
+    lowt_extension = true
 """
 
 
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
-    """bulk_l and dbulk_power, which the loader refuses as unknown, are removed from a
-    file of any 3.x version; the other solid keys and their comments stay, and the output loads.
+    """bulk_l, dbulk_power and lowt_extension, which the loader refuses, are removed from a
+    file of any 3.x version; the other keys and their comments stay, and the output loads.
 
     Only the 3.0 file takes the escape and top pins.
     """
     src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
-    with pytest.raises(Exception, match='bulk_l|dbulk_power|predates'):
+    with pytest.raises(Exception, match='bulk_l|dbulk_power|lowt_extension|predates'):
         read_config_object(src)
+    assert set(find_key_problems(tomllib.loads(src.read_text()), Config)[0]) >= set(mig.RETIRED)
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     text = out.read_text()
-    assert 'bulk_l' not in text and 'dbulk_power' not in text
-    assert '# kept' in text
+    assert not any(k in text for k in ('bulk_l', 'dbulk_power', 'lowt_extension'))
+    assert text.count('# kept') == 2
     cfg = read_config_object(out)
     assert cfg.config_version == '3.4'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
+    assert cfg.interior_struct.zalmoxis.lookup_nS == 300
     assert ('p_top' in text) is (version == '3.0')
     assert ('spectral_group' in text) is (version in ('3.0', '3.1'))
 
     doc = tomlkit.parse(text)
     assert mig.drop_retired(doc) == []  # nothing left to remove
+
+
+def test_a_retired_key_is_refused_and_removed_whatever_its_value():
+    """Each retired key counts as unknown and is removed with a value of a wrong type, NaN,
+    an infinity, an array or a table. The other key of its section keeps its value."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    scalar = (
+        st.booleans() | st.integers(-(2**63), 2**63 - 1) | st.floats() | st.text(max_size=9)
+    )
+    value = scalar | st.lists(st.integers(-9, 9), max_size=3) | st.sampled_from([{}, {'a': 1}])
+
+    @settings(max_examples=100, deadline=None, derandomize=True)
+    @given(key=st.sampled_from(sorted(mig.RETIRED)), value=value)
+    def check(key, value):
+        *sections, leaf = key.split('.')
+        before, after = {'kept': 0.5, leaf: value}, {'kept': 0.5}
+        for name in reversed(sections):
+            before, after = {name: before}, {name: after}
+        text = tomlkit.dumps(before)
+        assert key in find_key_problems(tomllib.loads(text), Config)[0]
+        doc = tomlkit.parse(text)
+        assert mig.drop_retired(doc) == [key]
+        assert tomllib.loads(tomlkit.dumps(doc)) == after
+
+    check()
+
+
+@pytest.mark.parametrize('names', [('bulk_l',), ('bulk_l', 'dbulk_power')])
+def test_the_tool_lists_each_removed_key_and_keeps_similar_names(tmp_path, capsys, names):
+    """The output names the file to use and each key that the tool removed, 1 or 2. A key whose
+    name starts with a retired one stays in the file for the loader to judge."""
+    body = ''.join(f'{name} = 1.0\n' for name in (*names, 'bulk_limiter'))
+    src = _write(tmp_path, f'config_version = "3.4"\n[orbit.obliqua.solid]\n{body}')
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(f'Wrote {out} ')
+    assert [line.split()[1] for line in lines if line.startswith('  removed ')] == [
+        f'orbit.obliqua.solid.{name}' for name in names
+    ]
+    assert tomllib.loads(out.read_text())['orbit']['obliqua']['solid'] == {'bulk_limiter': 1.0}
+
+
+def test_the_read_back_finds_a_retired_key_that_is_left():
+    """The comparison of the 2 texts reports a retired key that still stands in the output, and
+    accepts the output without it."""
+    key = 'orbit.obliqua.solid.bulk_l'
+    before = f'config_version = "{mig.NEW_VERSION}"\n[orbit.obliqua.solid]\nbulk_l = 1e9\n'
+    assert mig.check(before, before) == [f'{key} was added']
+    assert mig.check(before, before.replace('bulk_l = 1e9\n', '')) == []
 
 
 @pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
@@ -428,6 +488,7 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('outgas = 1', 'outgas '),
         ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
         ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
+        ('[interior_struct]\nzalmoxis = 1', 'interior_struct.zalmoxis '),
         ('[atmos_clim]\np_top = true', 'atmos_clim.p_top '),
         ('[atmos_clim]\nmodule = "janus"\np_top = false', 'atmos_clim.p_top '),
     ],

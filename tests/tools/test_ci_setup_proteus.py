@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / '.github/actions/setup-proteus/action.yml'
 CALL = './.github/actions/setup-proteus'
 # A full-data setup can download FWL_DATA inside the action, so it gets more time.
-SETUP_MINUTES = {'false': 30, 'true': 50}
+SETUP_MINUTES = {'false': 90, 'true': 110}
 _SOLVE = re.compile(
     r'(?<![\w-])(?:mamba|micromamba|conda)\s+(?:env\s+)?(?:install|create|update)\b'
 )
@@ -71,6 +71,15 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
         'Set up miniforge + proteus env',
         'Install conda dependencies (macOS)',
     } <= names, names
+
+
+def test_setup_runs_installed_packages_as_released():
+    """No step of setup-proteus finds a module by __file__ and writes: a release breaks the edit."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    readers = [s for s in steps if '__file__' in s.get('run', '')]
+    assert readers, 'the checks of the CVODE and VULCAN modules print __file__'
+    write = re.compile(r'\.write(?:_text|_bytes|lines)?\(|sed -i')
+    assert [s.get('name') for s in readers if write.search(s['run'])] == []
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():

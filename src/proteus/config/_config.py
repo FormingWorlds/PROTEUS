@@ -139,9 +139,10 @@ def sp0d_obliqua_degree_mismatch(instance, attribute, value):
 def orbit_requires_tides(instance, attribute, value):
     """sp1d, ps1d, and ps1d_evec require at least Lovepy, but ideally the Obliqua
     tidal-response module: all three read the full per-mode spectrum in
-    ``tides_o``, which ``dummy`` never populates. ``sp0d``/``ps0d`` read the
-    scalar ``Imk2`` instead (which ``dummy`` does provide), so they are
-    unrestricted here; see "Compatibility between orbit models and tidal
+    ``tides_o``, which ``dummy`` never populates. ``sp0d`` reads the scalar
+    ``Imk2``, and ``ps0d`` the tidal heat flux ``F_tidal`` that the interior computes
+    from the heating rates. ``dummy`` provides ``Imk2`` and the heating rates, so these 2
+    models also work with it; see "Compatibility between orbit models and tidal
     modules" in docs/Explanations/orbit.md.
     """
     needs_full_spectrum = instance.orbit.star_planet_model == 'sp1d' or (
@@ -697,45 +698,6 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
         )
 
 
-def lowt_extension_requires_aragog(instance, attribute, value):
-    """The low-temperature solid extension is run only with the Aragog interior."""
-    interior = instance.interior_energetics.module
-    if instance.interior_struct.zalmoxis.lowt_extension is True and interior != 'aragog':
-        why = (
-            'the extension gives the solid P-S table more entropy nodes than the melt table'
-            if interior == 'spider'
-            else f'the "{interior}" interior reads no P-S tables, so the extension has no effect'
-        )
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true requires '
-            f'interior_energetics.module = "aragog", not "{interior}": {why}.'
-        )
-
-
-def lowt_extension_requires_ps_tables(instance, attribute, value):
-    """The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy
-    structures build from the standard PALEOS solid table."""
-    from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
-
-    struct = instance.interior_struct
-    zalmoxis = struct.zalmoxis
-    if zalmoxis.lowt_extension is not True:
-        return
-    if struct.module not in ('zalmoxis', 'dummy'):
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true requires interior_struct.module = '
-            f'"zalmoxis" or "dummy", not "{struct.module}": only these structures build the P-S '
-            'tables the extension acts on.'
-        )
-    key = energetics_eos_key(zalmoxis.mantle_eos)
-    if lowt_extension_unsupported(key):
-        raise ValueError(
-            'interior_struct.zalmoxis.lowt_extension = true does not support the mantle EOS '
-            f'{key} (mantle_eos = "{zalmoxis.mantle_eos}"): the extension continues the grid of '
-            'the standard PALEOS solid table.'
-        )
-
-
 def observe_resolved_atmosphere(instance, attribute, value):
     """Synthetic observations require a spatially resolved atmosphere (not dummy)."""
     if (instance.observe.module is not None) and (instance.atmos_clim.module == 'dummy'):
@@ -1092,7 +1054,8 @@ class Config:
     Attributes
     ----------
     config_version: str
-        Version of the configuration file format.
+        Version of the configuration file format. Set it in every file: a file without it
+        counts as version 3.0 and does not load.
     params: Params
         Parameters for code execution, output files, time-stepping, convergence.
     star: Star
@@ -1159,8 +1122,6 @@ class Config:
             nur_rheology_requires_aragog_paleos,
             tides_need_elastic_moduli,
             two_phase_tides_need_nur_moduli,
-            lowt_extension_requires_aragog,
-            lowt_extension_requires_ps_tables,
             spider_struct_needs_mass_from_interior,
         ),
     )

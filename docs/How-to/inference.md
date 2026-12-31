@@ -71,6 +71,8 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
     - A worker run that stops with status 19 is left out of the fit, as a run with status 29 is.
     - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
     - A key that is not in the table below stops the study at start.
+    - Without `[sigma]`, quantities that span orders of magnitude are compared as `ln(sim / true)` (see [Objective function](#objective-function)). Do not compare the `J` of such a study with the `J` of an earlier one; the best run of the same simulations can differ as well.
+    - A target that is not a finite number, or that allows no relative difference without `[sigma]`, stops the study at start (see [Zero values and refused targets](#zero-values-and-refused-targets)).
 
 ### Config keys
 
@@ -91,7 +93,7 @@ With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the r
 | `child_timeout_s` | `21600` | Wall-clock limit of one simulation in s; 0 or below turns it off |
 | `spectral_cache` | `true` | Share prepared spectral files between workers |
 | `dispatch`, `runner_max_jobs` | `"subprocess"`, `0` | See [Reusing one PROTEUS process per worker](#reusing-one-proteus-process-per-worker) |
-| `objective` | `"chi-2"` | `"chi-2"`, `"student-t"` or `"huber"`; the last two need `[sigma]` |
+| `objective` | `"chi-2"` | `"chi-2"` by default, [`"nicholls2026"`](#reproduce-the-published-score) without `[sigma]`, or `"student-t"` and `"huber"` with `[sigma]` |
 | `student_t_dof`, `huber_k` | `4`, `1.345` | Parameter of the Student-t or Huber objective |
 | `upper_limits` | none | Observables given as upper limits; needs `[sigma]`, see [Upper limits](#upper-limits) |
 | `correlate_ratios` | `false` | Derive `[correlation]` for element ratios |
@@ -121,18 +123,70 @@ optimisation. This process must stay open in order to manage the workers.
 
 ### Objective Function
 
-The system maximises an objective function that measures how well simulated observables match target values:
+The study looks for the parameters with the largest score `J`. This section gives the default score without a `[sigma]` table. For each observable, `r` measures how far the simulated value `sim` is from its target `true`. The smaller the sum of the squares of `r` over the observables, the larger is `J`:
 
 ```
-J = -log10( ||1 - sim/true||² + 1e-10 )
+J = -log10( sum( r^2 ) + 1e-10 )
+
+r = ln( sim / true )             quantities compared in logarithms
+r = ( sim - true ) / |true|      all other observables
 ```
 
-Where `sim` are the simulated observables and `true` are the target values.
-A perfect match gives the largest possible value, J = 10. J is 0 when the squared relative
-errors sum to 1, and negative for worse fits.
+A perfect match gives the largest possible value, J = 10. J is 0 when the squares of `r` sum to 1, and negative for worse fits.
+
+For example, take a target of 1.013 bar and a target radius of 6371 km. A run with 1.2 bar and 6500 km has `r` = 0.169 and `r` = 0.020, so J = 1.54:
+
+```python
+from proteus.inference.loss import eval_obj
+
+target = {'P_surf': 1.013, 'R_obs': 6.371e6}  # bar, m
+print(eval_obj({'P_surf': 1.2, 'R_obs': 6.5e6}, target).item())
+```
+
+**The score has no unit.** Give each target in the unit of its PROTEUS output column, for example bar for `P_surf`. `sim` and `true` then have the same unit, which cancels in `r`. With both in Pa the score is the same, except for a simulated value of 0 (see below).
+
+**A small miss counts the same for each observable and each target.** For a miss of 1 %, `r` is 0.01 in both forms, whether the target is 0.001 bar or 1000 bar. A pressure 10 times too high and one 10 times too low give `r` = 2.3 and -2.3, so both count the same.
+
+#### Observables compared in logarithms
+
+These quantities span orders of magnitude:
+
+- pressures and mixing ratios: `P_surf`, `P_surf_clim`, `p_obs`, `p_xuv` and every name with `_bar` or `_vmr`;
+- the mean molecular weight `atm_kg_per_mol` and the density `rho_obs`;
+- element mass ratios of the atmosphere, such as `C/O_atm`, `S/O_atm` and `O/H_atm`;
+- `Time`, `semimajorax` and `eccentricity`.
+
+The mass or the number of moles of a gas, such as `H2O_kg_atm`, is not in this list and takes the other form.
+
+#### Zero values and refused targets
+
+A simulated value of 0 enters the logarithm as 1e-20, in the unit of the PROTEUS output. For a target of 1 bar, a planet that lost its atmosphere has `r` = -46 for the pressure, so J is -3.3 or lower. A failed simulation gets -20. An output that is not a number (NaN) gives a score of NaN and a warning, and the Gaussian processes leave the run out.
+
+The study stops at start, with a message, for a target that allows no relative difference: a target below 1e-20 for a quantity compared in logarithms, and a target of 0 (or below 1e-20 in size) for any other observable. To fit a target of 0 for an observable of the second group, use the default objective with a `[sigma]`.
+
+#### Reproduce the published score
+
+For a new study without measured uncertainties, keep the default. It gives the same penalty to an element ratio that is too high or too low by the same factor.
+
+To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. This score takes no uncertainties and uses one Gaussian process. Omit `[sigma]`, `[correlation]` and `upper_limits`, and leave `correlate_ratios`, `noise`, `posterior_samples`, `posterior_per_observable` and `bo_per_observable` out or off.
+
+```toml
+objective = "nicholls2026"
+```
+
+The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Eq. 1 in the paper adds 1e-10 to the target in this comparison space. The archived code adds it for a non-negative target and subtracts it for a negative target. This option follows the code.
+
+Give targets in the [units of the output columns](../Reference/output.md). The ratio of logarithms depends on the unit. At a target of 1 bar the logarithm is zero, so the offset alone sets the denominator. An exact match then scores close to 0. The score reaches its maximum of 10 when the simulated log pressure equals the offset. A simulated pressure of 1.01 bar gives `J = -15.27` for that pressure alone. The offset also matters for small targets that this score compares linearly, such as C/O. For a C/O target of 1e-12, a value of 1.01e-10 scores higher than an exact match.
+
+Both objectives without `[sigma]` use the same [target limits](#zero-values-and-refused-targets), including the lower bound of 1e-20 for element ratios.
+
+!!! warning "A valid score can fall below the failure threshold"
+    The Gaussian process uses only scores above -20. For example, with `objective = "nicholls2026"` a pressure of 11 bar against a target of 1 bar gives `J = -20.04`, and the fit excludes this simulation even if it succeeded. The default objective gives `J = -0.76` for the same pressures. A failed simulation scores -20 and can rank above it in the final selection. If no score exceeds -20, the Gaussian process has no data and the fit stops.
+
+For example, take only the atmospheric C/O mass ratio, with a target of 1 and a simulated value of 1/35. The default gives `r = ln(1/35)` and `J = -1.101764`. The published score uses the linear ratio, so `r` is about 0.9714 and `J = 0.025178`. The [validation example](../Validation/inference/loss.md#the-published-runs-scored-again) shows how the choice changes the rank of the simulations.
 
 !!! warning "Do not compare `J` between objectives"
-    The relative, chi-squared, Student-t and Huber objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
+    Compare scores only for studies with the same objective, targets, uncertainties and correlations. The study log names the objective at start-up.
 
 ### Observable uncertainties
 
@@ -143,7 +197,12 @@ units as the value in `[observables]`. When it is present, each residual is divi
 J = -log10( sum( ((sim - true) / sigma)^2 ) + 1e-10 )
 ```
 
-Observables that span orders of magnitude (e.g. `atm_kg_per_mol`) are compared as `log10` values, and so are element mass ratios such as `C/O_atm` when `[sigma]` is given. Their uncertainty can be given in linear space, e.g. `"C/O_atm" = 0.1`; in this case, it is converted to dex to first order via `sigma / (true * ln 10)`. Optionally, it can be given in dex directly as a string, for example `"C/O_atm" = "0.1 dex"`. Any other positive observable also takes a sigma in dex, for example `"g_obs" = "0.05 dex"`, which makes the study compare it in log10 instead of linearly; this suits large relative errors, where linear noise could make the value negative.
+The [observables compared in logarithms](#observables-compared-in-logarithms) enter as `log10` values here. A difference of `log10` values is counted in dex: 0.1 dex is a factor of 10^0.1, about 1.26. Give their uncertainty in one of two ways:
+
+- as a number in the unit of the observable, such as `"C/O_atm" = 0.1`, which is converted to dex to first order as `sigma / (true * ln 10)`;
+- as a string in dex, such as `"C/O_atm" = "0.1 dex"`.
+
+Any other positive observable also takes a sigma in dex, such as `"g_obs" = "0.05 dex"`. The study then compares it in `log10` instead of linearly. This suits large relative errors, where linear noise could make the value negative.
 
 ### Upper limits
 
@@ -207,7 +266,7 @@ When posterior samples, e.g. from a retrieval, exist, their correlation matrix i
 
 ### Student-t and Huber errors
 
-`objective` selects the error model: `"chi-2"` (the default, Gaussian errors), `"student-t"` or `"huber"`. Both alternatives need `[sigma]`, and both limit how strongly one bad observable distorts the fit.
+With `[sigma]`, `objective` selects the error model. The default `"chi-2"` assumes Gaussian errors. Both `"student-t"` and `"huber"` limit how strongly one bad observable distorts the fit.
 
 With `objective = "student-t"`, each squared residual `u^2` is replaced by
 
@@ -252,7 +311,12 @@ The observables of a simulation are noiseless, so the truth sits at the peak of 
 
 ### Posterior samples
 
-With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+With `[sigma]`, let `S` be the loss for the observations taken together.
+For independent errors, add the loss terms for the individual observables. For correlated errors, use the [correlation matrix](#correlated-uncertainties) in the loss.
+For example, for correlated Gaussian detections, `S = u^T R^-1 u`.
+In each case `S` equals `-2 ln L` up to a constant, where `L` is the likelihood. The optimiser maximises `J = -log10(S + 1e-10)`.
+
+At the end of the study PROTEUS fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
 
 The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
 
@@ -339,7 +403,7 @@ Those prefixed with `perf_` show the performance of the optimisation.
 - `perf_BO_timehist.png`: Distribution of BO computation times  
 - `perf_eval_timehist.png`: Distribution of PROTEUS evaluation times
 - `perf_fit_timehist.png`: Distribution of GP fitting times
-- `perf_ac_timehist.png`: Distribution of acquisition optimization times
+- `perf_acquisition_timehist.png`: Distribution of acquisition optimisation times
 - `perf_distance_iters.png`: Distance between queries and busy locations
 - `perf_regret.png`: Convergence plots (regret vs time/iterations)
 - `perf_bestval.png`: Best objective value evolution
@@ -399,4 +463,5 @@ runner_max_jobs = 0      # replace the process after this many simulations; 0 ke
 Set `runner_max_jobs` to a positive number to constrain how long any one process is kept.
 
 [^cite-astudillo2019]: R. Astudillo, P. I. Frazier, *[Bayesian Optimization of Composite Functions](https://proceedings.mlr.press/v97/astudillo19a.html)*, Proceedings of the 36th International Conference on Machine Learning, PMLR 97, 354-363, 2019. [arXiv](https://arxiv.org/abs/1906.01537).
+[^cite-nicholls2026]: H. Nicholls, T. Lichtenberg, B. Riegler, R. Calder, V. Fortuin, *[Constraining exoplanet lifetimes through asynchronous Bayesian optimisation](https://doi.org/10.48550/arXiv.2607.25845)*, arXiv:2607.25845, 2026.
 [^cite-huber1964]: P. J. Huber, *[Robust Estimation of a Location Parameter](https://doi.org/10.1214/aoms/1177703732)*, The Annals of Mathematical Statistics, 35, 73-101, 1964.

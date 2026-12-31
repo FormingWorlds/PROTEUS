@@ -17,7 +17,7 @@ config_version = "3.4"
     [params.stop.escape]
         enabled = false
     [params.stop.solid]
-        phi_crit = 0.05              # melt fraction at which the mantle counts as solid
+        phi_crit = 0.03              # melt fraction at which the mantle counts as solid; below the melt left at 140 kyr
 
 [orbit]
     semimajoraxis = 1.0              # [AU]
@@ -34,7 +34,6 @@ config_version = "3.4"
         C_budget = 2.73e18           # [kg]
 
 [interior_struct.zalmoxis]
-    lowt_extension = false
     update_interval = 0.0            # [yr]; 0 keeps the structure of the initial state
 
 [interior_energetics]

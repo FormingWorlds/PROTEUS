@@ -402,13 +402,14 @@ def test_update_instellation_disabled_when_bol_scale_start_is_none():
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form(validation_plot):
-    """T_eqm = ((1 - albedo) * S * s0_factor / sigma) ** 0.25.
+    """T_eqm = ((1 - albedo) * S * s0_factor * cos(zenith_angle) / sigma) ** 0.25.
 
-    Discriminating: at S = 1361 W/m^2 and albedo = 0.3 the closed-form
-    T_eqm is ~254 K. A regression to the wrong exponent (Stefan-
-    Boltzmann is T^4, not T^3 or T^5) would land at ~1613 K or ~84 K
-    respectively. Pin the value to 254 K with a clear tolerance and
-    add explicit exponent guards.
+    Discriminating: at S = 1361 W/m^2 and albedo = 0.3 the default
+    geometry, 0.375 cos(48.19 deg) = 1/4, gives ~254 K, the textbook
+    global-mean value. Without the cosine T_eqm would be ~282 K. A
+    regression to the wrong exponent (Stefan-Boltzmann is T^4, not T^3
+    or T^5) would land at ~1613 K or ~84 K respectively. Pin the value
+    to 254 K with a clear tolerance and add explicit guards.
     """
     from unittest.mock import MagicMock
 
@@ -416,11 +417,13 @@ def test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form(valida
     from proteus.utils.constants import const_sigma
 
     config = MagicMock()
-    config.orbit.s0_factor = 0.25  # disk-averaged absorption factor
+    config.orbit.s0_factor = 0.375
+    config.orbit.zenith_angle = 48.19  # [deg]; arccos(2/3)
     s_case, albedo, pin, tol = 1361.0, 0.3, 254.0, 2.0
+    geometry = 0.375 * np.cos(np.radians(48.19))
 
-    def closed_form(flux, power=0.25):
-        return (flux * config.orbit.s0_factor * (1 - albedo) / const_sigma) ** power
+    def closed_form(flux, power=0.25, factor=geometry):
+        return (flux * factor * (1 - albedo) / const_sigma) ** power
 
     hf_row = {
         'F_ins': s_case,
@@ -431,6 +434,8 @@ def test_update_equilibrium_temperature_pins_stefan_boltzmann_closed_form(valida
     assert hf_row['T_eqm'] == pytest.approx(expected, rel=1e-12)
     # Closed-form value pin: ~254 K for Earth-like albedo + insolation.
     assert hf_row['T_eqm'] == pytest.approx(pin, abs=tol)
+    # Geometry guard: the s0_factor alone gives ~282 K.
+    assert closed_form(s_case, factor=0.375) - hf_row['T_eqm'] > 10.0 * tol
     # Exponent guard: T^4 -> ~254 K. T^3 would give ~1613 K; T^5
     # would give ~84 K. Both are well outside any plausible tolerance.
     wrong_cube_root = closed_form(s_case, 1.0 / 3.0)
@@ -864,3 +869,29 @@ def test_flux_weighted_distance_names_a_missing_semimajor_axis():
     assert flux_weighted_distance({'semimajorax': 1.0 * AU, 'eccentricity': 0.0}) == (
         pytest.approx(1.0 * AU, rel=1e-12)
     )
+
+
+def test_init_star_solar_filename_case(tmp_path, monkeypatch):
+    """Load the 2.4 Ga solar file with its exact name even on case-insensitive disks."""
+    from unittest.mock import Mock
+
+    from tests.star.test_stellar_spectra import (
+        _install_fake_mors,
+        _make_handler_for_init_star,
+        _solar_dir,
+        _write_spectrum_file,
+    )
+
+    mors = _install_fake_mors(monkeypatch)
+    load = Mock(wraps=mors.ModernSpectrumLoad)
+    monkeypatch.setattr(mors, 'ModernSpectrumLoad', load)
+    handler = _make_handler_for_init_star(
+        tmp_path, spectrum_source='solar', star_name='Sun2.4Ga'
+    )
+    solar = _solar_dir(tmp_path) / 'Sun2.4Ga.txt'
+    _write_spectrum_file(solar, fl=(10.0, 20.0))
+
+    star_wrapper.init_star(handler)
+
+    assert load.call_args.args[0] == str(solar)
+    np.testing.assert_array_equal(handler.star_modern_fl, [10.0, 20.0])

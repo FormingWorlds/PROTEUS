@@ -63,7 +63,7 @@ def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = Tru
         CALLIOPE options.
     """
 
-    solvevol_inp = {}
+    solvevol_inp = {'melt_oxygen': 'none'}
 
     # Planet properties
     solvevol_inp['M_mantle'] = hf_row['M_mantle']

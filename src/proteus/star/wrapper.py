@@ -77,6 +77,7 @@ def init_star(handler: Proteus):
                 'sun': 'sun.txt',
                 'sun0.6ga': 'Sun0.6Ga.txt',
                 'sun1.8ga': 'Sun1.8Ga.txt',
+                'sun2.4ga': 'Sun2.4Ga.txt',
                 'sun2.7ga': 'Sun2.7Ga.txt',
                 'sun3.8ga': 'Sun3.8Ga.txt',
                 'sun4.4ga': 'Sun4.4Ga.txt',
@@ -668,10 +669,15 @@ def update_instellation(hf_row: dict, config: Config, stellar_track=None):
 def update_equilibrium_temperature(hf_row: dict, config: Config):
     """
     Calculate planetary equilibrium temperature.
+
+    The absorbed flux is the one the atmosphere modules heat the column with:
+    the instellation times ``orbit.s0_factor`` and the cosine of
+    ``orbit.zenith_angle``. Their default product is the global mean of 1/4.
     """
 
     # Absorbed stellar flux
-    F_asf = hf_row['F_ins'] * config.orbit.s0_factor * (1 - hf_row['albedo_pl'])
+    cos_zenith = np.cos(np.radians(config.orbit.zenith_angle))
+    F_asf = hf_row['F_ins'] * config.orbit.s0_factor * cos_zenith * (1 - hf_row['albedo_pl'])
 
     # Planetary equilibrium temperature
     hf_row['T_eqm'] = (F_asf / const_sigma) ** (1.0 / 4.0)

@@ -85,10 +85,13 @@ nav:
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
           - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
+          - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
+      - Inference:
+          - Score of the parameter inference (loss.py): Validation/inference/loss.md
       - Interior chemistry:
               - Pressure term of the Fe3+/Fe2+ equilibria (eos_deng.py): Validation/interior_chem/eos_deng.md
               - Melt Fe3+/Fe2+ against Schaefer et al. 2024 (redox.py): Validation/interior_chem/redox.md

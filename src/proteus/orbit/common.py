@@ -283,8 +283,9 @@ def advance_with_response(
 ):
     """Retry once from the accepted orbit if a trial exceeds the tidal response.
 
-    Obliqua recomputes the response at the last accepted orbit with the
-    widest supported harmonic range. ``perturber`` ('star' or 'satellite')
+    Obliqua recomputes the response at the last accepted orbit for the
+    harmonics required at the upper eccentricity bound. It retains any wider
+    integer bounds in ``k_min`` and ``k_max``. ``perturber`` ('star' or 'satellite')
     names the orbit whose period sets the forcing. The time step is in years.
     """
     try:

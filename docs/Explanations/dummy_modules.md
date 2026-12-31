@@ -8,7 +8,7 @@ purposes:
 
 1. **Testing and validation.** Running all modules in dummy mode exercises
    the full coupling architecture (helpfile data bus, timestep control,
-   convergence checks, output pipeline) without requiring external solvers,
+   convergence checks, output pipeline) without external solvers,
    compiled code, or reference data. This makes it possible to write fast
    unit tests, verify that a new module slot is wired correctly, and
    diagnose coupling bugs in isolation from solver bugs.
@@ -90,7 +90,7 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 2 module choices move `M_planet` off its target:
 
 - Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.552 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
@@ -117,19 +117,87 @@ decreasing atmospheric partial pressures.
 
 ### Atmosphere climate: dummy (`atmos_clim.module = 'dummy'`)
 
-A grey-body model for the atmospheric radiative properties. The upward
-longwave flux is:
+A grey-body model for the atmospheric radiative properties. It turns the surface
+temperature and the starlight into the heat flux that leaves the planet. All fluxes
+are in W m$^{-2}$.
+
+The upward longwave (heat) flux is
 
 $$F_\mathrm{OLR} = \sigma \bigl\lbrack T_\mathrm{surf} (1 - \gamma)\bigr\rbrack^4$$
 
-where $\gamma$ reduces the effective radiating temperature
-(0 = transparent atmosphere, 1 = perfectly opaque). The transit radius
-is estimated from a single scale height above the surface.
+Here $\sigma$ is the Stefan-Boltzmann constant and $T_\mathrm{surf}$ (K) is the
+surface temperature. The factor $\gamma$ (`atmos_clim.dummy.gamma`) reduces the
+effective radiating temperature (0 = transparent atmosphere, 1 = perfectly opaque).
 
-An alternative **fixed-flux mode** (`dummy.fixed_flux > 0`) bypasses
-the grey-body computation entirely and returns a constant atmospheric
-flux. This is useful for testing the interior module's response to a
-prescribed boundary condition.
+The shortwave flux (starlight) that reaches the surface is
+
+$$F_\downarrow = F_\mathrm{ins} (1 - \alpha_\mathrm{pl})\, s_0 \cos\theta$$
+
+Here $F_\mathrm{ins}$ is the stellar flux at the planet and $\alpha_\mathrm{pl}$ is
+the planetary albedo `atmos_clim.albedo_pl`. The factor $s_0$ is `orbit.s0_factor`,
+and $\theta$ is the zenith angle `orbit.zenith_angle`.
+
+The surface has the albedo $\alpha_s$ (`atmos_clim.surf_greyalbedo`) and reflects
+$\alpha_s F_\downarrow$. The net upward flux is
+
+$$F_\mathrm{atm} = F_\mathrm{OLR} - (1 - \alpha_s)\, F_\downarrow$$
+
+The emissivity is 1, so the surface albedo does not reduce $F_\mathrm{OLR}$.
+
+For example, take $T_\mathrm{surf}$ = 1000 K, $\gamma$ = 0,
+$F_\mathrm{ins}$ = 5444 W m$^{-2}$, $\alpha_\mathrm{pl}$ = 0.2, $s_0$ = 0.375,
+$\theta$ = 48.19° and $\alpha_s$ = 0.1. Then $F_\mathrm{OLR}$ = 56704,
+$F_\downarrow$ = 1089, the surface reflects 109, and
+$F_\mathrm{atm}$ = 55724 W m$^{-2}$.
+
+#### How the surface temperature is set
+
+`atmos_clim.surf_state` sets how the code finds the surface temperature
+$T_\mathrm{surf}$ (K). Use one of the 2 values below.
+
+- `"skin"` (default): a thin conductive layer, the skin, lies on the melt. The code
+  finds the $T_\mathrm{surf}$ at which the heat conducted through the skin,
+  $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$, equals the net flux. Here
+  $T_\mathrm{magma}$ (K) is the magma temperature, $k$ (W m$^{-1}$ K$^{-1}$) the
+  conductivity (`atmos_clim.surface_k`) and $d$ (m) the thickness
+  (`atmos_clim.surface_d`). A [sub-grid lid](lid_coupling.md) changes this balance.
+- `"fixed"`: $T_\mathrm{surf}$ is the magma temperature. With
+  `interior_energetics.module = "boundary"` it is the surface temperature of that
+  module.
+
+**Why `"mixed_layer"` fails here.** A new run stops because the atmosphere needs a previous row, even in fixed-flux mode.
+Even with a previous row, the grey-body dummy atmosphere rejects `"mixed_layer"`.
+With a previous row and a fixed flux, the code sets `T_surf` to `T_magma` and discards the mixed-layer temperature.
+
+The boundary interior requires `"fixed"` at configuration time.
+
+**Skin from condensates.** Use `outgas.module = "atmodeller"` with
+`outgas.atmodeller.include_condensates = true` to allow condensates to form.
+To use the condensates as the skin, set `surf_state = "skin"`, `surface_d = "saturation"` and
+`surface_k = "saturation"`. Then $k$ and $d$ come from the layers of condensate, for example
+graphite, that float on the melt. While no such layer exists, or its resistance $d/k$ is
+below $10^{-5}$ m$^2$ K W$^{-1}$, the surface counts as `"fixed"`.
+
+#### Flux limit, albedo and transit radius
+
+- With `planet.prevent_warming`, the net flux is held at
+  $10^{-8}\,\mathrm{W\,m^{-2}}$ or above.
+- The reported albedo is $\alpha_s$, without $\alpha_\mathrm{pl}$. It is 0 when no
+  shortwave reaches the surface.
+
+The transit radius lies `atmos_clim.dummy.height_factor` scale heights (default 3)
+above the surface.
+
+#### Fixed-flux mode
+
+A positive `atmos_clim.dummy.fixed_flux` skips the grey-body
+calculation and returns a constant atmospheric flux. The surface temperature is then
+the magma temperature, and the reported albedo is 0. The transit radius, and the
+gravity at that radius, follow as in the grey-body mode. This mode is useful for
+testing the interior module's response to a prescribed boundary condition.
+
+**Where this is checked.** [Starlight that the surface keeps](../Validation/atmos_clim/dummy.md)
+compares the share of the starlight that the surface absorbs with AGNI.
 
 ### Atmosphere chemistry: dummy (`atmos_chem.module = 'dummy'`)
 

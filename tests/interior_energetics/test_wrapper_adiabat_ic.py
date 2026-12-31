@@ -278,6 +278,7 @@ def _linear_hf_row():
     }
 
 
+@pytest.mark.physics_invariant
 def test_adiabat_resolve_relaxes_radius_outward_and_passes_temperature_function():
     """The adiabat re-solve hands a non-None T(P) to the solver and grows R_int.
 
@@ -293,8 +294,11 @@ def test_adiabat_resolve_relaxes_radius_outward_and_passes_temperature_function(
     def fake_solver(cfg, outdir, row, num_spider_nodes=0, temperature_function=None, **kw):
         # Contract: the IC re-solve must pass the adiabat closure.
         assert callable(temperature_function)
-        # The closure is pressure-indexed; sample it to confirm it is live.
-        assert temperature_function(3.0e6, 5.0e11) > 0.0
+        assert temperature_function.axis == 'pressure'
+        for r in (3.0e6, 6.0e6):
+            assert temperature_function(r, 1.0e5) == pytest.approx(4000.0)
+            assert temperature_function(r, 0.5 * (1.0e5 + 1.4e12)) == pytest.approx(5250.0)
+            assert temperature_function(r, 1.4e12) == pytest.approx(6500.0)
         row['R_int'] = 1.2746e7  # relaxed molten radius
         row['M_int'] = row['M_int_target']  # mass-anchored
         return 6.0e6, '/tmp/adiabat_mesh.dat'
@@ -302,11 +306,7 @@ def test_adiabat_resolve_relaxes_radius_outward_and_passes_temperature_function(
     with (
         patch(
             'proteus.interior_energetics.wrapper._build_superliquidus_adiabat_tp',
-            return_value=(
-                lambda r, P: float(np.interp(P, adiabat['P'], adiabat['T'])),
-                adiabat['P'],
-                adiabat['T'],
-            ),
+            return_value=_build_with_adiabat(config, adiabat),
         ),
         patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=fake_solver),
     ):

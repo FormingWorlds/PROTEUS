@@ -76,7 +76,7 @@ class ObservableObjective:
         self.names = list(observables)
         _, tru, sig = observable_space(observables, observables, sigma)
         self.tru = torch.tensor(tru, dtype=dtype)
-        self.sig = torch.tensor(sig, dtype=dtype) if sigma is not None else None
+        self.sig = torch.tensor(sig, dtype=dtype)
         self.whitener = (
             None if correlation is None else CorrelationWhitener(self.names, correlation)
         )
