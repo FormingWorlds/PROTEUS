@@ -256,3 +256,39 @@ def test_separation_follows_temperature_requires_a_bool():
                 Aragog(separation_follows_temperature=value)
 
     check()
+
+
+def test_mush_buoyancy_accepts_only_mean_and_local():
+    """Only the 2 names select a buoyancy law, with mean as the default."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    assert Aragog().mush_buoyancy == 'mean'
+
+    @hypothesis.given(st.booleans() | st.text() | st.integers() | st.floats() | st.none())
+    @hypothesis.example('mean')
+    @hypothesis.example('local')
+    @hypothesis.example('Local')
+    @hypothesis.example(0)
+    @hypothesis.example(-1)
+    @hypothesis.example(math.nan)
+    @hypothesis.example(math.inf)
+    def check(value):
+        if value in ('mean', 'local'):
+            assert Aragog(mush_buoyancy=value).mush_buoyancy == value
+        else:
+            with pytest.raises(ValueError, match='mush_buoyancy'):
+                Aragog(mush_buoyancy=value)
+
+    check()
+
+
+@pytest.mark.parametrize('module', ['spider', 'boundary', 'dummy', 'aragog'])
+def test_local_mush_buoyancy_requires_aragog_tables(module):
+    """The local derivative needs the density and entropy of both phases."""
+    from proteus.config._interior import Interior
+
+    kwargs = dict(module=module, const_properties=module == 'aragog')
+    assert Interior(**kwargs).aragog.mush_buoyancy == 'mean'
+    with pytest.raises(ValueError, match='mush_buoyancy') as err:
+        Interior(**kwargs, aragog=Aragog(mush_buoyancy='local'))
+    assert ('const_properties' if module == 'aragog' else module) in str(err.value)

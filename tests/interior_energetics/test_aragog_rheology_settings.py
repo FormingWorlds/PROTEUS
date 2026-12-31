@@ -84,16 +84,8 @@ def _write_tables(folder):
         np.savetxt(folder / f'{name}_P-S.dat', rows, header=header, fmt='%.17g')
 
 
-def _viscosities(folder, config):
-    """Solid viscosity [Pa s] at T = f * T_sol(P), per f in FRACTIONS and per mesh node.
-
-    ``AragogRunner.setup_solver`` builds the real Aragog solver from ``config``; its phase
-    evaluator gives the NumPy values and ``evaluate_phase`` with the built PhaseParams the JAX
-    values, at the pressures of the mesh.
-    """
-    from aragog.jax.eos import EntropyEOS_JAX
-    from aragog.jax.phase import evaluate_phase
-
+def _table_solver(folder, config):
+    """Build and initialise the Aragog solver on the test tables."""
     from proteus.interior_energetics.aragog import AragogRunner
     from tests.interior_energetics.test_aragog import _seed_lookup_tables
 
@@ -110,6 +102,21 @@ def _viscosities(folder, config):
         AragogRunner.setup_solver(config, hf_row, interior_o, str(folder))
     solver = interior_o.aragog_solver
     solver.initialize()
+    return solver
+
+
+def _viscosities(folder, config):
+    """Solid viscosity [Pa s] at T = f * T_sol(P), per f in FRACTIONS and per mesh node.
+
+    ``AragogRunner.setup_solver`` builds the real Aragog solver from ``config``; its phase
+    evaluator gives the NumPy values and ``evaluate_phase`` with the built PhaseParams the JAX
+    values, at the pressures of the mesh.
+    """
+    from aragog.jax.eos import EntropyEOS_JAX
+    from aragog.jax.phase import evaluate_phase
+
+    tables = folder / 'tables'
+    solver = _table_solver(folder, config)
     node = solver.state.phase_basic
     pressure = np.asarray(node.pressure, dtype=float).ravel()
     assert pressure.min() >= 0.0 and pressure.max() > 1.0e11  # the mesh spans a mantle
@@ -249,3 +256,42 @@ def test_every_law_reaches_both_paths_unchanged(g, t_sol_0, t_ref, slope):
     want = SolidRheologyParams(enabled=True, **law)
     assert solid_rheology_kwargs(CONFIG)['rheology'] == want
     assert build_jax_phase_params(CONFIG).rheology == want
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('limited', [False, True])
+@pytest.mark.parametrize('mode', ['mean', 'local'])
+def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
+    """At 25% melt the 2 laws give distinct adiabatic gradients on the same tables."""
+    import inspect
+
+    from aragog.parser import _PhaseMixedParameters
+
+    from proteus.interior_energetics.aragog_phase import check_solver_buoyancy
+
+    if 'mush_buoyancy' not in inspect.signature(_PhaseMixedParameters).parameters:
+        pytest.skip('Requires Aragog with mush_buoyancy')
+    _config(tmp_path, {})
+    path = tmp_path / 'user.toml'
+    with path.open('a') as stream:
+        stream.write(
+            f"\n[interior_energetics.aragog]\nmush_buoyancy = '{mode}'\n"
+            f'separation_follows_temperature = {str(limited).lower()}\n'
+        )
+    config = read_config_object(path)
+    solver = _table_solver(tmp_path, config)
+    params = build_jax_phase_params(config)
+    check_solver_buoyancy(config, solver=solver, jax_params=params)
+    assert params.mush_buoyancy == mode
+    assert params.separation_follows_temperature is limited
+    node = solver.state.phase_basic
+    fraction = 0.25
+    node.set_entropy(np.full(np.size(node.pressure), S_SOL + fraction * (S_LIQ - S_SOL)))
+    node.update()
+    # The tables give densities of 4500 and 4050 kg/m³ and T proportional to S.
+    rho = 1 / ((1 - fraction) / 4500 + fraction / 4050)
+    local = rho * (1 / 4050 - 1 / 4500) / (S_LIQ - S_SOL)
+    mean = (4500 - 4050) / rho * (1 + fraction * 0.5) / 1.25 / (S_LIQ - S_SOL)
+    assert abs(mean / local - 1) > 0.01
+    actual = -node.dTdrs() / node.gravitational_acceleration()
+    np.testing.assert_allclose(actual, local if mode == 'local' else mean, rtol=1e-6)

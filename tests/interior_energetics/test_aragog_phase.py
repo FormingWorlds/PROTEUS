@@ -923,3 +923,47 @@ def test_independent_separation_keywords(subcell, limited):
                 separation_subcell_kwargs(config)
         else:
             assert separation_subcell_kwargs(config) == kw
+
+
+@pytest.mark.parametrize('site', ['phase_basic', 'phase_staggered', 'jax'])
+@pytest.mark.parametrize('requested, actual', [('mean', 'local'), ('local', 'mean')])
+def test_mush_buoyancy_mismatch_stops_setup(site, requested, actual):
+    """A mismatch on either mesh or in JAX stops setup in both directions."""
+    from proteus.interior_energetics.aragog_phase import (
+        BuoyancyMismatchError,
+        check_solver_buoyancy,
+    )
+
+    config = _make_full_config()
+    config.interior_energetics.aragog.mush_buoyancy = requested
+    solver = _solver('solid')
+    for phase in (solver.state.phase_staggered, solver.state.phase_basic):
+        phase._mush_buoyancy = requested
+    params = SimpleNamespace(separation_buoyancy_mixture=0.0, mush_buoyancy=requested)
+    check_solver_buoyancy(config, solver=solver, jax_params=params)
+    if site == 'jax':
+        params.mush_buoyancy = actual
+    else:
+        getattr(solver.state, site)._mush_buoyancy = actual
+    with pytest.raises(BuoyancyMismatchError, match='mush_buoyancy') as err:
+        check_solver_buoyancy(config, solver=solver, jax_params=params)
+    assert repr(requested) in str(err.value) and repr(actual) in str(err.value)
+
+
+@pytest.mark.parametrize('jax', [False, True])
+def test_mush_buoyancy_on_aragog_without_the_option(config_minimal, jax):
+    """An Aragog without the option accepts the default and refuses local at setup."""
+    config = read_config_object(config_minimal)
+    name = (
+        'aragog.jax.phase.PhaseParams'
+        if jax
+        else ('proteus.interior_energetics.aragog_phase._PhaseMixedParameters')
+    )
+    build = build_jax_phase_params if jax else build_mixed_phase_params
+    args = () if jax else (_SOLIDUS, _LIQUIDUS)
+    with patch(name, side_effect=lambda **kw: kw) as constructor:
+        assert 'mush_buoyancy' not in build(config, *args)
+        config.interior_energetics.aragog.mush_buoyancy = 'local'
+        with pytest.raises(RuntimeError, match='mush_buoyancy.*local.*Aragog'):
+            build(config, *args)
+        assert constructor.call_count == 1

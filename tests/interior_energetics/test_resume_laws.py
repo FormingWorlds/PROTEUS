@@ -1301,3 +1301,63 @@ def test_invalid_temperature_law(tmp_path, invalid):
         with pytest.raises(ResumeSeparationLawError, match=field):
             check_resume_separation_laws(cfg, src, out)
         assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize('limited', [False, True])
+@pytest.mark.parametrize('mode', ['mean', 'local'])
+def test_mush_buoyancy_and_contact_law_resume_independently(tmp_path, mode, limited):
+    """Both laws persist, and a change to both needs permission and records both."""
+    out = _stored_run(tmp_path, mush_buoyancy=mode, separation_follows_temperature=limited)
+    config, path = _user_config(
+        tmp_path, mush_buoyancy=mode, separation_follows_temperature=limited
+    )
+    assert check_resume_separation_laws(config, path, out) == []
+    other = 'local' if mode == 'mean' else 'mean'
+    fields = {} if other == 'mean' else {'mush_buoyancy': other}
+    config, path = _user_config(tmp_path, separation_follows_temperature=limited, **fields)
+    with pytest.raises(ResumeSeparationLawError, match='mush_buoyancy') as err:
+        check_resume_separation_laws(config, path, out)
+    assert 'separation_follows_temperature' not in str(err.value)
+    config, path = _user_config(
+        tmp_path,
+        mush_buoyancy=other,
+        separation_follows_temperature=not limited,
+        allow_resume_law_change=True,
+    )
+    assert set(check_resume_separation_laws(config, path, out)) == {
+        ('mush_buoyancy', mode, other),
+        ('separation_follows_temperature', limited, not limited),
+    }
+
+
+def test_unrecorded_mush_buoyancy_means_mean(tmp_path):
+    """The default continues an Aragog record without the field, local needs permission."""
+    out = _stored_run(tmp_path, drop=('mush_buoyancy',))
+    config, path = _user_config(tmp_path)
+    assert check_resume_separation_laws(config, path, out) == []
+    config, path = _user_config(tmp_path, mush_buoyancy='local')
+    with pytest.raises(ResumeSeparationLawError, match="mush_buoyancy is 'local'.*'mean'"):
+        check_resume_separation_laws(config, path, out)
+    config.interior_energetics.aragog.allow_resume_law_change = True
+    assert check_resume_separation_laws(config, path, out) == [
+        ('mush_buoyancy', 'mean', 'local')
+    ]
+
+
+@given(value=st.booleans() | st.integers() | st.floats() | st.sampled_from(['', 'LOCAL']))
+@settings(
+    max_examples=12, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+def test_bad_mush_record_refuses_even_an_allowed_change(tmp_path, value):
+    """Permission to change a law cannot recover a malformed record."""
+    with pytest.raises(ValueError, match='mush_buoyancy'):
+        _user_config(tmp_path, mush_buoyancy=value)
+    config, path = _user_config(tmp_path, allow_resume_law_change=True)
+    record = tmp_path / 'init_coupler.toml'
+    config.write(record)
+    doc = tomlkit.parse(record.read_text())
+    doc['interior_energetics']['aragog']['mush_buoyancy'] = value
+    record.write_text(tomlkit.dumps(doc))
+    with pytest.raises(ResumeSeparationLawError, match='mush_buoyancy') as err:
+        check_resume_separation_laws(config, path, tmp_path)
+    assert str(record) in str(err.value)
