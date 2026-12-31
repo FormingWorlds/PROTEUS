@@ -4,7 +4,7 @@ This page answers one question: **how much gas lies above the ground at a given 
 
 The short answer: an atmosphere is a shell around the planet, not a flat layer. At the same surface pressure, a light and hot shell holds more gas than a flat layer. PROTEUS computes the ratio of the two masses, the **mass factor** $c$, from each column of AGNI, the radiative-convective atmosphere module. With CALLIOPE or dummy outgassing, the outgassing step then uses the mass of the shell. For a fixed mass of gas in the atmosphere, the surface pressure is then that of a flat layer divided by $c$.
 
-The most extended atmospheres are the exception. Their mass depends on where the shell ends, so the run keeps the flat mass and logs a warning ([Where the shell ends](#where-the-shell-ends)).
+In the most extended atmospheres the mass depends on where the shell ends. The run then logs a warning and goes on with the mass of the shell ([Where the shell ends](#where-the-shell-ends)).
 
 ## Terms used on this page
 
@@ -14,6 +14,7 @@ The most extended atmospheres are the exception. Their mass depends on where the
 - **Scale height**: the height over which the pressure falls by a factor $e$ at a fixed temperature.
 - **e-fold**: a change by a factor $e$.
 - **Hill radius**: the distance from the planet at which the pull of the star takes over.
+- **Sonic radius**: the distance from the planet at which an outflow of one temperature reaches the speed of sound, $r_s = G M / (2 p/\rho)$. There the radius is 2 scale heights. Gas farther out flows away.
 
 ## Why a shell holds more gas than a flat layer
 
@@ -53,43 +54,23 @@ The ratio $p/\rho$ comes from AGNI, so a real gas keeps its real density. Above 
 
 **Question.** Where does the atmosphere stop, and does the answer change the mass?
 
-**Short answer.** The shell ends at its outermost bound level or at the Hill radius (`hill_radius`), whichever is lower. For most atmospheres almost no mass lies near that end. For a few it does, and then the mass depends on the choice.
+**Short answer.** The shell ends at the sonic radius or at the Hill radius (`hill_radius`), whichever is lower. For most atmospheres almost no mass lies near that end. For a few it does, and then the mass depends on the choice.
 
-A level is **bound** while its radius is at least 4 scale heights. Where the radius is fewer scale heights than that, each further e-fold of pressure adds more mass than the one before, as long as the gas adds little to the gravity: the volume grows faster than the density falls. A static atmosphere has no end there; the real gas flows away.
+Hydrostatic balance holds as long as the gas does not flow. Beyond the sonic radius an atmosphere streams away, and beyond the Hill radius the star pulls on it.
 
-The shell ends at the outermost bound level, not at the first level that is not bound. A dense gas near the ground can fail the rule while the lighter gas above it is bound.
+- **The first sonic radius counts.** A static atmosphere of hot, light gas would get heavier and heavier beyond its sonic radius, until its own weight holds it again. That gas flows away in reality, so the shell does not go on there. The gas inside the shell adds to the pull of the planet, which moves the sonic radius outward. Where the gas is about as heavy as the planet, on ground with fewer than 3 scale heights per radius, this can move it far out in one step. Then $c$ jumps, and some gas masses fit no pressure.
+- **Dense gas near the ground.** There $p/\rho$ is high because the gas is hard to compress, and it is no sound speed. The code looks for the sonic radius only above the lowest level that the planet holds.
+- **Gas beyond the end.** It still presses on the ground. The pressure that is left at the end counts as a flat layer. When a planet is so hot that the sonic radius reaches the ground, $c$ therefore goes to 1 without a jump.
 
 ### The flag for an extended atmosphere
 
-**Question.** Why can the surface pressure of a cooling atmosphere fall in one step?
+**Question.** When does the mass depend on where the shell ends?
 
-**Short answer.** The run uses the flat mass while the mass of the shell depends too much on its outer radius. When the atmosphere is cool enough, the run goes over to the mass of the shell.
+**Short answer.** When much gas lies near the end. PROTEUS marks such a column with `atm_extended = 1` and logs a warning. The flag changes nothing else in the run.
 
-PROTEUS measures this dependence: the relative change of $c$ for a relative change of the outer radius.
+PROTEUS measures how much the gas mass of the shell grows for a relative change of its outer radius. Above 0.01 the column gets the flag. A gas of one temperature gets it below $\lambda \approx 15$. Read the surface pressure of such a row with care: another choice for the end of the shell gives another pressure.
 
-- Above 0.01, the column gets the flag `atm_extended`, the run logs a warning, and the outgassing step takes the flat mass. A gas of one temperature gets the flag below $\lambda \approx 15$.
-- The flag goes off only below 0.0025, a quarter of the limit, and only if it also stays below at the pressures that follow without the flag. For a gas of one temperature that is above $\lambda \approx 17$. With one limit for both directions, the flag could go on and off without end.
-- So 2 runs with the same atmosphere can have a different flag: the run that had it before keeps it longer.
-- In a run that never uses the mass of the shell (`spherical_mass = false`, atmodeller), the flag is on above 0.01 and off below.
-
-The change of the factor is a step. For a gas of one temperature, $c$ is about 1.36 at $\lambda = 17$. When such an atmosphere cools and the flag goes off, the surface pressure falls by about a quarter at the same gas mass. In coupled runs of 3 planets it fell by 22 to 55 % in this step, the escaped gas included.
-
-The [reference page](../Reference/api/atmos_clim_gas_shell.md#how-the-flag-is-set) gives the special cases: an ocean on the ground, a column without a bound level, and a gas heavier than the planet.
-
-### What a flagged row can tell you
-
-**Question.** How wrong is the flat mass in a row with the flag, and what else does the flag touch?
-
-**Short answer.** In the strongest case the surface pressure is 3 to 4 times too high, but that atmosphere flows away within years to centuries. Its transit radius is then a limit of AGNI and not a property of the gas.
-
-The strongest case is a hot ground under a light gas on a planet that holds it weakly: the radius of the ground is then fewer than 4 scale heights, no level is bound, and no static shell exists.
-
-- **Surface pressure:** for the size of the error, take a shell that ends at 2 scale heights per radius, the sonic point of a wind with the temperature of that level. On 2 such planets this shell gives a start pressure 3.2 and 4.3 times lower than the flat layer.
-- **Time:** on 3 such planets, the escape at the start removes the gas by a factor $e$ in 1.5 to 56 yr, while the melt needs more than $10^5$ yr under this gas to fall to 80 %. In 4 coupled runs of 2 of them, with and without Rayleigh scattering, the flag went off after 70 to 610 yr. Less than 1 % of the hydrogen was left.
-- **Transit radius:** do not use `R_obs` and `rho_obs` of a flagged row. In the strongest case hydrostatic balance puts the level at the observed pressure at an infinite radius. AGNI prevents this with a limit: a level rises by at most 1 Earth radius above the one below it, and by far less outside the Hill radius. Both columns then follow from the limit.
-- **Escape rate:** the flow starts at such a level too. Without the limit it would be 1.0 to 2.2 times faster at the start on these 3 planets.
-
-The limit does not change the mass factor, which has its own radii.
+The [reference page](../Reference/api/atmos_clim_gas_shell.md#how-the-flag-is-set) gives the special cases: an ocean on the ground and a column without a shell.
 
 ## How the outgassing uses the mass factor
 
@@ -113,18 +94,28 @@ A lower pressure also dissolves less gas in the melt. The pressure therefore fal
 
 **Question.** How can the outgassing use a column that AGNI solves later in the same step?
 
-**Short answer.** It starts with the column of the row before. When the new column needs another factor, PROTEUS repeats the outgassing and the column in the same row.
+**Short answer.** It takes the column of the row before and looks for the pressure at which this column holds the new gas mass. AGNI then starts close to the right pressure. When the new column still needs another factor, PROTEUS repeats the outgassing and the column in the same row.
 
-[Outgassing runs before the atmosphere step](coupling_loop.md#execution-order-per-iteration). The planet cools, the atmosphere loses gas, or the flag goes off, and the new column has another $c$. When the gas mass of the row differs from the mass of the shell by more than 0.4 %, PROTEUS repeats both steps, up to 5 times. Each repeat takes a part of the change, because the column also answers the new pressure ([reference page](../Reference/api/outgas_mass_factor.md#how-a-row-settles)).
+[Outgassing runs before the atmosphere step](coupling_loop.md#execution-order-per-iteration). The planet cools and the atmosphere loses gas, so each row needs a new pressure.
+
+**The search.** A new pressure also changes $c$. PROTEUS lays the last converged column under a trial pressure and computes $c$ there, without radiative transfer:
+
+- The ground keeps its temperature. So each level keeps its temperature and its share of the surface pressure.
+- The density of a gas at a given temperature depends on the pressure. PROTEUS keeps the ratio $p/(\rho T)$ of the column at each pressure. For an ideal gas this ratio is $R_\mathrm{gas}/\mu$.
+
+On pairs of AGNI columns of one planet at pressures that differ by 6 to 60 %, this gives the $c$ of the second column from the first one within 0.2 %. Far below the old ground the density is less certain: 3.5 % at 6 times the pressure. The repeats correct this.
+
+The search starts at the factor in use and goes outward until it passes a pressure at which the gas mass of the row fits. Most columns have one such pressure. Where the end of the shell jumps to another level there can be more, and the run stays at the one next to its last factor. The outgassing then runs again at this pressure, because a new pressure also changes how much gas the melt dissolves. PROTEUS repeats this until the factor changes by less than 0.1 %, up to 8 times, and logs a warning if it does not. Each repeat uses the solves before it to close in on the solution, because the factors can swing around it: a lower pressure can make the gas heavier, and a heavier gas has a smaller $c$.
+
+**The repeats.** The temperatures of the new column differ from those of the last one. When the gas mass of the row then differs from the mass of the shell by more than 0.4 %, PROTEUS repeats the outgassing, now with the new column, and the column, up to 5 times.
 
 - Each repeat starts from the state before the outgassing of this row. So the escape from the atmosphere of a frozen mantle and the leak through a closed crust enter the row once, at the last pressure.
 - If the column of a repeat does not converge, the row keeps the last column that did, and the repeats end.
-- If a repeat puts the flag `atm_extended` on, the flag stays on until the end of the row, and the row takes the flat mass. This holds also when the column at the flat pressure would not need the flag.
 - A row that is still more than 0.5 % off gets the mark `atm_mass_unsettled`, and the log has a warning.
 
-**When 5 repeats are enough.** This depends on how fast $c$ changes with the pressure, $k = \mathrm{d}\ln c / \mathrm{d}\ln p_s$. At a fixed gas mass, a repeat leaves the share $0.23 - 0.77k$ of the difference. For $k = 0$ that is 23 %, and 5 repeats leave less than 0.1 %. When the first column of the row is a factor of 1.4 off, 5 repeats settle the row for $k$ from about -0.25 to 0.85. A smaller difference settles in a wider range.
+**Without a search.** The first row of a run has no column yet, and so has the first row after a resume when no snapshot of the last converged column exists. In these cases a repeat takes a fixed part of the change of $c$ ([reference page](../Reference/api/outgas_mass_factor.md#how-a-row-settles)).
 
-**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference; for a flagged column, compare it with 1. The next row starts from the factor of the last column, so one marked row does little harm. The run does not stop at energy balance in a marked row, because its heat loss belongs to another pressure. When many rows in succession have the mark, do not use their surface pressure and temperature.
+**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference. The next row starts from the factor of the last column, so one marked row does little harm where $c$ changes smoothly. A mark of 0 says nothing about a row whose own column did not converge (`atm_converged = -1`): its gas then fits the last column that did. The run does not stop at energy balance in a marked row, because its heat loss belongs to another pressure. When many rows in succession have the mark, do not use their surface pressure and temperature.
 
 ### The start of a run
 
@@ -146,12 +137,12 @@ No column exists at the start, so the start loop, which brings the structure and
 - `outgas.module = "atmodeller"`: atmodeller has its own flat geometry, so its surface pressure is too high for light and hot gas;
 - `atmos_clim.module` is not `"agni"`: JANUS and the dummy module give no factor;
 - before the first AGNI column;
-- a flagged column ([Where the shell ends](#where-the-shell-ends));
+- a column so hot that the sonic radius lies in the ground;
 - a planet without an atmosphere.
 
 If an AGNI solve fails, or if the column is transparent, the last factor stays.
 
-**Resume of an older run.** A helpfile without the columns below comes from a run with the flat mass. The first outgassing solve after the resume still takes the factor 1. The first AGNI column can then change the pressure in the same step, and a warning says so. Set `outgas.spherical_mass = false` to go on with the flat mass.
+**Resume of an older run.** A helpfile without the columns below comes from a run with the flat mass. The first outgassing solve after the resume still takes the factor 1. The search then moves the pressure to the shell of the last column in the same step, and a warning says so. Set `outgas.spherical_mass = false` to go on with the flat mass.
 
 ## Read the factor in the output
 
@@ -159,6 +150,6 @@ If an AGNI solve fails, or if the column is transparent, the last factor stays.
 
 **Short answer.** Use `atm_mass_factor_used` with `P_surf`: the gas mass is $M_\mathrm{gas} = 4\pi R^2 c\,p_s/g$, with this column as $c$. The column `atm_mass_factor` describes the shell that AGNI found.
 
-The [output reference](../Reference/output.md#atmospheric-composition-from-outgassing) defines all 5 columns of this page. The 2 factors differ by at most 0.5 % when the run takes the mass of the shell and neither `atm_extended` nor `atm_mass_unsettled` is 1. In the cases of [When the flat mass stays](#when-the-flat-mass-stays) they can differ, because PROTEUS also writes `atm_mass_factor` in a run with `spherical_mass = false`. [Outgas a hydrogen-rich atmosphere](../Tutorials/gas_mass.md) shows both.
+The [output reference](../Reference/output.md#atmospheric-composition-from-outgassing) defines all 5 columns of this page. The 2 factors differ by at most 0.5 % when the run takes the mass of the shell and `atm_mass_unsettled` is 0. In the cases of [When the flat mass stays](#when-the-flat-mass-stays) they can differ, because PROTEUS also writes `atm_mass_factor` in a run with `spherical_mass = false`. Such a run logs a warning once when its column holds more than 1.1 times the gas mass of the element budget. [Outgas a hydrogen-rich atmosphere](../Tutorials/gas_mass.md) shows both.
 
 **Where this is checked.** [Gas mass of an extended atmosphere](../Validation/atmos_clim/gas_shell.md) compares $c$ with an exact integral, and the gas mass of a chemistry solve with an integral over radius.

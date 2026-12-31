@@ -317,6 +317,7 @@ class Proteus:
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
         self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
+        self.flat_layer_warned = False  # warn_flat_layer has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -350,10 +351,58 @@ class Proteus:
         """
         return float(self.config.planet.tsurf_init)
 
-    def _run_outgassing(self, weight: float = 1.0) -> None:
+    def _outgas_under_the_column(self, weight: float = 1.0) -> None:
+        """Exchange the volatiles, with the surface pressure at which the last column holds the gas.
+
+        The first solve takes the factor of the row before, or the share ``weight`` of its change.
+        It gives the gas mass, and the last converged column then gives the factor at the pressure
+        of that mass (:func:`proteus.outgas.mass_factor.find_mass_factor`). Each further solve
+        starts from the row before the outgassing, so a leak or a loss enters the row once.
+        """
+        from proteus.outgas.mass_factor import (
+            MAX_SEARCHES,
+            SEARCH_TOL,
+            find_mass_factor,
+            next_factor,
+        )
+
+        start, was_sealed = dict(self.hf_row), self.lid_sealed
+        self._run_outgassing(weight)
+        tried = []
+        for solves in range(MAX_SEARCHES + 1):
+            factor = find_mass_factor(self.config, self.hf_row, self.atmos_o.shell_profile)
+            if factor is None:
+                break
+            # A row whose next column fails keeps the factor of the last column at this pressure
+            self.hf_row['atm_mass_factor'] = factor
+            used = self.hf_row['atm_mass_factor_used']
+            tried.append((used, factor))
+            miss = used / factor - 1.0
+            if abs(miss) <= SEARCH_TOL or solves == MAX_SEARCHES:
+                break
+            self.hf_row.clear()
+            self.hf_row.update(start)
+            self.lid_sealed = was_sealed
+            self._run_outgassing(factor=next_factor(tried))
+        log = logging.getLogger('fwl.' + __name__)
+        if factor is None and tried:
+            log.warning('No pressure of the last column fits the gas: the row keeps its factor')
+            self.hf_row.clear()
+            self.hf_row.update(start)
+            self.lid_sealed = was_sealed
+            self._run_outgassing(weight)
+        elif tried and abs(miss) > SEARCH_TOL:
+            log.warning(
+                'The gas mass is %+.2f %% off the last column after %d outgassing solves',
+                100.0 * miss,
+                MAX_SEARCHES + 1,
+            )
+
+    def _run_outgassing(self, weight: float = 1.0, factor: float | None = None) -> None:
         """Exchange the volatiles of the row between the mantle and the atmosphere.
 
-        ``weight`` is the share of a new gas mass factor that the row takes
+        ``weight`` is the share of a new gas mass factor that the row takes, and ``factor`` one
+        in place of that of the last column
         (:func:`proteus.outgas.mass_factor.update_mass_factor`).
 
         Raises
@@ -372,7 +421,9 @@ class Proteus:
             run_outgassing_and_vapourisation,
         )
 
-        update_mass_factor(self.config, self.hf_row, initial=self.init_stage, weight=weight)
+        update_mass_factor(
+            self.config, self.hf_row, initial=self.init_stage, weight=weight, factor=factor
+        )
         o_seed_due = seed_due(self.config, self.hf_row)  # row 0, or a new factor
 
         # Recalculate mass targets during init phase, since these will be adjusted
@@ -620,6 +671,8 @@ class Proteus:
             # Also when the atmosphere step raises, no caught exception leaves the
             # row in the solvus frame for the rest of the iteration.
             self.hf_row.update(saved)
+        if saved:  # a column above the solvus does not start at the surface pressure
+            self.atmos_o.shell_profile = None
 
     def _repeat_gas_and_column(self, start: dict, was_sealed: bool) -> bool:
         """Solve the gas and the atmosphere column of this row again with a new mass factor.
@@ -651,7 +704,7 @@ class Proteus:
         for key in ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf'):
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
-        self._run_outgassing(weight=PASS_WEIGHT)
+        self._outgas_under_the_column(PASS_WEIGHT)
         self._solve_atmosphere(update_stellar_spectrum=False)
         if self.atmos_o.converged:
             return True
@@ -1138,9 +1191,11 @@ class Proteus:
         from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state
         from proteus.outgas.mass_factor import (
+            flat_layer_reason,
             log_mass_rule,
             settle_mass_factor,
             start_check_done,
+            warn_flat_layer,
         )
         from proteus.outgas.trapping import run_trapping
 
@@ -1251,6 +1306,7 @@ class Proteus:
         self.init_stage = True
         self._baseline_structure_done = False
         self.dry_gravity_warned = False
+        self.flat_layer_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1561,6 +1617,11 @@ class Proteus:
             restore_escape_profile(
                 self.atmos_o, self.config, self.hf_all, self.directories['output']
             )
+
+            if not flat_layer_reason(self.config):
+                from proteus.atmos_clim.shell_profile import restore_shell_profile
+
+                restore_shell_profile(self.atmos_o, self.hf_all, self.directories['output'])
 
             # Interior initial condition
             self.interior_o.ic = 2
@@ -1892,7 +1953,7 @@ class Proteus:
             _t0_outgas = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             before = dict(self.hf_row), self.lid_sealed
             try:
-                self._run_outgassing()
+                self._outgas_under_the_column()
             except OxygenTraceSpent as exc:
                 stop_o_trace_spent(self, exc)
                 break
@@ -1944,6 +2005,9 @@ class Proteus:
             # Issue #677: once, compare an O budget of the input with the O_kg_total that the
             # chemistry of row 0 derives, and stop above 50 % divergence.
             check_ic_oxygen_budget(self.config, self.hf_row)
+
+            if not self.flat_layer_warned:
+                self.flat_layer_warned = warn_flat_layer(self.config, self.hf_row)
 
             if _IT_TIMING_ENABLED:
                 _t_mod['atmos'] = time.perf_counter() - _t0_atmos

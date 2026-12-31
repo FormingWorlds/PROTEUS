@@ -205,6 +205,8 @@ SUPPRESSED_DYNAMIC_WRITES = {
     ('outgas/fo2_start.py', 'seed_call'),
     # hf_row.clear(); hf_row.update(row) goes back to the last converged column of the row.
     ('proteus.py', '_repeat_gas_and_column'),
+    # hf_row.clear(); hf_row.update(start) solves the outgassing again from the row before it.
+    ('proteus.py', '_outgas_under_the_column'),
 }
 
 # Producers that assemble their key through a local variable the visitor

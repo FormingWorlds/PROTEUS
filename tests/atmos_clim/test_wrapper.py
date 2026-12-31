@@ -28,6 +28,8 @@ import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t, LevelsSource
 from proteus.utils.constants import AU, const_R, const_sigma
 
+from .test_gas_shell import agni_column
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
@@ -1059,7 +1061,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
     escape reading the rejected radius exactly as before.
     """
     atmos_o = Atmos_t()
-    atmos_o._atm = object()
+    atmos_o._atm = agni_column()[0]
 
     config = SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -1075,6 +1077,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
     )
     hf_row = {
         'T_magma': 1800.0,
+        'P_surf': 1000.0,
         'M_planet': 6.0e24,
         'F_int': 120.0,
         'F_atm': 100.0,
@@ -1576,7 +1579,7 @@ def test_run_atmosphere_keeps_a_level_the_bound_does_not_move():
     the data the level exists to record.
     """
     atmos_o = Atmos_t()
-    atmos_o._atm = object()
+    atmos_o._atm = agni_column()[0]
 
     config = SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -1593,6 +1596,7 @@ def test_run_atmosphere_keeps_a_level_the_bound_does_not_move():
     )
     hf_row = {
         'T_magma': 1800.0,
+        'P_surf': 1000.0,
         'M_planet': 6.0e24,
         'F_int': 120.0,
         'F_atm': 100.0,

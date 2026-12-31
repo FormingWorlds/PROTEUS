@@ -19,7 +19,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, agni_mass_factor, shell_mass_factor
+from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, shell_mass_factor
+from proteus.atmos_clim.shell_profile import ShellProfile, factor_at_pressure, shell_profile
 from proteus.outgas.binodal import apply_binodal_h2
 from proteus.outgas.calliope import construct_options
 from proteus.outgas.dummy import calc_surface_pressures_dummy
@@ -27,10 +28,13 @@ from proteus.outgas.mass_factor import (
     MASS_TOL,
     PASS_WEIGHT,
     column_factor,
+    find_mass_factor,
     gas_gravity,
     log_mass_rule,
+    next_factor,
     settle_mass_factor,
     update_mass_factor,
+    warn_flat_layer,
 )
 from proteus.outgas.wrapper import run_crystallized
 from proteus.utils.constants import const_G, const_R, element_list, gas_list
@@ -86,8 +90,7 @@ def _row(**over):
         (_config(outgas='dummy'), {}, 1.7),
         (_config(atmos='janus'), {}, 1.0),
         (_config(atmos='dummy'), {}, 1.0),
-        (_config(), {'atm_extended': 1.0}, 1.0),
-        (_config(), {'atm_extended': math.nan}, 1.0),
+        (_config(), {'atm_extended': 1.0}, 1.7),
         (_config(), {'atm_mass_factor': 0.0}, 1.0),
     ],
     ids=[
@@ -98,14 +101,13 @@ def _row(**over):
         'janus-after-agni',
         'simple-atmosphere-after-agni',
         'open-end',
-        'unreadable-flag',
         'no-column-yet',
     ],
 )
 def test_factor_of_the_column_is_used_only_where_it_applies(config, column, expected):
     """The outgassing takes the factor of the last column, and 1 with the setting off, with
     atmodeller, with an atmosphere module other than AGNI (also when a resumed row holds a
-    factor of AGNI), for a column without a clear end and before the first column."""
+    factor of AGNI) and before the first column. A column without a clear end keeps its factor."""
     row = _row(atm_mass_factor=1.7) | column
     assert column_factor(config, row) == pytest.approx(expected, rel=1e-15)
     update_mass_factor(config, row, initial=False)
@@ -282,189 +284,220 @@ def test_pressure_settles_although_the_factor_is_one_row_late(mass_earth, mmw, p
     assert np.all(steps[1:5] < 0.5 * steps[:4])
 
 
-def _solve_column(row, lam, kappa, cold):
-    """Give ``row`` the factor and the flag of its column. ``lam`` [1] is the ground radius in
-    scale heights at the ground; the temperature follows ``(p/P_surf)**kappa`` down to the
-    share ``cold``."""
-    atmos, column_row = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam)
+def _column(row, lam, kappa=0.0, cold=1.0):
+    """AGNI stand-in above ``row`` and the profile that the run keeps of it. ``lam`` [1] is the
+    ground radius in scale heights at the ground; the temperature follows ``(p/P_surf)**kappa``
+    down to the share ``cold``."""
+    atmos, _ = agni_column(p_ground=row['P_surf'] * 1e5, lam=lam)
     for p, temp in ((atmos.p, atmos.tmp), (atmos.pl, atmos.tmpl)):
         temp *= np.maximum((p / (row['P_surf'] * 1e5)) ** kappa, cold)
     atmos.layer_ρ *= 1500.0 / atmos.tmp * G_EARTH * R_EARTH / (row['gravity'] * row['R_int'])
-    row['atm_mass_factor'], row['atm_extended'] = agni_mass_factor(atmos, column_row | row)
-
-
-def _settle(row, solve):
-    """Run the passes of ``row``, each of which calls ``solve`` for its column."""
-
-    def solve_pass():
-        update_mass_factor(_config(), row, initial=False, weight=PASS_WEIGHT)
-        solve()
-        return True
-
-    return settle_mass_factor(_config(), row, solve_pass)
-
-
-def _coupled_rows(p_flat, lam, kappa=0.0, cold=1.0, n=10, r_int=R_EARTH, gravity=G_EARTH):
-    """Pressures [bar], flags and factors of ``n`` rows at a fixed gas mass, without passes.
-    ``lam`` can hold one value per row (:func:`_solve_column`)."""
-    row = _row(P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity)
-    rows = []
-    for lam_row in np.broadcast_to(lam, n):
-        update_mass_factor(_config(), row, initial=False)
-        _solve_column(row, lam_row, kappa, cold)
-        rows.append((row['P_surf'], row['atm_extended'], row['atm_mass_factor']))
-    return np.array(rows).T
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'p_flat, lam, kappa, cold',
-    [
-        (5e3, 14.81, 0.0, 1.0),
-        (5e4, 14.2, 0.0, 1.0),
-        (5e4, 5.52, 0.2, 0.2),
-        (1.15e5, 4.8, 0.28, 0.25),
-        (8e4, 4.6, 0.28, 0.2),
-        (5e4, 4.8, 0.28, 0.2),
-        (1.98e5, 4.84, 0.2, 0.198),
-    ],
-)
-def test_flag_does_not_alternate_at_its_limit(p_flat, lam, kappa, cold):
-    """A light gas, of one temperature or convective, near the limit of the flag. At the lower
-    pressure of the shell the gas pulls less on itself, which puts the flag on. The flag then
-    stays, and the pressure goes back to the flat one and does not swing by a factor 1.4 to 3."""
-    pressure, flag, factor = _coupled_rows(p_flat, lam, kappa, cold)
-    assert not flag[0]  # the first column, at the flat pressure, is below the limit
-    assert pressure[1] == pytest.approx(p_flat / factor[0], rel=1e-12)
-    assert np.all(flag[3:])
-    assert pressure[4:] == pytest.approx([p_flat] * 6, rel=1e-12)
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'p_flat, lam, kappa, cold, gravity',
-    [(3.528e5, 3.617, 0.1307, 0.3606, 4.441), (1e5, 3.5, 0.2, 0.2, 3.0)],
-    ids=['second-pressure', 'fourth-pressure'],
-)
-def test_flag_holds_for_gas_that_weighs_as_much_as_the_planet(
-    p_flat, lam, kappa, cold, gravity
-):
-    """100,000 to 350,000 bar of loose, convective gas on half an Earth radius. The pull of the
-    gas holds it in at the flat pressure and at the first corrected ones, and only the second
-    or fourth of them shows that the shell is extended. The flag must not go off in between."""
-    _, flag, _ = _coupled_rows(p_flat, lam, kappa, cold, n=14, r_int=3.63e6, gravity=gravity)
-    assert not flag[0]
-    assert np.sum(np.abs(np.diff(flag))) == 1
-    assert np.all(flag[-6:])
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'p_flat, lam, kappa, cold, r_int, gravity',
-    [
-        (5e3, 14.81, 0.0, 1.0, R_EARTH, G_EARTH),
-        (5e4, 4.8, 0.28, 0.2, R_EARTH, G_EARTH),
-        (3.528e5, 3.617, 0.1307, 0.3606, 3.63e6, 4.441),
-    ],
-    ids=['first-pass', 'third-pass', 'fifth-pass'],
-)
-def test_flag_that_goes_on_in_a_pass_gives_the_flat_mass(
-    p_flat, lam, kappa, cold, r_int, gravity
-):
-    """The first column needs no flag, and a column at a lower pressure in the same row does.
-    The row then ends on the flat layer itself, within 6 passes, and not on a part of the way
-    back: that left up to 66 % more gas than the pressure of a flat layer holds."""
-    row = _row(P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity)
-    _solve_column(row, lam, kappa, cold)
-    assert row['atm_extended'] == 0.0
-
-    passes = _settle(row, lambda: _solve_column(row, lam, kappa, cold))
-    assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
-    assert row['atm_mass_factor_used'] == pytest.approx(1.0, rel=1e-14)
-    assert row['P_surf'] == pytest.approx(p_flat, rel=1e-12)
-    assert 2 <= passes == row['atm_mass_passes'] <= 6
-
-
-@pytest.mark.physics_invariant
-def test_flag_that_goes_on_in_a_pass_stays_on_in_that_row():
-    """An isothermal gas whose ground radius holds 17.5 scale heights at 100 bar and fewer at a
-    lower pressure. It needs no flag at the flat pressure and needs it at that of its shell, so
-    a flag that each column decides anew alternates. The first row is on the flat layer after 2
-    passes, not 25 % off a shell after 6, and each later row ends at the same pressure."""
-    row = _row(P_surf=100.0, P_vol=100.0)
-    flags = []
-
-    def solve():
-        _solve_column(row, 17.5 * (row['P_surf'] / 100.0) ** 0.75, 0.0, 1.0)
-        flags.append(row['atm_extended'])
-
-    for _ in range(4):
-        row['atm_mass_passes'] = 0.0
-        update_mass_factor(_config(), row, initial=False)
-        flags.clear()
-        solve()
-        assert _settle(row, solve) == 2
-        assert flags == [0.0, 1.0, 0.0]  # of the columns alone, before the row holds the flag
-        assert (row['atm_extended'], row['atm_mass_unsettled']) == (1.0, 0.0)
-        assert row['P_surf'] == pytest.approx(100.0, rel=1e-12)
-    assert row['atm_mass_factor'] > 1.3  # the factor of the shell that the row does not take
-
-
-@pytest.mark.physics_invariant
-def test_flag_of_the_first_column_does_not_stay_on():
-    """The gas mass did not change since the row before, whose factor of 1.8 is too high for the
-    present gas. At this low pressure the first column needs the flag. No later one does: the
-    row ends on the shell, with less than the flat pressure."""
-    row = _row(P_surf=100.0, P_vol=100.0) | {'atm_mass_factor': 1.8, 'atm_extended': 0.0}
-    pressures, flags = [], []
-
-    def solve():
-        pressures.append(row['P_surf'])
-        _solve_column(row, 18.5 * (row['P_surf'] / 100.0) ** 0.4, 0.0, 1.0)
-        flags.append(row['atm_extended'])
-
-    update_mass_factor(_config(), row, initial=False)
-    solve()
-    assert _settle(row, solve) == 5
-    assert flags == [1.0] + [0.0] * 5
-    assert pressures[:2] == pytest.approx([100.0 / 1.8, 100.0], rel=1e-12)
-    assert (row['atm_extended'], row['atm_mass_unsettled']) == (0.0, 0.0)
-    assert row['P_surf'] == pytest.approx(100.0 / row['atm_mass_factor'], rel=5e-3)
-    assert row['atm_mass_factor'] > 1.3
-
-
-@pytest.mark.physics_invariant
-def test_flag_goes_off_when_the_gas_cools():
-    """A cooling hydrogen atmosphere starts with the flag and the flat pressure. The flag goes
-    off once, and the pressure then follows the mass of the shell."""
-    lam = np.r_[np.linspace(11.0, 22.0, 24), [22.0] * 4]
-    pressure, flag, factor = _coupled_rows(5e3, lam, n=lam.size)
-    off = np.flatnonzero(np.diff(flag))
-    assert flag[0] and not flag[-1]
-    assert off.size == 1
-    assert 16.0 < lam[off[0] + 1] < 18.0  # above the limit of 15 that puts the flag on
-    assert pressure[: off[0] + 2] == pytest.approx([5e3] * (off[0] + 2), rel=1e-12)
-    assert pressure[-1] == pytest.approx(5e3 / factor[-1], rel=1e-4)
-    assert factor[-1] > 1.2
+    return atmos, shell_profile(atmos, row)
 
 
 @pytest.mark.physics_invariant
 @settings(max_examples=25, deadline=None)
 @given(
-    share=st.floats(1e-3, 0.5),
-    lam=st.floats(3.0, 18.0),
+    share=st.floats(1e-4, 0.1),
+    lam=st.floats(4.0, 60.0),
     kappa=st.floats(0.0, 0.3),
     cold=st.floats(0.15, 1.0),
     r_int=st.floats(3e6, 1.2e7),
     gravity=st.floats(2.5, 25.0),
 )
-def test_pressure_settles_for_any_convective_gas(share, lam, kappa, cold, r_int, gravity):
-    """For any light gas of up to half the planet mass the flag changes at most 2 times after the
-    first column, and the last 3 rows hold 1 pressure."""
+@example(share=0.02, lam=4.8, kappa=0.28, cold=0.2, r_int=R_EARTH, gravity=G_EARTH)
+@example(share=0.1, lam=60.0, kappa=0.0, cold=1.0, r_int=3e6, gravity=2.5)
+def test_search_puts_the_column_under_the_gas_mass(share, lam, kappa, cold, r_int, gravity):
+    """The column of a row was solved under a flat layer, for a gas of up to a tenth of the
+    planet mass. The factor of the search puts the gas mass of the row under that same column at
+    the lower pressure, without a new solve, and it is the only one that does."""
     p_flat = share * gravity**2 / (4.0 * np.pi * const_G) / 1e5  # bar
-    pressure, flag, _ = _coupled_rows(p_flat, lam, kappa, cold, 14, r_int, gravity)
-    assert np.sum(np.abs(np.diff(flag))) <= 2
-    assert pressure[-3:] == pytest.approx([pressure[-1]] * 3, rel=1e-3)
+    row = _row(
+        P_surf=p_flat, P_vol=p_flat, R_int=r_int, gravity=gravity, hill_radius=60 * r_int
+    )
+    _, profile = _column(row, lam, kappa, cold)
+    factor = find_mass_factor(_config(), row, profile)
+    held = factor_at_pressure(profile, row, p_flat / factor)
+    assert held == pytest.approx(factor, rel=2e-3)
+    for other in (0.9, 1.1):  # the mismatch changes its sign at the solution
+        miss = factor_at_pressure(profile, row, p_flat / (other * factor)) / (other * factor)
+        assert (miss > 1.0) == (other < 1.0)
+
+
+@pytest.mark.physics_invariant
+def test_search_takes_the_solution_next_to_the_factor_in_use():
+    """A gas that is light at high pressure and heavy at low pressure, 5 and 30 scale heights per
+    radius. Under a deeper light layer the shell ends inside that layer and loses the heavy gas, so the mass of the column falls in a
+    jump, and 80 bar of flat pressure fit it at about 7 bar and again at 24 bar. A run stays at
+    the solution next to its last factor."""
+    levels = np.geomspace(1e7, 1.0, 400)
+    lam = np.interp(np.log10(levels), [2.0, 5.0], [30.0, 5.0])
+    row = _row(P_surf=80.0, P_vol=80.0, hill_radius=1.5e9)
+    ratio = G_EARTH * R_EARTH / lam / 1500.0  # p/(rho T) at each pressure, at one temperature
+    profile = ShellProfile(levels, np.full(400, 1500.0), ratio, 1.0, row['atm_kg_per_mol'])
+    found = []
+    for used in (10.0, 3.0):
+        near = row | {'atm_mass_factor_used': used, 'P_surf': 80.0 / used}
+        factor = find_mass_factor(_config(), near, profile)
+        assert factor_at_pressure(profile, near, 80.0 / factor) == pytest.approx(
+            factor, rel=1e-3
+        )
+        found.append(80.0 / factor)
+    assert found == pytest.approx([7.3, 24.1], rel=0.05)
+
+
+@pytest.mark.parametrize(
+    'tried',
+    [[(1.0, 1.2), (1.2, 1.4399)], [(1.0, 1.5), (1.5, 2.2499)], [(2.0, 1.8), (1.8, 1.62)]],
+)
+def test_outgassing_step_stays_near_the_last_miss(tried):
+    """Two solves that miss by almost the same ratio say little about the slope. The secant would
+    jump to 1e208; the step goes at most 3 times the last miss, in its direction."""
+    used, found = tried[-1]
+    new = next_factor(tried)
+    assert abs(math.log(new / used)) <= 3.0 * abs(math.log(found / used)) * (1.0 + 1e-12)
+    assert (new > used) == (found > used)
+
+
+@pytest.mark.parametrize(
+    'tried, new',
+    [
+        ([(1.0, 2.0)], 2.0),
+        ([(1.0, 1.2), (1.4, 1.9)], 1.9),
+        ([(1.0, 4.0), (3.0, 1.5), (1.4, 0.9)], math.sqrt(1.4)),
+    ],
+    ids=['one-solve', 'rising-miss', 'outside-the-bracket'],
+)
+def test_outgassing_step_without_a_usable_secant(tried, new):
+    """One solve gives no slope, and a miss that grows with the factor gives a wrong one: the step
+    takes the last factor. A step beyond the solves with too little and too much gas goes to their
+    middle in ln(c)."""
+    assert next_factor(tried) == pytest.approx(new, rel=1e-12)
+    low = max((used for used, found in tried if found > used), default=0.0)
+    high = min((used for used, found in tried if found < used), default=math.inf)
+    assert low < next_factor(tried) < high
+
+
+def _needs(monkeypatch, curve):
+    """Let each column need the factor ``curve(ln(c))`` at the flat pressure over c."""
+    flat = _row()['P_surf']
+    monkeypatch.setattr(
+        'proteus.atmos_clim.shell_profile.factor_at_pressure',
+        lambda _profile, _row, p_surf: curve(math.log(flat / p_surf)),
+    )
+
+
+def test_search_does_not_step_over_near_solutions(monkeypatch):
+    """The column fits at ln(c) = 1.0, 1.3 and 5.0. A search from c = 1 ends at the first one."""
+    _needs(monkeypatch, lambda x: math.exp(x - 0.1 * (x - 1.0) * (x - 1.3) * (x - 5.0)))
+    factor = find_mass_factor(_config(), _row(), object())
+    assert math.log(factor) == pytest.approx(1.0, abs=1e-5)
+    far = _row() | {'atm_mass_factor_used': math.exp(4.8), 'P_surf': 400.0 * math.exp(-4.8)}
+    near = find_mass_factor(_config(), far, object())
+    assert math.log(near) == pytest.approx(5.0, abs=1e-5)
+
+
+def test_search_takes_no_jump_for_a_solution(monkeypatch):
+    """The factor of the column falls from 3 to 1.5 where c passes 2: more gas than the row has
+    above, less below, and no pressure in between that fits."""
+    _needs(monkeypatch, lambda x: 3.0 if x < math.log(2.0) else 1.5)
+    assert find_mass_factor(_config(), _row(), object()) is None
+    _needs(monkeypatch, lambda x: 3.0 if x < math.log(4.0) else 1.5)  # the jump lies behind 3
+    assert find_mass_factor(_config(), _row(), object()) == pytest.approx(3.0, rel=1e-5)
+
+
+def test_factor_of_a_search_is_no_resume_of_an_older_run(caplog):
+    """The warning about a helpfile without the columns belongs to the first solve of a row. The
+    solves with the factor of a search do not repeat it."""
+    row = _row(atm_mass_factor_used=0.0, atm_mass_factor=0.0)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.mass_factor'):
+        update_mass_factor(_config(), row, initial=False, factor=2.0)
+    assert row['atm_mass_factor_used'] == pytest.approx(2.0, rel=1e-15)
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    'needed, found', [(0.03, True), (500.0, True), (1e-9, False), (1e9, False)]
+)
+def test_search_ends_at_factors_that_no_gas_has(needed, found, monkeypatch):
+    """A column that needs a factor of 0.03 or 500 at each pressure gets it. One that needs 1e-9
+    or 1e9 is no atmosphere of this planet: the search ends with no factor."""
+    monkeypatch.setattr(
+        'proteus.atmos_clim.shell_profile.factor_at_pressure', lambda *_: needed
+    )
+    factor = find_mass_factor(_config(), _row(), object())
+    assert (factor is not None) == found
+    if found:
+        assert factor == pytest.approx(needed, rel=1e-5)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'gain, jump, solves',
+    [(0.0, 0.0, 2), (0.5, 0.0, 5), (-0.9, 0.0, 5), (-3.0, 0.0, 6), (-1.0, 0.25, 8)],
+    ids=['same-gas', 'soluble-gas', 'weak-swing', 'strong-swing', 'near-a-jump'],
+)
+def test_outgassing_solves_close_in_on_the_factor(gain, jump, solves):
+    """The factor that the column needs is 2 (c / 2)**gain for a gas made at the factor c, and in
+    one case a quarter more below c = 1.9. A gain below -1 swings away from the solution when each
+    solve takes the last factor. The steps start from a flat layer and find it."""
+
+    def column(c):
+        return 2.0 * (c / 2.0) ** gain * (1.0 + jump * (c < 1.9))
+
+    tried = [(1.0, column(1.0))]
+    while abs(tried[-1][0] / tried[-1][1] - 1.0) > 1e-3 and len(tried) < 12:
+        new = next_factor(tried)
+        tried.append((new, column(new)))
+    assert tried[-1][0] == pytest.approx(2.0, rel=2e-3)
+    assert len(tried) <= solves
+
+
+@pytest.mark.parametrize(
+    'config, profile, over',
+    [
+        (_config(), False, {}),
+        (_config(spherical=False), True, {}),
+        (_config(outgas='atmodeller'), True, {}),
+        (_config(), True, {'M_atm': 0.0}),
+        (_config(), True, {'P_surf': 0.0}),
+    ],
+    ids=['no-column-yet', 'switched-off', 'atmodeller', 'no-gas', 'no-pressure'],
+)
+def test_no_search_without_a_column_or_a_gas(config, profile, over):
+    """Such a row keeps the factor that it has. The same row with a column and gas gets one."""
+    row = _row(hill_radius=1.5e9)
+    _, column = _column(row, 30.0)
+    assert find_mass_factor(_config(), row, column) > 1.1
+    before = row | over
+    assert find_mass_factor(config, dict(before), column if profile else None) is None
+
+
+@pytest.mark.parametrize(
+    'spherical, factor, warned',
+    [
+        (False, 1.3, True),
+        (False, 1.101, True),
+        (False, 1.099, False),
+        (True, 1.3, False),
+        (False, 0.0, False),
+    ],
+)
+def test_flat_run_warns_where_its_column_holds_much_more_gas(spherical, factor, warned, caplog):
+    """A run with a flat layer says so once its AGNI column holds over 1.1 times its gas."""
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.mass_factor'):
+        said = warn_flat_layer(_config(spherical=spherical), _row(atm_mass_factor=factor))
+    assert said is warned
+    assert (f'{factor:.2f} times the gas mass' in caplog.text) == warned
+
+
+def test_flat_run_of_atmodeller_warns_with_its_own_reason(caplog):
+    """atmodeller takes a flat layer whatever the setting says. The warning names that reason."""
+    config = _config(outgas='atmodeller')
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.mass_factor'):
+        assert warn_flat_layer(config, _row(atm_mass_factor=2.5)) is True
+    assert 'atmodeller has no other geometry' in caplog.text
+    assert 'spherical_mass' not in caplog.text
 
 
 def test_resume_of_an_older_run_says_that_the_pressure_changes(caplog):
@@ -500,7 +533,7 @@ def test_h2_from_an_unmixed_melt_uses_the_mass_of_the_shell(monkeypatch):
 
 @pytest.mark.parametrize('stored', [True, False], ids=['with-columns', 'older-helpfile'])
 def test_resumed_run_takes_the_factor_of_the_last_row(tmp_path, stored):
-    """The first step after a resume uses the factor that the last row holds, 1 with the flag,
+    """The first step after a resume uses the factor that the last row holds, with any flag,
     and moves the pressure by the ratio of the 2 factors. A helpfile without the columns starts
     from the flat layer. The oxygen seed stays."""
 
@@ -519,7 +552,7 @@ def test_resumed_run_takes_the_factor_of_the_last_row(tmp_path, stored):
         table.to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
         resumed = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
         update_mass_factor(_config(), resumed, initial=False)
-        expected = factor if stored and not extended else 1.0
+        expected = factor if stored else 1.0
         pressure = 400.0 * (used if stored else 1.0) / expected
         assert resumed['atm_mass_factor_used'] == pytest.approx(expected, rel=1e-12)
         assert resumed['P_surf'] == pytest.approx(pressure, rel=1e-12)
@@ -624,16 +657,6 @@ def test_column_that_fails_ends_the_passes(factor, failed, unsettled, caplog):
     assert error == pytest.approx(factor ** -((1.0 - PASS_WEIGHT) ** (failed - 1)) - 1.0)
     assert planet.row['atm_mass_unsettled'] == unsettled == float(abs(error) > MASS_TOL)
     assert 'did not converge' in caplog.text
-
-
-@pytest.mark.physics_invariant
-def test_row_after_an_extended_one_gets_the_shell_mass():
-    """An extended column counts as a flat layer. The row whose own column needs no flag
-    starts from the flat mass and takes the mass of the shell itself, not in the row after."""
-    planet = _Shell(1.8, 0.05, atm_mass_factor_used=1.0)
-    assert abs(planet.settle()) <= MASS_TOL
-    assert planet.row['atm_mass_factor_used'] == pytest.approx(1.75, abs=0.05)
-    assert planet.row['P_surf'] == pytest.approx(400.0 / 1.75, rel=0.03)
 
 
 def test_row_without_gas_makes_no_pass():

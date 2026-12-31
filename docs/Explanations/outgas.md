@@ -60,7 +60,7 @@ Each iteration of the [coupling loop](coupling_loop.md#execution-order-per-itera
 5. **Outgassing** (`run_outgassing_and_vapourisation`). The chemistry solver splits the inventory between the atmosphere and the melt. If `outgas.vapourise = true`, rock vapour follows.
 6. **Atmosphere climate.** The climate solver reads the updated composition.
 
-**Gas mass and pressure.** Before it chooses a path, the outgassing step takes the [mass factor](gas_mass.md) of the last AGNI column. The factor ties gas mass to surface pressure, because an extended atmosphere holds more gas than a flat layer. It is 1 in [these cases](gas_mass.md#when-the-flat-mass-stays).
+**Gas mass and pressure.** Before it chooses a path, the outgassing step takes the [mass factor](gas_mass.md) of the last AGNI column. The factor ties gas mass to surface pressure, because an extended atmosphere holds more gas than a flat layer. After the solve it looks for the pressure at which that column holds the new gas mass, and solves again there. It is 1 in [these cases](gas_mass.md#when-the-flat-mass-stays).
 
 The outgassing step takes the first of these 4 paths that applies:
 

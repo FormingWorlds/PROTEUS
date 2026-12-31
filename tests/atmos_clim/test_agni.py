@@ -3201,15 +3201,10 @@ def test_run_agni_reports_the_gas_mass_of_a_converged_column_only(monkeypatch, c
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    'spherical, outgas, coupled',
-    [(True, 'calliope', True), (False, 'calliope', False), (True, 'atmodeller', False)],
-)
-def test_run_agni_tells_whether_the_outgassing_takes_the_shell_mass(
-    monkeypatch, spherical, outgas, coupled
-):
-    """The flag of an extended column changes the pressure only where the outgassing takes the
-    mass of the shell. The call says so, and the row gets the values that it returns."""
+@pytest.mark.parametrize('spherical, outgas', [(True, 'calliope'), (False, 'atmodeller')])
+def test_run_agni_records_the_shell_mass_also_in_a_flat_run(monkeypatch, spherical, outgas):
+    """The row gets the factor and the flag of its column, whether or not the outgassing takes
+    the mass of the shell: a flat run can then warn about its size."""
     config = _make_run_agni_config(solve_energy=False)
     config.outgas = SimpleNamespace(spherical_mass=spherical, module=outgas)
     calls = []
@@ -3221,7 +3216,7 @@ def test_run_agni_tells_whether_the_outgassing_takes_the_shell_mass(
     dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
     atmos = _make_run_agni_atmos(transparent=False)
     _, output = agni_mod.run_agni(atmos, 1, dirs, config, _clip_test_hf_row())
-    assert calls == [{'solved': True, 'coupled': coupled}]
+    assert calls == [{'solved': True}]
     assert output['atm_mass_factor'] == pytest.approx(1.3, rel=1e-15)
     assert output['atm_extended'] == pytest.approx(1.0, rel=1e-15)
 

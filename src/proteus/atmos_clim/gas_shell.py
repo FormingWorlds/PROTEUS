@@ -24,18 +24,12 @@ from proteus.utils.constants import const_G
 
 log = logging.getLogger('fwl.' + __name__)
 
-# A level is bound while its radius is at least this many pressure scale heights. Above it the
-# mass per e-fold of pressure grows with height, as r^4 p does for light gas.
-BOUND_SCALE_HEIGHTS = 4.0
-# d ln(c) / d ln(r) at the top of the shell [1] above which c depends on where the shell ends.
+# Scale heights per radius at the sonic point of an isothermal wind, r_s = G M / (2 p/rho).
+# Gas farther out flows away and is not in hydrostatic balance.
+SONIC_SCALE_HEIGHTS = 2.0
+# d ln(gas mass) / d ln(r) at the top of the shell [1] above which it depends on where it ends.
 # A shell of one temperature passes it below about 15 scale heights per ground radius.
 EXTENDED_SLOPE = 0.01
-# The flag goes off only below this share of the limit, at each pressure that the next rows get.
-EXTENDED_HOLD = 0.25
-# Most rows ahead in that check; a pressure that does not settle within them keeps the flag
-_ROWS_AHEAD = 50
-# A shell with more gas than this many planet masses holds itself, and is none of the planet
-_MOST_GAS = 10.0
 # e-folds of pressure over which the gas continues above the column at its top temperature
 _EFOLDS_ABOVE = 20.0
 # Longest step of the integral in e-folds of pressure. The levels of the column are steps too.
@@ -50,8 +44,12 @@ def shell_mass_factor(
 ) -> tuple[float, float]:
     """Mass of a hydrostatic gas shell over that of a flat layer of the same pressure.
 
-    The shell ends at its outermost bound level (``BOUND_SCALE_HEIGHTS``) or at ``r_max``,
-    whichever is lower. The rotation of the planet is left out.
+    The shell ends at the sonic radius (``SONIC_SCALE_HEIGHTS``) or at ``r_max``, whichever is
+    lower. The sonic radius is the first one above the lowest level that the planet alone holds,
+    without any pull of the gas. Dense gas below that level, where p/rho is no sound speed, does
+    not end the shell. The pull of the gas in the shell moves its sonic radius outward. The pressure
+    left at the end counts as a flat layer, so the factor goes to 1 where the shell shrinks to the
+    ground. The rotation of the planet is left out.
 
     Parameters
     ----------
@@ -69,11 +67,10 @@ def shell_mass_factor(
     Returns
     -------
     factor : float
-        Mass factor c [1]; 1 without a shell: no level is bound, or the gas holds itself
-        (``_MOST_GAS``).
+        Mass factor c [1]; 1 without a shell, where no level lies below both ends.
     growth : float
-        d ln(c) / d ln(r) at the top [1], the share that c gains when the shell ends higher;
-        infinite without a shell.
+        d ln(m) / d ln(r) of the gas mass m below the top [1], the share that it gains when the
+        shell ends higher; infinite without a shell.
     """
     if not r_max > r_int:
         return 1.0, np.inf
@@ -94,21 +91,30 @@ def shell_mass_factor(
         gas = cumulative_trapezoid(gas_per_efold(x, gas, inv_r), x, initial=0.0)
 
     # Room to the 2 ends of the shell in inverse radii, negative outside
-    bound_room = (1.0 + gas) * inv_r - BOUND_SCALE_HEIGHTS * scale_height
-    starts, stops = zip(_inside(bound_room), _inside(inv_r - inv_r_min))
-    enter, leave = np.maximum(*starts), np.minimum(*stops)
-    steps = np.flatnonzero(enter <= leave)
-    if steps.size == 0:
+    hill_room = inv_r - inv_r_min
+    alone = 1.0 - cumulative_trapezoid(scale_height, x, initial=0.0)  # r_int / r without gas
+    enter, leave = _inside_both(alone - SONIC_SCALE_HEIGHTS * scale_height, hill_room)
+    held = np.flatnonzero(enter <= leave)  # by the planet alone
+    if held.size == 0:
         return 1.0, np.inf
-    top = steps[-1]  # the shell ends in this step
+    sonic_room = (1.0 + gas) * inv_r - SONIC_SCALE_HEIGHTS * scale_height
+    leave = _inside_both(sonic_room, hill_room)[1]
+    ends = np.flatnonzero(leave[held[0] :] < 1.0)
+    top = held[0] + ends[0] if ends.size else x.size - 2  # the shell ends in this step
     x_top, gas_top, inv_r_top, scale_height_top = (
         a[top] + leave[top] * (a[top + 1] - a[top]) for a in (x, gas, inv_r, scale_height)
     )
-    if not 0.0 < gas_top < _MOST_GAS:  # 0 is bound at the ground only
+    if gas_top <= 0.0:  # bound at the ground only
         return 1.0, np.inf
     r_over_h = (1.0 + gas_top) * inv_r_top / scale_height_top  # dx = r/H dln(r)
     growth = r_over_h * gas_per_efold(x_top, gas_top, inv_r_top) / gas_top
-    return float(gas_top / flat), float(growth)
+    return float(gas_top / flat + np.exp(-x_top) / (1.0 + gas_top)), float(growth)
+
+
+def _inside_both(room: np.ndarray, other: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Shares [1] of each step at which both rooms start and stop to be >= 0 (:func:`_inside`)."""
+    starts, stops = zip(_inside(room), _inside(other))
+    return np.maximum(*starts), np.minimum(*stops)
 
 
 def _inside(room: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -122,9 +128,12 @@ def _inside(room: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return enter, np.where(above >= 0.0, 1.0, np.where(below >= 0.0, crossing, -1.0))
 
 
-def _column_profile(atmos, p_surf: float) -> tuple[np.ndarray, np.ndarray, float] | None:
-    """Pressure [Pa] and p/rho [J kg-1] of the edges and cells of an AGNI column, ground first,
-    and the gas pressure on the ground [Pa]; None if they are no column under ``p_surf`` [Pa]."""
+def column_profile(
+    atmos, p_surf: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float] | None:
+    """Edges and cells of an AGNI column, ground first: pressure [Pa], temperature [K] and
+    p/(rho T) [J kg-1 K-1]. Also the gas pressure on the ground [Pa]. None if they are no column
+    under ``p_surf`` [Pa]."""
     # AGNI lists the ground last
     p_edge, t_edge = np.array(atmos.pl)[::-1], np.array(atmos.tmpl)[::-1]
     p_cell, t_cell = np.array(atmos.p)[::-1], np.array(atmos.tmp)[::-1]
@@ -140,37 +149,33 @@ def _column_profile(atmos, p_surf: float) -> tuple[np.ndarray, np.ndarray, float
         and np.all(np.diff(p) < 0.0)
         and p_gas <= p_surf * (1.0 + 1e-6)
     ):
-        log.warning(
-            'The AGNI column has a pressure, temperature or density that is not positive and '
-            'finite, or pressures out of order: mass factor kept'
-        )
         return None
-    r_specific = p_cell / (density * t_cell)  # R_gas/mu [J kg-1 K-1], known in the cells only
-    return p, temp * np.interp(-np.log(p), -np.log(p_cell), r_specific), p_gas
+    # p/(rho T) [J kg-1 K-1] is known in the cells only; a dense gas raises it toward the ground
+    x, r_specific = -np.log(p), p_cell / (density * t_cell)
+    at_level = np.interp(x, x[1::2], r_specific)
+    at_level[0] = r_specific[0] * (r_specific[0] / r_specific[1]) ** (
+        (x[1] - x[0]) / (x[3] - x[1])
+    )
+    return p, temp, at_level, p_gas
 
 
-def _settles_unflagged(p: np.ndarray, factor: float, growth: float, factor_and_growth) -> bool:
-    """Whether a flagged column at the pressures ``p`` [Pa] needs no flag from now on.
+def factor_with_ground_water(
+    p: np.ndarray, p_over_rho: np.ndarray, hf_row: dict, gas_share: float
+) -> tuple[float, float]:
+    """Mass factor c of the gas and the flat water layer below it, and its growth at the top [1].
 
-    Without the flag each row divides the flat pressure by the factor of the column before,
-    and a lower pressure of a heavy gas pulls less on itself. Each column on the way to the
-    pressure that settles must stay below the limit with the margin ``EXTENDED_HOLD``.
-    ``factor`` and ``growth`` are those of the column itself.
+    ``p`` [Pa] and ``p_over_rho`` [J kg-1] are those of :func:`shell_mass_factor`, and
+    ``gas_share`` is the share of the surface pressure that the gas carries [1]. The row gives
+    ``R_int``, ``hill_radius`` [m] and ``gravity`` [m s-2].
     """
-    pressure = p[0]
-    for _ in range(_ROWS_AHEAD):
-        if growth > EXTENDED_HOLD * EXTENDED_SLOPE:
-            return False
-        if abs(pressure * factor / p[0] - 1.0) < 1e-4:
-            return True
-        pressure = p[0] / factor
-        factor, growth = factor_and_growth(p / factor)
-    return False
+    planet = (float(hf_row[key]) for key in ('R_int', 'gravity', 'hill_radius'))
+    c_gas, growth = shell_mass_factor(p, p_over_rho, *planet)
+    factor = 1.0 + (c_gas - 1.0) * gas_share
+    # d ln(factor) / d ln(r), from dfactor = gas_share * dc_gas
+    return factor, growth * c_gas * gas_share / factor
 
 
-def agni_mass_factor(
-    atmos, hf_row: dict, *, solved: bool = True, coupled: bool = True
-) -> tuple[float, float] | None:
+def agni_mass_factor(atmos, hf_row: dict, *, solved: bool = True) -> tuple[float, float] | None:
     """Values of ``atm_mass_factor`` and ``atm_extended`` for an AGNI column.
 
     The gas mass follows from the pressure, temperature and density of the column, not from
@@ -180,9 +185,7 @@ def agni_mass_factor(
     factor of the gas.
 
     The flag marks a factor that grows by more than ``EXTENDED_SLOPE`` per e-fold of the radius
-    at the top. An outgassing step that takes the factor uses 1 for a flagged column, so the
-    flag changes the pressure, and the pressure the growth: the flag then goes off only when
-    it also stays off at the pressures of the shell (``_settles_unflagged``).
+    at the top. It changes nothing in the run: a warning says when it goes on.
 
     Parameters
     ----------
@@ -193,8 +196,6 @@ def agni_mass_factor(
         ``gravity`` [m s-2] and the flag ``atm_extended`` of the last column.
     solved : bool
         Whether the column converged and can set the energy balance.
-    coupled : bool
-        Whether the outgassing takes the factor; if not, the flag follows this column alone.
 
     Returns
     -------
@@ -208,31 +209,27 @@ def agni_mass_factor(
         return 1.0, 0.0
     if not solved or bool(atmos.transparent):
         return None
-
-    p_surf = float(hf_row['P_surf']) * 1e5
-    column = _column_profile(atmos, p_surf)
+    p_surf = float(hf_row['P_surf']) * 1e5  # bar -> Pa
+    column = column_profile(atmos, p_surf)
     if column is None:
-        return None
-    p, p_over_rho, p_gas = column
-    planet = [float(hf_row[key]) for key in ('R_int', 'gravity', 'hill_radius')]
-    gas_share = p_gas / p_surf
-
-    def factor_and_growth(pressure):
-        """Factor of the gas and the flat layer below it, and its growth at the top."""
-        c_gas, growth = shell_mass_factor(pressure, p_over_rho, *planet)
-        factor = 1.0 + (c_gas - 1.0) * gas_share
-        # d ln(factor) / d ln(r), from dfactor = gas_share * dc_gas
-        return factor, growth * c_gas * gas_share / factor
-
-    factor, growth = factor_and_growth(p)
-    was_extended = float(hf_row.get('atm_extended', 0.0)) != 0.0
-    extended = growth > EXTENDED_SLOPE
-    if coupled and was_extended and not extended:
-        extended = not _settles_unflagged(p, factor, growth, factor_and_growth)
-    if extended and not was_extended:
         log.warning(
-            'The atmosphere is so extended that its mass depends on where it ends '
-            '(mass factor %.3f)',
+            'The AGNI column has a pressure, temperature or density that is not positive and '
+            'finite, or pressures out of order: mass factor kept'
+        )
+        return None
+    p, temp, r_specific, p_gas = column
+    factor, growth = factor_with_ground_water(p, temp * r_specific, hf_row, p_gas / p_surf)
+    extended = growth > EXTENDED_SLOPE
+    if extended and not hf_row.get('atm_extended', 0.0) and np.isinf(growth):
+        log.warning(
+            'The atmosphere is so extended that no level lies below the sonic and the Hill '
+            'radius: its mass is that of a flat layer',
+        )
+    elif extended and not hf_row.get('atm_extended', 0.0):
+        log.warning(
+            'The atmosphere is so extended that its mass depends on where it ends, the sonic or '
+            'the Hill radius (mass factor %.3f, %.1f %% more gas for a radius 10 %% larger)',
             factor,
+            10.0 * growth,
         )
     return factor, float(extended)

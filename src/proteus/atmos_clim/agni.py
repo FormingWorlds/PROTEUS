@@ -31,7 +31,6 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
-from proteus.outgas.mass_factor import flat_layer_reason
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
@@ -1927,7 +1926,6 @@ def run_agni(
         atmos,
         hf_row,
         solved=agni_converged and not nonphysical,
-        coupled=not flat_layer_reason(config),
     )
     if shell is not None:  # else the row keeps the factor of the last converged column
         output['atm_mass_factor'], output['atm_extended'] = shell

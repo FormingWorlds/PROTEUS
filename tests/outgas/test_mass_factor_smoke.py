@@ -8,14 +8,18 @@ See ``docs/Validation/atmos_clim/gas_shell.md``.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
 from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, shell_mass_factor
+from proteus.atmos_clim.shell_profile import ShellProfile
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.outgas.mass_factor import PASS_WEIGHT, settle_mass_factor, update_mass_factor
 from proteus.outgas.wrapper import run_outgassing
+from proteus.proteus import Proteus
 from proteus.utils.constants import const_G, const_R, vol_gas_list
 from proteus.utils.coupler import ZeroHelpfileRow
 
@@ -162,6 +166,42 @@ def test_row_settles_on_the_shell_of_its_own_column(h_budget):
     assert row['atm_mass_unsettled'] == 0.0
     shell = _shell_mass(row['P_surf'] * 1e5, row)
     assert _gas_mass(row) == pytest.approx(shell, rel=5e-3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('h_budget', H_BUDGET[[0, -1]])
+def test_chemistry_ends_at_the_pressure_of_the_last_column(h_budget):
+    """The outgassing step of a run finds the pressure at which the last column holds the gas. The
+    melt keeps less hydrogen at a lower pressure, so each solve has another gas mass and another
+    molar mass. From a flat layer the gas mass ends within 0.2 % of the shell above the pressure
+    of its own solve, integrated over radius, after at most 6 solves."""
+    config, row, solve = _planet(h_budget, True)
+    solve()
+    p = np.geomspace(row['P_surf'] * 1e5, P_TOP, 300)
+    ratio = np.full(300, const_R / row['atm_kg_per_mol'])
+    profile = ShellProfile(p, _temperature(p, p[0]), ratio, 1.0, row['atm_kg_per_mol'])
+    row |= {'atm_mass_factor': 1.0, 'atm_mass_factor_used': 1.0, 'hill_radius': R_HILL}
+    solves = []
+
+    def outgas(weight=1.0, factor=None):
+        solves.append(factor)
+        update_mass_factor(config, row, initial=False, weight=weight, factor=factor)
+        np.random.seed(1)
+        calc_surface_pressures({'output': '/tmp/test'}, config, row)
+        row['M_atm'] = _gas_mass(row)
+
+    planet = SimpleNamespace(
+        config=config,
+        hf_row=row,
+        lid_sealed=False,
+        atmos_o=SimpleNamespace(shell_profile=profile),
+        _run_outgassing=outgas,
+    )
+    Proteus._outgas_under_the_column(planet)
+    assert 2 <= len(solves) <= 6
+    assert row['atm_mass_factor_used'] > 1.3
+    shell = _shell_mass(row['P_surf'] * 1e5, row)
+    assert _gas_mass(row) == pytest.approx(shell, rel=2e-3)
 
 
 @pytest.mark.physics_invariant

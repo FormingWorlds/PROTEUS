@@ -102,7 +102,7 @@ upstream modules.
    element inventories, mantle temperature, and melt fraction, computes the thermodynamic
    equilibrium partitioning of volatiles between atmosphere, melt, and solid.
    Writes partial pressures, mixing ratios, and atmospheric mass to `hf_row`.
-   The surface pressure uses the mass factor of the last AGNI column. When the
+   The surface pressure is the one at which the last AGNI column holds the gas mass. When the
    gas mass is more than 0.4 % off the mass of the shell that step 9 finds,
    steps 8 and 9 repeat in the same row (see
    [The gas mass fits the column of its own row](gas_mass.md#the-gas-mass-fits-the-column-of-its-own-row)

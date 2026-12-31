@@ -1,6 +1,6 @@
 # Gas mass of an extended atmosphere
 
-Source files: `src/proteus/atmos_clim/gas_shell.py` and `src/proteus/outgas/mass_factor.py`.
+Source files: `src/proteus/atmos_clim/gas_shell.py`, `src/proteus/atmos_clim/shell_profile.py` and `src/proteus/outgas/mass_factor.py`.
 
 ## What this page checks
 
@@ -12,9 +12,9 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 
 **What it tests.** The gas has one temperature, and its own pull is negligible. The only parameter is then $\lambda$, the radius of the ground in scale heights. The scale height is the height over which the pressure falls by a factor $e$, and such a step is an e-fold. The test runs 14 values from $\lambda = 6$, hot hydrogen on an Earth, to 300. The factor must equal the exact integral. The flag for an atmosphere without a clear end must be on for $\lambda \le 14$ and off for $\lambda \ge 17$.
 
-**How we know the right answer.** Let $R$ be the radius of the ground and $r$ that of a gas layer. For one temperature $r$ follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the level at which the radius is 4 scale heights. For $\lambda > 22$ the test stops at 1 Pa instead, 18.4 e-folds up, where almost no gas is left. The test solves this integral with another method than the code.
+**How we know the right answer.** Let $R$ be the radius of the ground and $r$ that of a gas layer. For one temperature $r$ follows from the pressure in closed form: $R/r = 1 - x/\lambda$ after $x$ e-folds of pressure. So $c = \int (1 - x/\lambda)^{-4} e^{-x}\,\mathrm{d}x$, from the ground to the end of the shell, the sonic radius, where the radius is 2 scale heights. The pressure left there, $e^{-x}$ of the ground pressure, counts as a flat layer and is added. For $\lambda > 20.4$ the test stops at 1 Pa instead, 18.4 e-folds up, where almost no gas is left. The test solves this integral with another method than the code.
 
-**Why it matters.** The chemistry divides by $c$ to get the surface pressure. The flag decides whether it uses $c$ at all.
+**Why it matters.** The chemistry divides by $c$ to get the surface pressure. The flag tells the user when $c$ depends on where the shell ends.
 
 <figure markdown>
 ![Mass factor of a shell of one temperature against the ground radius in scale heights](../../assets/validation/atmos_clim_gas_shell_one_temperature.svg#only-light)
@@ -22,9 +22,9 @@ An atmosphere is a shell around the planet, and at one surface pressure it can h
 <figcaption>Mass factor of the code against the exact integral, the first order and a flat layer.</figcaption>
 </figure>
 
-**How to read the plot.** The x axis is $\lambda$, on a log scale: light, hot gas is on the left. The y axis is the mass factor $c$. The solid line is the exact integral. The dots and the open squares are the code, and the test asserts that they lie on the solid line; the tolerance is too small to see. The squares have the flag. The dashed line is the first order $1 + 4/\lambda$, and the dotted line is the flat layer. The test also asserts that the code differs from the dashed line, except at $\lambda = 6$, where the shell ends after 2 e-folds and lies below the dashed line.
+**How to read the plot.** The x axis is $\lambda$, on a log scale: light, hot gas is on the left. The y axis is the mass factor $c$. The solid line is the exact integral. The dots and the open squares are the code, and the test asserts that they lie on the solid line; the tolerance is too small to see. The squares have the flag. The dashed line is the first order $1 + 4/\lambda$, and the dotted line is the flat layer. The test also asserts that the code differs from the dashed line.
 
-**Known limit.** The case checks the flag at 14 values of $\lambda$. Other tests of the same file check when a column loses the flag.
+**Known limit.** The case has no pull of the gas on itself and no Hill radius. Other tests of the same file check both. The same integral checks the column that a run keeps for its next outgassing step, at 0.01 to 30 times its pressure and for 2 molar masses (`tests/atmos_clim/test_shell_profile.py::test_column_of_one_temperature_follows_the_exact_integral`).
 
 ??? info "Test details"
     - Reference: the hydrostatic integral for a gas of one temperature, solved with adaptive quadrature.
