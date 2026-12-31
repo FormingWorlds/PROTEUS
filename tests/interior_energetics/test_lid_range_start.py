@@ -236,9 +236,14 @@ def test_a_surface_that_moves_through_its_range_is_no_stall(moves, caplog):
 
 def test_a_few_stops_at_the_range_do_not_count_against_the_other_steps():
     """17 steps of 11 yr cover 1.1 percent of the time they ask for, above the limit of 1 percent.
-    With 3 stops at the range, whose surfaces lie close together, the share is the same."""
-    interior = _short_steps([1500.0, 1481.0, 1463.0], window=[(11.0, 1000.0)] * 17)
-    assert len(interior.aragog_step_progress) == 20
+    With 3 stops at the range, whose surfaces lie close together, the share is the same. 3 such
+    steps that end at another event bring it to 0.94 percent."""
+    from proteus.interior_energetics.aragog import InteriorStalledError
+
+    surfaces, others = [1500.0, 1481.0, 1463.0], [(11.0, 1000.0)] * 17
+    assert _short_steps(surfaces, window=others).aragog_step_progress[:17] == others
+    with pytest.raises(InteriorStalledError, match='stopping at it'):
+        _short_steps(surfaces, at_range=False, window=others)
 
 
 @pytest.mark.parametrize(
@@ -398,7 +403,8 @@ def test_an_unknown_value_beside_known_ones_is_not_left_out(heat, flow, size, ca
     with caplog.at_level(logging.WARNING):
         wrapper.summarise_lid_range(_history(heat, flow))
     (text,) = [r.getMessage() for r in caplog.records]
-    assert size in text and 'nan %' in text
+    assert 'nan %' in text
+    assert f'add up to {size},' in text
 
 
 @pytest.mark.parametrize(
