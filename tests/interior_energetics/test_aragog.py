@@ -2100,7 +2100,9 @@ def test_a_run_that_covers_almost_none_of_its_time_is_stopped():
             'from the wrong number of steps'
         )
 
-    with pytest.raises(InteriorStalledError, match='steps the interior advanced') as excinfo:
+    with pytest.raises(
+        InteriorStalledError, match='steps that neither started outside .*the interior advanced'
+    ) as excinfo:
         runner._solve_with_retry(hf_row, interior_o)
     message = str(excinfo.value)
     assert 'cvode' in message.lower(), (
