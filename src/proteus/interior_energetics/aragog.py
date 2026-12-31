@@ -255,8 +255,7 @@ _RHO_CORE_MAX = 30000.0
 # a rolling window of steps before raising an unrecoverable stall error.
 _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
-# Window for the steps that end at the temperature range of the lid surface: 200 of them in 1
-# direction would cool the surface 12 times or warm it 3.3 times, so it goes back and forth.
+# The long window includes steps limited by the surface temperature range.
 _STEP_PROGRESS_LONG_WINDOW = 200
 # Largest kappah_floor [m2/s] without an effect on a lid with the supply law of its base.
 _LID_SUPPLY_FLOOR_MAX = 0.1
@@ -272,9 +271,9 @@ def _covered(steps: list) -> tuple[float, float, float]:
 def _stalled_steps(window: list) -> list:
     """Return the steps of a full window that covered less than 1 % of their time, or none.
 
-    The steps that did not end at the temperature range of the lid surface count by the sum of
-    their years. In the long window each step counts alike: 1 step of 1e7 yr that a closure ends
-    early does not outweigh 199 full steps of 200 yr.
+    The short window compares total time advanced with total time requested. It excludes
+    steps that start outside the surface temperature range or end at its limits. The long
+    window uses the mean fraction of requested time for all steps.
     """
     others = [entry for entry in window if len(entry) == 2][-_STEP_PROGRESS_WINDOW:]
     if len(others) == _STEP_PROGRESS_WINDOW:
@@ -3295,20 +3294,10 @@ class AragogRunner:
         still reports success, so nothing marks it as a failure, and the
         endpoint is a night of wall time spent a few years into the evolution.
 
-        Judged as the ground covered over the last
-        :data:`_STEP_PROGRESS_WINDOW` steps rather than step by step, and over
-        a run of steps rather than consecutive ones. A run can alternate
-        between stopping at the front and stepping normally and still be going
-        nowhere, so counting only unbroken runs of short steps would let
-        exactly that pattern through. Full steps enter the window on the same
-        terms, which is what lets a stiff patch the interior works through
-        leave nothing behind.
-
-        A step that ends at the temperature range of the lid surface is left
-        out of that window, however short it is: the next atmosphere starts at
-        the new surface, which is progress as long as the surface moves on. All
-        steps count in a second window of :data:`_STEP_PROGRESS_LONG_WINDOW`
-        steps, which ends a run whose surface goes back and forth.
+        The short window sums the years advanced and requested over the last
+        :data:`_STEP_PROGRESS_WINDOW` ordinary steps in the history. Steps that start
+        outside the surface temperature range or end at its limits count only in
+        the mean over all :data:`_STEP_PROGRESS_LONG_WINDOW` steps.
 
         The wrapper absorbs an ordinary solver failure by keeping the previous
         interior state for that step, on the expectation that the run steps
@@ -3324,13 +3313,13 @@ class AragogRunner:
         dt_actual : float
             Interval the step advanced [yr].
         dt_attempted : float
-            Interval the coupling asked this step to cover [yr], before any
-            shortening the retry ladder applied.
+            Requested interval [yr] before a start outside the temperature range
+            or a retry shortens the step.
         hf_row : dict
             Current helpfile row, read for the time to report.
         lid_surface : float, optional
-            Surface temperature at the start of the step [K], for a step that
-            ended at the temperature range of the lid surface.
+            Initial surface temperature [K] for a step that starts outside the
+            temperature range or ends at its limits.
 
         Raises
         ------
@@ -3369,9 +3358,9 @@ class AragogRunner:
             f'({percent:.3f}%, on average {100.0 * mean:.3f}% of a step), '
             f'reaching t={hf_row.get("Time", 0.0):.3e} yr. '
             + (
-                f'{len(surfaces)} of them ended at the temperature range of the lid surface, '
-                f'which stayed between {min(surfaces):.1f} and {max(surfaces):.1f} K: the '
-                'atmosphere moves the surface back.'
+                f'{len(surfaces)} of them started outside or ended at a limit of the '
+                f'surface temperature range. The initial surface temperatures of these steps '
+                f'were between {min(surfaces):.1f} and {max(surfaces):.1f} K.'
                 if 2 * len(surfaces) > len(steps)
                 else 'The run is not crossing the phase change, it is stopping at it. '
                 + self._stall_remedy()
