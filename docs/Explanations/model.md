@@ -340,7 +340,7 @@ This density sets only the scattering and the refraction. The heights and masses
 - **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
 - **Steam near its critical point.** At 700 K and 300 bar the law gives less than half of the $S(0)$ of the reference equation of water, so such steam scatters even more light than AGNI calculates. At 1,000 K and 1,000 bar the difference is 3 %.
 - **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
-- **Sulphur vapour.** The equation for $n_\mathrm{r}$ has no value when $y$ reaches 1. In gas of almost pure S$_2$ this happens above about 49,000 bar at 1,500 K. The other gases stay far from this limit.
+- **Sulphur vapour.** The equations for $n_\mathrm{r}$ and for the scattering grow without limit when $y$ comes close to 1. AGNI therefore gives no value above $y = 0.7$, where $n_\mathrm{r}^2 = 8$. Almost pure S$_2$ gets there at about 18,000 bar when it is at 1,500 K. All other gases stay below this limit up to 300,000 bar.
 - **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.
 - **No usable value.** The solver rejects a trial temperature without a usable density or index. If the final state has none, the run stops with the gas, the temperature and the pressure.
 - **AGNI version.** An AGNI without these options stops the run at the start when one of them is on.

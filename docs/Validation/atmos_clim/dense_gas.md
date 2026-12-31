@@ -156,7 +156,7 @@ With both options the heat loss still has an uncertainty of about 20 percent. Th
 - Pairs of close molecules also scatter light. AGNI does not include this. A simple upper estimate lowers the heat loss by 5 % in the planet with N$_2$ and by 18 % in the planet with CO.
 - With `refraction` the exchange of heat between a layer and the light is too weak, except in gas that is thick to light or that only scatters. The exact form changes the heat loss of 4 deep atmospheres by 0.3 % or less in another radiation code. Two partial tests in AGNI gave 0.4 and 1.1 %.
 - In a mixture AGNI adds the volumes of the pure gases.
-- Almost pure S$_2$ has no refractive index in this law above about 30,100 bar at 700 K, 49,400 bar at 1,500 K, 78,700 bar at 3,000 K and 112,000 bar at 5,000 K. A run with such gas stops. All other gases have values to 250,000 bar.
+- Almost pure S$_2$ has no value in this law above about 9,000 bar at 700 K, 18,300 bar at 1,500 K, 32,700 bar at 3,000 K and 49,700 bar at 5,000 K, because its refractive index then comes close to a singularity of the equation. A run with such gas stops. All other gases have values to 300,000 bar.
 
 [^cite-span2000]: R. Span, E. W. Lemmon, R. T. Jacobsen, W. Wagner, A. Yokozeki, *[A Reference Equation of State for the Thermodynamic Properties of Nitrogen for Temperatures from 63.151 to 1000 K and Pressures to 2200 MPa](https://doi.org/10.1063/1.1349047)*, Journal of Physical and Chemical Reference Data, 29, 1361-1433, 2000.
 [^cite-span1996]: R. Span, W. Wagner, *[A New Equation of State for Carbon Dioxide Covering the Fluid Region from the Triple-Point Temperature to 1100 K at Pressures up to 800 MPa](https://doi.org/10.1063/1.555991)*, Journal of Physical and Chemical Reference Data, 25, 1509-1596, 1996.
