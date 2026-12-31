@@ -197,8 +197,8 @@ def append(dir: str) -> str:
 
 
 def _extract_missing(tar_file, dir: str, keep=None) -> None:
-    """Extract the last archived copy of each name that `keep` accepts and that is
-    not loose in `dir`; a loose file is newer than its archived copy.
+    """Extract the last archived copy of each path in `dir` that is not loose there
+    and whose stored name `keep` accepts; a loose file is newer than its archived copy.
 
     The files are unpacked into a hidden folder and then renamed into place, so an
     unpack that is stopped part way leaves no cut file that a later unpack would keep.
@@ -206,12 +206,11 @@ def _extract_missing(tar_file, dir: str, keep=None) -> None:
     """
     unpacking = os.path.join(dir, '.unpacking')
     try:
-        filtered = (tarfile.data_filter(m, unpacking) for m in tar_file.getmembers())
-        members = {m.name: m for m in filtered}
+        members = {os.path.normpath(m.name.lstrip('/')): m for m in tar_file.getmembers()}
         wanted = [
-            m
+            tarfile.data_filter(m, dir)
             for n, m in members.items()
-            if (keep is None or keep(n)) and not os.path.lexists(os.path.join(dir, n))
+            if (keep is None or keep(m.name)) and not os.path.lexists(os.path.join(dir, n))
         ]
         log.info(f'Extracting {len(wanted)} of {len(members)} archived files in {dir}')
         tar_file.extractall(unpacking, members=wanted, filter='data')
