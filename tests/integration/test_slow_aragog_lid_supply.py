@@ -193,7 +193,7 @@ def test_a_cool_start_below_the_loss_limit_closes_and_resumes_without_a_stored_l
         assert rows['T_surf'].iloc[3] < rows['lid_T_base'].iloc[3]
         assert _status(tmp_path) == 13
         assert not calls.empty
-        assert (calls['interior_converged'] == 1.0).all()
+        assert (calls['interior_converged'] == 1).all()
         assert (calls['lid_weight'] > 0.99).all()
 
         end = rows['Time'].iloc[-1]
@@ -210,6 +210,6 @@ def test_a_cool_start_below_the_loss_limit_closes_and_resumes_without_a_stored_l
     assert len(resumed) > len(rows)
     assert calls['F_atm'].between(1.0e3, 5.0e3).all()
     assert (calls['lid_weight'] > 0.99).all()
-    assert (calls['interior_converged'] == 1.0).all()
+    assert (calls['interior_converged'] == 1).all()
     assert (calls['step_dE_F_int_J'] < 0.0).all()
     assert (calls['E_residual_cons_frac'].abs() < 1.0e-4).all()

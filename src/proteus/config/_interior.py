@@ -1229,13 +1229,16 @@ class Interior:
     tmagma_atol: float
         Absolute term [K] in the allowed rise of T_magma and T_surf, given by
         tmagma_atol + tmagma_rtol * T_magma_prev. When a lid opens, the magma
-        reference accounts for the rock exposed at the new cover. No clip on
-        an impact reset or when the Aragog top_cell_dt_limit covers the step.
+        reference accounts for the rock exposed at the new cover. The clip is
+        off at time zero and on an impact reset. It is also off when Aragog
+        has top_cell_dt_limit enabled, tau_drain is finite,
+        and the step does not exceed tau_drain.
     tmagma_rtol: float
         Relative term in the allowed rise of T_magma and T_surf. It multiplies
         the previous T_magma even when an opening raises the magma reference.
-        The clip is off on an impact reset and on Aragog steps with
-        top_cell_dt_limit enabled that do not exceed a finite tau_drain.
+        The clip is off at time zero and on an impact reset. It is also off
+        when Aragog has top_cell_dt_limit enabled, tau_drain is finite,
+        and the step does not exceed tau_drain.
     tmagma_tides_step: float
         SPIDER only: maximum change in T_magma per call [K] while tides heat a layer
         by more than 1e-10 W/kg. The smaller of this limit and the limit from
