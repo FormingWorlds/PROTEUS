@@ -1115,6 +1115,9 @@ class AragogRunner:
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
             interior_o.aragog_solver.parameters.energy.tidal_array = interior_o.tides
+            if config.interior_energetics.aragog.lid_base_supply:
+                bc = interior_o.aragog_solver.parameters.boundary_conditions
+                bc.outer_boundary_value = hf_row['F_atm']
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -1279,6 +1282,7 @@ class AragogRunner:
             )
 
         lid_kw = {}
+        F_surface = hf_row['F_atm']
         if config.interior_energetics.aragog.lid_mush_base:
             lid_kw['lid_delta_on'] = lid_delta_on_of(config)
             log.info(
@@ -1286,13 +1290,16 @@ class AragogRunner:
                 lid_kw['lid_delta_on'],
             )
             lid_kw.update(_lid_supply_options(config))
+            if lid_kw.get('lid_base_supply') and interior_o.ic == 1:
+                # The flux guess of a new run is above the supply and would cover hot melt.
+                F_surface = 0.0
 
         boundary_conditions = _BoundaryConditionsParameters(
             # 4 = prescribed heat flux (PROTEUS coupling mode, from hf_row['F_atm'])
             # 1 = native grey-body (emissivity * sigma * (T^4 - T_eqm^4))
             outer_boundary_condition=_aragog_outer_bc,
             # first guess surface heat flux [W/m2] (only used if outer_bc=4)
-            outer_boundary_value=hf_row['F_atm'],
+            outer_boundary_value=F_surface,
             # 1 = core cooling model
             # 2 = prescribed heat flux
             # 3 = prescribed temperature

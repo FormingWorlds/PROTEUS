@@ -11,7 +11,7 @@ import inspect
 import math
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import tomlkit
@@ -183,8 +183,9 @@ class _WithoutLaw:
         self.kwargs = {'lid_mush_base': lid_mush_base, 'subgrid_lid': subgrid_lid, **rest}
 
 
-def _setup(tmp_path, boundary, supply, kept=0.25):
-    """Run setup_solver with the given boundary conditions class; returns what it built."""
+def _setup(tmp_path, boundary, supply, kept=0.25, ic=1):
+    """Run setup_solver with the given boundary conditions class, for a new run (``ic`` 1) or a
+    resume (2); returns the arguments of the boundary conditions it built."""
     config = _make_aragog_config(struct_module='zalmoxis')
     aragog = config.interior_energetics.aragog
     aragog.lid_mush_base, aragog.lid_delta_on = True, 0.02
@@ -192,7 +193,8 @@ def _setup(tmp_path, boundary, supply, kept=0.25):
     config.interior_energetics.solid_cond = 2.0
     config.atmos_clim.surface_d, config.atmos_clim.surface_k = 0.01, 1.0
     hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
-    hf_row.update(R_core=3.48e6)
+    hf_row.update(R_core=3.48e6, F_atm=1.45e7)
+    interior_o.ic = ic
     built = []
 
     class Recorder(boundary):
@@ -232,6 +234,39 @@ def test_an_aragog_without_the_law_stops_the_run_when_the_law_is_on(tmp_path):
     with pytest.raises(ValueError, match=f'{AR}.lid_base_supply = true') as err:
         _setup(tmp_path, _WithoutLaw, supply=True)
     assert 'fwl-aragog' in str(err.value)
+
+
+@pytest.mark.parametrize(
+    ('supply', 'ic', 'want'), [(True, 1, 0.0), (True, 2, 1.45e7), (False, 1, 1.45e7)]
+)
+def test_a_new_run_with_the_law_starts_without_a_surface_flux(tmp_path, supply, ic, want):
+    """The flux guess of a new run, sigma T^4 = 1.45e7 W/m2 at 4000 K, is 40 times the heat that
+    the law brings to the lid base, so it would cover hot melt before the first atmosphere."""
+    kwargs = _setup(tmp_path, _WithLaw, supply=supply, ic=ic)
+    assert kwargs['outer_boundary_value'] == want
+    assert kwargs['outer_boundary_condition'] == 4
+
+
+@pytest.mark.parametrize(('supply', 'want'), [(True, 1.65e5), (False, 1.45e7)])
+def test_the_initial_calls_take_the_flux_of_the_atmosphere_with_the_law(supply, want):
+    """The solver reads its boundary at the reset, so the flux of the row must be there before."""
+    bc = SimpleNamespace(outer_boundary_value=1.45e7)
+    solver, seen = MagicMock(solution=None, lid_structure_change=(0.0, 0.0)), []
+    solver.parameters.boundary_conditions = bc
+    solver.reset.side_effect = lambda: seen.append(bc.outer_boundary_value)
+    interior_o = SimpleNamespace(
+        ic=1, aragog_solver=solver, tides=None, _last_entropy=None, remelt_pending_reset=False
+    )
+    config = MagicMock()
+    aragog = config.interior_energetics.aragog
+    aragog.lid_base_supply, aragog.lid_mush_base, aragog.core_bc = supply, True, 'quasi_steady'
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+    ):
+        AragogRunner._apply_structure_update(config, {'F_atm': 1.65e5}, interior_o, 0.0)
+    assert seen == [want]
+    assert bc.outer_boundary_value == want
 
 
 @pytest.mark.parametrize(
