@@ -183,7 +183,7 @@ class _WithoutLaw:
         self.kwargs = {'lid_mush_base': lid_mush_base, 'subgrid_lid': subgrid_lid, **rest}
 
 
-def _setup(tmp_path, boundary, supply, kept=0.25, ic=1):
+def _setup(tmp_path, boundary, supply, kept=0.25, ic=1, floor=1.0e-6):
     """Run setup_solver with the given boundary conditions class, for a new run (``ic`` 1) or a
     resume (2); returns the arguments of the boundary conditions it built."""
     config = _make_aragog_config(struct_module='zalmoxis')
@@ -191,6 +191,7 @@ def _setup(tmp_path, boundary, supply, kept=0.25, ic=1):
     aragog.lid_mush_base, aragog.lid_delta_on = True, 0.02
     aragog.lid_base_supply, aragog.lid_crystal_retention = supply, kept
     config.interior_energetics.solid_cond = 2.0
+    config.interior_energetics.kappah_floor = floor
     config.atmos_clim.surface_d, config.atmos_clim.surface_k = 0.01, 1.0
     hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
     hf_row.update(R_core=3.48e6, F_atm=1.45e7)
@@ -220,6 +221,21 @@ def test_aragog_gets_the_law_and_the_retention_when_the_law_is_on(tmp_path):
     kwargs = _setup(tmp_path, _WithLaw, supply=True, kept=0.25)
     assert (kwargs['lid_base_supply'], kwargs['lid_crystal_retention']) == (True, 0.25)
     assert kwargs['lid_mush_base'] is True
+
+
+@pytest.mark.parametrize(
+    ('supply', 'floor', 'warns'),
+    [(True, 10.0, True), (True, 0.1, False), (True, 1.0e-6, False), (False, 10.0, False)],
+)
+def test_a_large_diffusivity_floor_under_the_supply_law_gives_a_warning(
+    tmp_path, caplog, supply, floor, warns
+):
+    """The default floor of 10 m2/s makes a late lid 12 percent thinner under the law. Without the
+    law the floor is the heat into the base, so the default stays without a warning."""
+    _setup(tmp_path, _WithLaw, supply=supply, floor=floor)
+    lines = [r.getMessage() for r in caplog.records if 'kappah_floor' in r.getMessage()]
+    assert len(lines) == warns
+    assert all('10' in line and '1e-6' in line for line in lines)
 
 
 def test_an_aragog_without_the_law_runs_when_the_law_is_off(tmp_path):
