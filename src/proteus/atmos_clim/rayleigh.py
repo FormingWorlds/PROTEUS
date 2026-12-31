@@ -196,14 +196,15 @@ def fill_dark_bands(spectrum, spectral_file: str, t_star: float) -> None:
     )
 
 
-# A, B and the polarised depolarisation ratio. Dispersion fits of Cuthbertson &
-# Cuthbertson (1910, 1914, 1920), ratios of Bridge & Buckingham (1966) and Bogaard et al. (1978).
+# A and B [1e27 Hz2] of the fits of Cuthbertson & Cuthbertson (1910, 1914, 1920), polarised
+# depolarisation ratio [1] of Bridge & Buckingham (1966) and Bogaard et al. (1978), and the
+# molar volume of the fit [m3 mol-1]: ideal gas for CO, hydrogen for the others.
 _DISPERSION = {
-    'CO': (3.64067, 11124, 0.00480),
-    'SO2': (5.728, 8929, 0.01850),
-    'H2S': (4.834, 7808, 0.00061),
-    'NH3': (2.9658, 8135.3, 0.00108),
-    'S2': (4.808, 4600, 0.0),  # isotropic, no measured ratio
+    'CO': (3.64067, 11124, 0.00480, const_R * 273.15 / 101325),
+    'SO2': (5.728, 8929, 0.01850, 0.0224288),
+    'H2S': (4.834, 7808, 0.00061, 0.0224288),
+    'NH3': (2.9658, 8135.3, 0.00108, 0.0224288),
+    'S2': (4.808, 4600, 0.0, 0.0224288),  # taken as isotropic, no measured ratio
 }
 
 
@@ -225,52 +226,53 @@ def mass_scattering(gas: str, wl):
 
     Notes
     -----
-    Sneep & Ubachs (2005), Eqs. 2 and 7. The fits use frequency squared in units
-    of 1e27 Hz2. The reference volume for CO is that of an ideal gas at 273.15 K
-    and 101325 Pa. The other fits use the molar volume of hydrogen in m3 mol-1
-    from Cuthbertson & Cuthbertson (1914), pp. 5 to 6.
+    Sneep & Ubachs (2005), Eqs. 2 and 7. The fits use the light frequency squared in
+    1e27 Hz2, which is 90 / wl**2 for wl in micrometres and the 3e8 m s-1 of these papers.
+    The molar volumes are for 273.15 K and 101325 Pa; Cuthbertson & Cuthbertson (1914),
+    pp. 5 to 6, give the one of hydrogen.
     """
     wl = np.asarray(wl, dtype=float)
     if not np.all(np.isfinite(wl) & (wl > 0)):
         raise ValueError('Rayleigh scattering needs positive finite wavelengths in metres')
-    a, b, p = _DISPERSION[gas]
-    d = a / (b - 90 / np.maximum(wl * 1e6, 0.2) ** 2)
-    n2_minus_one = d * (2 + d)
+    a, b, p, volume = _DISPERSION[gas]
+    n_minus_one = a / (b - 90 / np.maximum(wl * 1e6, 0.2) ** 2)
+    n2_minus_one = n_minus_one * (2 + n_minus_one)
     lorentz = n2_minus_one / (3 + n2_minus_one)
     king = (3 + 6 * p) / (3 - 4 * p)
-    volume = const_R * 273.15 / 101325 if gas == 'CO' else 0.0224288
     sigma = 24 * np.pi**3 * (lorentz * volume / const_Nav) ** 2 * king / wl**4
     return sigma * const_Nav / eval_gas_mmw(gas)
 
 
-def _band_weights(star_file, short, long, t_star):
+def _band_weights(star_file, basic, t_star):
     """Yield wavelengths [m] and normalised trapezoid weights for each band.
 
-    Interpolate flux at the two limits of the overlap with the stellar spectrum.
-    An interval without stellar power uses the Planck function at t_star [K].
+    The weight is the stellar spectrum in the part of the band that it covers, as SOCRATES
+    does below the first wavelength. A band without stellar power uses the Planck function
+    at t_star [K]. `basic` holds the band limits [m].
     """
     wave, flux = np.loadtxt(star_file, ndmin=2, unpack=True)
-    wave *= 1e-9  # nm to m
+    ascending = np.all(np.diff(wave) >= 0)
+    wave, first = np.unique(wave * 1e-9, return_index=True)  # nm to m; AGNI keeps the first too
+    flux = flux[first]
     if (
         wave.size < 2
+        or not ascending
         or not np.all(np.isfinite(wave) & (wave > 0))
-        or not np.all(np.diff(wave) > 0)
         or not np.all(np.isfinite(flux) & (flux >= 0))
     ):
         raise ValueError(f'Invalid stellar spectrum in {star_file}')
-    for lo, hi in zip(short, long, strict=True):
+    for lo, hi in np.column_stack((basic.wavelength_short, basic.wavelength_long)):
         if not 0 < lo < hi < np.inf:
             raise ValueError(f'Invalid wavelength limits {lo}, {hi} m')
         left, right = max(lo, wave[0]), min(hi, wave[-1])
-        if left < right:
-            inside = wave[(wave > left) & (wave < right)]
-            wl = np.concatenate(([left], inside, [right]))
-            w = np.interp(wl, wave, flux)
+        # A star file can have 2 points per band, too few for a mean of wl**-4.
+        wl = np.union1d(np.geomspace(left, right, 513), wave[(wave > left) & (wave < right)])
+        w = np.interp(wl, wave, flux)
         if left >= right or not w.any():
             wl = np.geomspace(lo, hi, 513)
             w = planck_weights(wl, t_star)
         # Each interval contributes half its width to each endpoint.
-        weights = w * (np.diff(wl, prepend=wl[0]) + np.diff(wl, append=wl[-1]))
+        weights = w / w.max() * (np.diff(wl, prepend=wl[0]) + np.diff(wl, append=wl[-1]))
         yield wl, weights / weights.sum()
 
 
@@ -289,16 +291,20 @@ def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
     Raises
     ------
     RuntimeError
-        A gas has no unique index, a coefficient is invalid or the SOCRATES
-        table does not retain the coefficients.
+        The spectral file holds 1 gas alone, a gas has no unique index, a coefficient
+        is invalid or the SOCRATES table does not retain the coefficients.
     """
     names = list(atmos.gas_soc_names)
-    gases = set(names).intersection(_DISPERSION)
+    gases = sorted(set(names).intersection(_DISPERSION))
     if not gases and 'CH4' not in names:
+        log.warning(
+            'scatter_missing_gases has no effect: the spectral file has none of its gases'
+        )
         return
-    spec = atmos.spectrum
-    ray = spec.Rayleigh
     n = len(names)
+    if n == 1:
+        raise RuntimeError('scatter_missing_gases needs a spectral file with more than 1 gas')
+    ray = atmos.spectrum.Rayleigh
     indices = np.asarray(ray.index_rayleigh)[:n]
     if (
         len(set(names)) != n
@@ -309,27 +315,19 @@ def add_missing_gases(atmos, star_file: str, t_star: float) -> None:
     rows = {names[index - 1]: row for row, index in enumerate(indices)}
     new = {}
     if gases:
-        bands = list(
-            _band_weights(
-                star_file,
-                np.asarray(spec.Basic.wavelength_short),
-                np.asarray(spec.Basic.wavelength_long),
-                t_star,
-            )
-        )
+        bands = list(_band_weights(star_file, atmos.spectrum.Basic, t_star))
         for gas in gases:
             new[gas] = np.array([w @ mass_scattering(gas, wl) for wl, w in bands])
     if 'CH4' in names:
-        # Loria (1909) gives refractivity at 273.15 K. SOCRATES uses 293.15 K.
+        # Loria (1909) measured the index at 273.15 K. SOCRATES takes the number density N of
+        # 293.15 K for it, and the coefficient goes as N**-2.
         methane = np.asarray(ray.rayleigh_coeff_gas)[rows['CH4']]
         new['CH4'] = methane * (273.15 / 293.15) ** 2
     for gas, values in new.items():
         if not np.all(np.isfinite(values) & (values > 0)):
             raise RuntimeError(f'Invalid Rayleigh coefficient for {gas}')
-    table = ray.rayleigh_coeff_gas
     for gas, values in new.items():
-        table[rows[gas], :] = values
-    stored = np.asarray(ray.rayleigh_coeff_gas)
-    for gas, values in new.items():
-        if not np.array_equal(stored[rows[gas]], values):
+        ray.rayleigh_coeff_gas[rows[gas], :] = values
+        if not np.array_equal(np.asarray(ray.rayleigh_coeff_gas)[rows[gas]], values):
             raise RuntimeError(f'SOCRATES did not take the Rayleigh coefficients of {gas}')
+    log.info('SOCRATES takes new Rayleigh coefficients for %s', ', '.join(new))

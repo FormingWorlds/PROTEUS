@@ -10612,7 +10612,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where present and correct the methane coefficient. Requires Rayleigh scattering and no spectral_file.",
+      "description": "Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 0,
@@ -14500,11 +14500,23 @@
         "atmos_clim.rayleigh"
       ],
       "touches": [
+        "agni.spectral_file",
+        "module"
+      ],
+      "doc": "Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."
+    },
+    {
+      "validator": "valid_scatter_missing_gases",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.rayleigh"
+      ],
+      "touches": [
         "agni.scatter_missing_gases",
         "agni.spectral_file",
         "module"
       ],
-      "doc": "Check the atmosphere module and spectrum for the selected scattering laws."
+      "doc": "Refuse agni.scatter_missing_gases without AGNI, with rayleigh = false or with an agni.spectral_file."
     },
     {
       "validator": "valid_surface_skin",

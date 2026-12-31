@@ -24,14 +24,18 @@ def warn_if_dummy(instance, attribute, value):
         raise ValueError(f'Dummy atmos_clim module is incompatible with {attribute.name}=True')
 
 
-def valid_rayleigh(instance, attribute, value):
-    """Check the atmosphere module and spectrum for the selected scattering laws."""
+def valid_scatter_missing_gases(instance, attribute, value):
+    """Refuse agni.scatter_missing_gases without AGNI, with rayleigh = false or with an agni.spectral_file."""
     if instance.agni.scatter_missing_gases and (
         instance.module != 'agni' or not value or instance.agni.spectral_file is not None
     ):
         raise ValueError(
             'scatter_missing_gases requires AGNI with rayleigh = true and no spectral_file'
         )
+
+
+def valid_rayleigh(instance, attribute, value):
+    """Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."""
     if not value:
         return
 
@@ -318,8 +322,7 @@ class Agni:
     fdo: int
         Numerical order of finite-difference for jacobian. 2 or 4.
     scatter_missing_gases: bool
-        Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where present and
-        correct the methane coefficient. Requires Rayleigh scattering and no spectral_file.
+        Include Rayleigh scattering by CO, SO2, H2S, NH3 and S2 where the spectral file contains them, and multiply the methane coefficient by 0.868. Requires AGNI with `rayleigh = true` and no `spectral_file`.
     spectral_file: str | None
         Path to AGNI spectral file, or 'greygas' to enable the grey-gas RT scheme.
         If None, will use atmos_clim.spectral_group and atmos_clim.spectral_bands.
@@ -614,7 +617,9 @@ class AtmosClim:
     cloud_alpha: float = field(default=0.0, validator=(ge(0), le(1)))
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
-    rayleigh: bool = field(default=True, validator=valid_rayleigh)
+    rayleigh: bool = field(
+        default=True, validator=[valid_scatter_missing_gases, valid_rayleigh]
+    )
     continua: bool = field(default=True, validator=valid_continua)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
 

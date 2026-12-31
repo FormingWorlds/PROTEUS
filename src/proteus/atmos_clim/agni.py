@@ -109,6 +109,7 @@ _REQUIRED_ATMOS_FIELDS = (
     'timescale_rad',
     # Gas composition
     'gas_names',
+    'gas_soc_names',
     'gas_vmr',
     'gas_ovmr',
     # Ocean diagnostics
