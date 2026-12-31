@@ -141,6 +141,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.aerosol_sigma_g',
         'atmos_clim.agni.grey_opacity_lw',
         'atmos_clim.agni.grey_opacity_sw',
+        'atmos_clim.agni.helium_table',
         'atmos_clim.agni.hydrograv_constg',
         'atmos_clim.agni.hydrograv_hilldr',
         'atmos_clim.agni.hydrograv_maxdr',
@@ -692,6 +693,7 @@ def test_new_field_classified():
         f'new (unclassified): {sorted((pm - overridden) - _REVIEWED_NEUTRAL)}; '
         f'stale allowlist entries: {sorted(_REVIEWED_NEUTRAL - (pm - overridden))}'
     )
+    assert v3_defaults['atmos_clim.agni.helium_table'] is False
     # The known behaviour-changing new fields are pinned, not neutral.
     assert 'interior_energetics.kappah_floor' in overridden
     assert 'params.dt.maximum_rel' in overridden
