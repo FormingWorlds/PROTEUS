@@ -6692,7 +6692,8 @@ def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
         WriteHelpfileToCSV(str(tmp_path), ReadHelpfileFromCSV(str(tmp_path)))
     p.desiccated = not latch
     rows = ReadHelpfileFromCSV(str(tmp_path))
-    assert len(rows) == len(hf) and (rows['desiccated'] == -1.0).all()
+    assert len(rows) == len(hf)
+    assert rows['desiccated'].to_numpy() == pytest.approx(-1.0, abs=0)
     _resume_with_patches(
         p, rows, patch('proteus.outgas.wrapper.check_desiccation', check_desiccation)
     )
@@ -6710,6 +6711,7 @@ def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path)
 
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
+    record = {0.0: False, 1.0: True}
     asked = []
 
     @settings(max_examples=20, deadline=None, derandomize=True)
@@ -6727,10 +6729,9 @@ def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path)
             hf = hf.drop(columns='desiccated')
         check = MagicMock(return_value=answer)
         _resume_with_patches(p, hf, patch('proteus.outgas.wrapper.check_desiccation', check))
-        recorded = stored in (0.0, 1.0)
-        assert p.desiccated is (stored == 1.0 if recorded else answer)
-        assert check.call_count == (0 if recorded else 1)
-        asked.append(recorded)
+        assert p.desiccated is record.get(stored, answer)
+        assert check.call_count == (0 if stored in record else 1)
+        asked.append(stored in record)
 
     resume()
     assert set(asked) == {True, False}
