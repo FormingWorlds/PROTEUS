@@ -11,7 +11,7 @@ The [buoyancy case](#buoyancy-of-partly-molten-rock) checks that Aragog computes
 The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
 Another case checks the [extra rows](#extra-rows-while-the-lowest-mantle-cell-freezes) at the melt levels of the lowest cell.
 The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
-Each case compares the code with a physical requirement, a reference run or published values.
+Each case compares the code with a physical requirement, a reference run, published values or a hand calculation.
 The test details give the tolerance and the command to repeat the check.
 
 ### Which settings apply

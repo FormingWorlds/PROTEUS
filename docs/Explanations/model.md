@@ -138,15 +138,15 @@ The setting `mush_buoyancy` in `[interior_energetics.aragog]` selects how Aragog
 
 Aragog mixes the specific volumes (volume per unit mass) of melt and crystals in proportion to their mass fractions.
 The two laws differ in the density change and in the temperature that enters the heat capacity for convection.
-They also change the adiabatic temperature gradient. The heat capacity that stores energy is the same in both.
+So their adiabatic temperature gradients differ too. The heat capacity that stores energy is the same in both.
 
 - `"mean"` (default) approximates the density change with the difference between the densities of melt and crystals. It takes the mean of the solidus temperature (where melting starts) and the liquidus temperature (where the last crystal melts) in the heat capacity for convection.
 - `"local"` uses the density change that follows from the mixture, and the temperature of the cell.
 
 With both laws, the properties change smoothly to those of pure melt and of solid rock.
-Where the melt is denser than the crystals, convection uses a thermal expansivity close to zero. The adiabatic gradient that conduction uses keeps the sign of the density change, so it can be negative.
+Where the melt is denser than the crystals, convection uses a thermal expansivity close to zero. The adiabat that conduction uses then cools with depth, the opposite of the usual case.
 Both laws work with or without the [temperature limit on separation heat](#heat-transfer-by-melt-and-crystals).
-Use `"mean"` to compare with SPIDER or to continue a run that omits this field.
+Use `"mean"` to compare with SPIDER or to continue a run whose record lacks this field.
 
 Limits:
 
