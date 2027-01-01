@@ -297,8 +297,9 @@ previous batch. Prepare a [reference](#measure-the-scatter-for-a-new-reference)
 in `output_files/reference` first. For the first comparison, give that
 directory to both options. For later weeks, set `--previous` to the last
 comparison directory. Repeat the first comparison procedure if the new
-reference uses different sample ages. A ledger with measurements at
-other ages gives `FAIL`, so use a new ledger for that comparison.
+reference uses different sample ages. For a case without a trajectory, a
+ledger with measurements at other ages gives `FAIL`, so use a new ledger
+for that comparison.
 
 Pass the full commit saved at submission as `--sha`. Recover it from
 the `sha` field of the case's `job.json` if you start a new shell. A different commit
@@ -566,8 +567,9 @@ In `report.json`, check the interval of each quantity.
   `previous_end_yr` and `previous_wall_s` give the corresponding values
   for the comparison with the previous batch. This interval can be shorter.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
-  state (`solid`, `24 h` or `12 steps`), plain run first. A failure before the
-  collector records the end state gives `end_states = ["failure"]`.
+  state (`solid`, `24 h` or `12 steps`), plain run first. In cases 3, 4, 12
+  and 17 without `--short`, a failure before the collector records the end
+  state gives `end_states = ["failure"]`. Other cases then have no `end_states`.
   Check `reason` to distinguish a run failure from a reference error.
   A ledger conflict after measurement gives `FAIL` but keeps the measured end state.
 - `diagnostics` covers the plain run from age zero through its trajectory

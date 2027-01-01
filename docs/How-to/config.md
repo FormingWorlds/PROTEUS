@@ -139,6 +139,7 @@ To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the keys that are no longer read: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l`, `orbit.obliqua.solid.dbulk_power` and `outgas.lavatmos.fO2_buffer_model`.
 It preserves comments except those on the lines it removes.
+With `outgas.vapourise = true`, the output column `fO2_vapourise_shift_IW_derived` is relative to `outgas.iw_buffer` (`sastre27` by default). In the output of a run that read `outgas.lavatmos.fO2_buffer_model`, it is relative to that buffer (`oneill` by default). For the same oxygen fugacity, the offset from `sastre27` is lower than the offset from `oneill` by 0.35 dex at 2000 K and by 0.95 dex at 3000 K.
 It does not change grid files: delete a grid dimension on one of these keys by hand.
 
 !!! warning "Transparent pressure limit in version 3.4"

@@ -382,9 +382,10 @@ class StopEscape:
     enabled: bool
         Enable criteria if True
     p_stop: float
-        Model will terminate when surface pressure is at or below this value [bar]. It
-        does not stop before params.stop.time.minimum. For a low value, the element mass
-        threshold falls below outgas.mass_thresh, so that escape can reach the pressure
+        Model will terminate when surface pressure is at or below this value [bar]. If
+        params.stop.time.enabled is true, it does not stop before
+        params.stop.time.minimum. For a low value, the element mass threshold falls
+        below outgas.mass_thresh, so that escape can reach the pressure
         ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
     """
 
