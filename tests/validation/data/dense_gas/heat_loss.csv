@@ -1,0 +1,8 @@
+# Heat loss of 50,000 bar of N2 or CO above a ground at 3000 K without starlight, for the laws dilute (no CO scattering), gases (dilute, CO scatters) and dense (density law with scattering and refraction).
+# second_program_W_m2: net upward flux at the top from a program with its own density law, a light transfer with 12 directions and its own solver. It used the same pressures, gravity (10 m s-2), ground radius (1e7 m), ground albedo (0.1) and absorption data.
+gas,law,second_program_W_m2
+N2,dilute,155183.1
+N2,dense,314297.4
+CO,dilute,1531176.8
+CO,gases,169176.2
+CO,dense,259142.8

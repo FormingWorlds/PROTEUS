@@ -25,6 +25,7 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
 | `test_starlight_follows_the_two_stream_solution_in_dense_nitrogen` | Exact solution with a direct beam, without the refractive index | Starlight at the ground below 10,000 bar of N$_2$, within 1 % |
 | `test_a_solved_atmosphere_loses_more_heat_with_the_options` | The same atmosphere without the options | The solver finds a balance with both options, and gas without values stops the run |
 | `test_the_heat_flow_through_thick_gas_grows_with_the_index` | Diffusion of light in thick gas | The heat flow grows by the squared refractive index |
+| `test_heat_loss_agrees_with_the_second_program` | A second program | Heat loss of whole atmospheres of N$_2$ and CO with the options, relative to the one without them, to 15 % |
 | `test_a_new_atmosphere_repeats_the_dense_gas_fluxes_in_all_bits` | The first atmosphere | An atmosphere that is built again gets the same fluxes |
 
 ## Density of nitrogen and carbon dioxide
@@ -203,16 +204,23 @@ The ratio of AGNI is 4.2 % larger for N$_2$ and 3.5 % smaller for CO.
 
 **How to read the table.** N$_2$ with both options scatters less light back, so the atmosphere loses more heat. CO scatters much light, so it loses much less heat as soon as the scattering of CO counts. Dense CO scatters less than thin CO, so the options raise the heat loss again.
 
+![Heat loss of the 2 atmospheres with each setting, from AGNI and from the second program](../../assets/validation/atmos_clim_dense_gas_heat_loss.svg#only-light){ width="80%" }
+![Heat loss of the 2 atmospheres with each setting, from AGNI and from the second program](../../assets/validation/atmos_clim_dense_gas_heat_loss_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Each line of the plot is one atmosphere with one setting of the table. AGNI (circle) lies 2 to 11 % below the second program (square) in each line, while the 3 settings of CO lie up to a factor of 10 apart.
+
 **Limits.**
 
 - Both programs take the absorption from the same file, so an error in this file stays hidden.
 - The second program follows the light in 12 directions, AGNI in 2. With 2 directions the second program gives 1 to 6 % less heat loss, and its ratios are 2.003 and 0.1625.
 - No data reach the deepest layers. Of the 50 layers, the density of the second program is extrapolated in the lowest 8 in N$_2$ and in the lowest 17 in CO.
 
-??? info "Comparison details"
+??? info "Test details"
     - Reference: a second program with its own density law, radiative transfer and solver.
-    - Tolerance: 15 % for the ratio in the last row.
-    - No test repeats this case, because AGNI needs several starts and hours to solve such an atmosphere.
+    - Tolerance: 15 % for the ratio in the last row, 0.5 % for the net heat flow at all levels.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_heat_loss_agrees_with_the_second_program`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_heat_loss_agrees_with_the_second_program`
+    - AGNI needs several starts and hours to solve such an atmosphere. So the test sets the temperatures that AGNI found and calculates the heat flow again. The flow must be the same at every level, and the heat loss must give the ratio. The test repeats the heat losses of AGNI in the table to 0.2 % or better.
     - Setup: gravity 10 m s$^{-2}$, radius of the ground 10,000 km, albedo of the ground 0.1, 50 layers, Proudspire spectral file with 64 bands.
     - Last compared: 1 January 2027.
 

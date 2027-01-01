@@ -45,13 +45,13 @@ pytestmark = [
     ),
 ]
 
-REFERENCE = Path(__file__).parents[1] / 'validation' / 'data' / 'dense_gas' / 'reference.csv'
+DATA = Path(__file__).parents[1] / 'validation' / 'data' / 'dense_gas'
 SWITCHES = {'dense_scattering': True, 'refraction': True}
 
 
 def _reference(quantity, *sources):
     """Rows (gas, T [K], p [bar], value) of the stored reference values."""
-    with open(REFERENCE) as file:
+    with open(DATA / 'reference.csv') as file:
         rows = list(csv.DictReader(line for line in file if not line.startswith('#')))
     return [
         (r['gas'], float(r['T_K']), float(r['p_bar'] or 'nan'), float(r['value']))
@@ -455,6 +455,68 @@ def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch, caplo
             {'S2': 1.0}, 1e5, 1000.0, np.full(len(start), 1000.0), **options, **SWITCHES
         ):
             pass
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_heat_loss_agrees_with_the_second_program(fluid, validation_plot):
+    """A second program with its own density law, light transfer and solver calculated the heat
+    loss of 50,000 bar of N2 and of CO above a ground at 3000 K. The test sets the temperatures
+    that the solver of AGNI found for the same atmospheres. AGNI then gives a net flux that is the
+    same at every level, which is the heat loss. The heat loss with both options over the heat loss
+    of dilute gas without CO scattering agrees with the second program within 15 %. For N2 this
+    ratio is 2.0, and it would be 1 without the density law. For CO it is 0.17, and 0.10 when CO
+    scatters as dilute gas."""
+    with open(DATA / 'heat_loss.csv') as file:
+        rows = list(csv.DictReader(line for line in file if not line.startswith('#')))
+    second = {(r['gas'], r['law']): float(r['second_program_W_m2']) for r in rows}
+    profiles = np.genfromtxt(
+        DATA / 'heat_loss_temperatures.csv', delimiter=',', names=True, skip_header=1
+    )
+    options = dict(real_gas=True, surf_greyalbedo=0.1, p_top=1e-10)
+    options['state'] = {'F_ins': 0.0, 'gravity': 10.0, 'R_int': 1e7}
+    laws = {'dilute': {}, 'gases': {'scatter_missing_gases': True}}
+    laws['dense'] = laws['gases'] | SWITCHES
+    loss = {}
+    for gas, law in second:
+        with _atmosphere({gas: 1.0}, 5e4, 3000.0, **options, **laws[law]) as atmos:
+            np.testing.assert_allclose(np.array(atmos.p), profiles['p_Pa'], rtol=1e-6)
+            net = _net_flux(atmos, profiles[f'{gas}_{law}_K'])
+        np.testing.assert_allclose(net, net[0], rtol=0.005)
+        loss[gas, law] = net[0]
+    for gas, wrong in (('N2', 'dilute'), ('CO', 'gases')):
+        ratio, other = (x[gas, 'dense'] / x[gas, 'dilute'] for x in (loss, second))
+        assert ratio == pytest.approx(other, rel=0.15)
+        assert abs(loss[gas, wrong] / loss[gas, 'dilute'] / other - 1) > 0.3
+    figure = lambda: _heat_loss_figure(loss, second)  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_heat_loss')
+
+
+def _net_flux(atmos, temperatures):
+    """Net upward flux [W m-2] of light and convection at each level for the layer temperatures
+    `temperatures` [K]."""
+    jl, agni = agni_mod.jl, agni_mod.jl.AGNI
+    atmos.tmp = agni_mod.convert(jl.Array[jl.Float64, 1], temperatures)
+    agni.atmosphere.set_tmpl_from_tmp_b(atmos)
+    assert agni.atmosphere.calc_layer_props_b(atmos)
+    assert agni.energy.calc_fluxes_b(atmos, radiative=True, convective=True)
+    return np.array(atmos.flux_tot)
+
+
+def _heat_loss_figure(loss, second):
+    """Heat loss of the N2 and CO atmospheres from AGNI and from the second program."""
+    names = {'dilute': 'without options', 'gases': 'CO scatters', 'dense': 'both options'}
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    rows = range(len(loss))
+    for values, marker, label in ((loss, 'o', 'AGNI'), (second, 's', 'Second program')):
+        ax.semilogx([values[k] / 1e3 for k in loss], rows, marker, mfc='none', label=label)
+    ax.set_yticks(rows, [f'{gas}, {names[law]}' for gas, law in loss])
+    ticks = [100, 200, 500, 1000, 2000]
+    ax.set_xticks(ticks, [f'{x:,}' for x in ticks])
+    ax.set_xticks([], minor=True)
+    ax.invert_yaxis()
+    return _finish(fig, ax, 'Heat loss [kW m$^{-2}$]', '')
 
 
 @pytest.mark.reference_pinned
