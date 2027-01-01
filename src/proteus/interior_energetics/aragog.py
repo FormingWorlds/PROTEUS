@@ -878,15 +878,12 @@ class AragogRunner:
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
-            build_row = hf_row
-            if pending is None:
-                AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
-            else:
+            build_row, mesh = hf_row, {}
+            if pending is not None:
                 keys = aragog_resume.STRUCTURE_ROW_KEYS
                 build_row = {**hf_row, **{k: pending[0][k] for k in keys}}
-                AragogRunner.setup_solver(
-                    config, build_row, interior_o, dirs['output'], mesh_file=pending[1]
-                )
+                mesh = {'mesh_file': pending[1]}
+            AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'], **mesh)
             if config.params.resume:
                 AragogRunner.update_solver(
                     dt or 0.0, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all

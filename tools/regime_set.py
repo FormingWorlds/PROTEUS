@@ -1910,9 +1910,6 @@ def main(argv=None):
         return execute()
     if args.action == 'check':
         return check()
-    if args.short:
-        for case in args.case:
-            case_key(args, case)
     if args.hysteresis and not args.method:
         parser.error('specify --method for hysteresis')
     if args.action == 'submit':

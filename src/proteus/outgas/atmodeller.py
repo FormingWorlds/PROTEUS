@@ -316,9 +316,10 @@ def calc_surface_pressures_atmodeller(
     nobles = {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
-    limits = dict.fromkeys(constrained_elements, threshold)
-    if not initial:
-        limits = {e: solve_threshold(hf_row, e, threshold) for e in constrained_elements}
+    limits = {
+        e: threshold if initial else solve_threshold(hf_row, e, threshold)
+        for e in constrained_elements
+    }
     others = any(totals[e] > limits[e] for e in ('H', 'C', 'N', 'S'))
     limits['O'] = o_min = element_mass_threshold(
         config, 'O', limits.get('O', threshold), initial=initial, others=others
