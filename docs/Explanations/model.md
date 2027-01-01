@@ -138,7 +138,7 @@ The setting `mush_buoyancy` in `[interior_energetics.aragog]` selects how Aragog
 
 Aragog mixes the specific volumes (volume per unit mass) of melt and crystals in proportion to their mass fractions.
 The two laws differ in the density change and in the temperature that enters the heat capacity for convection.
-So their adiabatic temperature gradients differ too. The heat capacity that stores energy is the same in both.
+So their adiabatic temperature gradients differ too. Conduction uses the same heat capacity in both.
 
 - `"mean"` (default) approximates the density change with the difference between the densities of melt and crystals. It takes the mean of the solidus temperature (where melting starts) and the liquidus temperature (where the last crystal melts) in the heat capacity for convection.
 - `"local"` uses the density change that follows from the mixture, and the temperature of the cell.
@@ -157,6 +157,17 @@ Limits:
 The [Earth example](../Tutorials/earth_analogue.md#compare-the-buoyancy-laws) shows how to select the law.
 
 **Where this is checked.** [Buoyancy in the Aragog solver](../Validation/interior_energetics/aragog.md#buoyancy-of-partly-molten-rock).
+
+### How much the buoyancy law changes
+
+At the same entropy, both laws give the same melt fraction, density and heat content.
+What differs is how strongly a parcel rises.
+In the [model comparisons of Aragog](https://proteus-framework.org/aragog/Explanations/mush_buoyancy.html#what-the-choice-changes), at 1 to 120 GPa, the buoyancy with `"local"` is 15 to 35 % larger than with `"mean"` at 5 % melt, and 11 to 23 % smaller at 90 % melt.
+
+The effect on the cooling time depends on what limits the heat loss:
+
+- **No atmosphere (grey surface flux).** The mantle limits the heat loss once it is nearly solid. With `"local"`, a planet of 1 Earth mass reaches 5 % melt 1.4 % earlier and 3 % melt 5.8 % earlier. The time to reach 10 % melt does not change.
+- **An atmosphere that limits the heat loss.** For planets of about 0.7 and 8 Earth masses, the runs resolve no change in the time to reach 5 % or 2 % melt. The time between their output rows limits the change to between -1.2 % and +0.8 %.
 
 ### Heat transfer by melt and crystals
 

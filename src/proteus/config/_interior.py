@@ -711,7 +711,7 @@ class Aragog:
     'mean' uses the mean of the solidus and liquidus temperatures in the heat capacity for
     convection. 'local' uses the cell temperature and the density derivative of the mixture;
     it requires Aragog with this option and const_properties = false. The heat capacity that
-    stores energy is the same in both."""
+    conduction uses is the same in both."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
