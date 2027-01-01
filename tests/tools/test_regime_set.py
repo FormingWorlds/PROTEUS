@@ -177,6 +177,35 @@ def test_pressure_and_radiative_stops():
     assert stop.escape.p_stop == pytest.approx(0.001)
 
 
+def test_thin_atmosphere_ends_at_the_stop_pressure(tmp_path):
+    """Case 26 as submitted ends at its first row below 0.001 bar, 35 yr after the start."""
+    from types import SimpleNamespace
+
+    from proteus.utils.terminate import check_termination
+
+    path = tmp_path / 'case.toml'
+    path.write_text(
+        suite.case_text(SimpleNamespace(short=False, positive=False), 26, CASES[26])
+    )
+    model = SimpleNamespace(
+        config=read_config_object(path), directories={'output': tmp_path}, lockfile=path
+    )
+    rows = track().assign(
+        Time=[0.0, 22.0, 29.45, 35.19, 39.61],
+        P_surf=[2.178e-3, 1.668e-3, 1.287e-3, 9.93e-4, 7.68e-4],
+        esc_kg_cumulative=1.0,
+        runtime=60.0,
+    )
+    ends = []
+    for _, model.hf_row in rows.iterrows():
+        ends.append(check_termination(model))
+        if ends[-1]:
+            break
+    assert ends == [False, False, False, True]
+    assert int((tmp_path / 'status').read_text().splitlines()[0]) == 15
+    suite.check_end(rows.iloc[: len(ends)], 26, 15, model.config.params.stop)
+
+
 @pytest.mark.parametrize('case', [3, 4, 12, 17])
 def test_cooling_end(case, tmp_path, monkeypatch):
     """Distinguish a normal clock stop from a premature or inconsistent result."""
