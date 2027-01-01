@@ -539,6 +539,7 @@ def test_the_run_reports_the_sum_of_the_sizes_in_percent_of_the_heat_lost(errors
         text, *values = warning.call_args.args
         assert values == pytest.approx([total, total / 2.0e28], rel=1e-9)
         assert '%' in text % tuple(values)
+        assert 'initial F_atm' in text
 
 
 @pytest.mark.parametrize('flow', [1.0e30, 0.0, float('nan')], ids=['gain', 'none', 'unknown'])

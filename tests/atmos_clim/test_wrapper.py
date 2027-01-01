@@ -645,6 +645,25 @@ def test_run_atmosphere_writes_status_22_before_the_call_for_a_lid_column_not_fi
     assert janus.call_count == 0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('cover', [0.0, 0.3])
+@pytest.mark.parametrize('source', [0, 1, 3])
+def test_nonfinite_lid_flux_stops_before_the_prediction_check(tmp_path, cover, source):
+    """The wrapper must report an atmosphere failure even with a prediction to compare."""
+    from proteus.atmos_clim.common import LidOpenFluxError
+
+    with pytest.raises(LidOpenFluxError, match='not finite'):
+        _janus_lid_call(
+            tmp_path,
+            math.nan,
+            lid_delta=0.01,
+            lid_weight=cover,
+            lid_slope_source=source,
+            lid_F_predicted=5.0,
+        )
+    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '22'
+
+
 def test_run_atmosphere_writes_the_open_part_and_its_residual_under_a_live_lid(
     tmp_path, caplog
 ):

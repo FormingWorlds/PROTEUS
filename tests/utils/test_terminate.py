@@ -220,6 +220,22 @@ def test_strict_interior_failure_requires_a_second_stop(tmp_path, confirm):
 
 
 @pytest.mark.usefixtures('real_statusfile')
+def test_lost_strict_stop_clears_completion_before_a_failed_step(tmp_path):
+    """The first solved stop must not mask a later provisional failure."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.directories = {'output': str(tmp_path)}
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    for phi, solve in [(0.2, 1.0), (0.5, 1.0), (0.2, -1.0)]:
+        h.hf_row.update(Phi_global=phi, interior_converged=solve)
+        assert not terminate.check_termination(h)
+    assert h.finished_prev
+    assert int((tmp_path / 'status').read_text().splitlines()[0]) == 1
+
+
+@pytest.mark.usefixtures('real_statusfile')
 @pytest.mark.parametrize('criterion', ['time', 'solid'])
 def test_stop_after_a_failed_interior_solve_records_the_reason(tmp_path, criterion):
     """The status file identifies the failed solve and the requested stop."""
@@ -775,8 +791,7 @@ def test_check_termination_strict_resets_if_condition_lost(monkeypatch, patch_st
     h.hf_row['Time'] = 0.0
     assert terminate.check_termination(h) is False
     assert h.finished_prev is False
-    # No new statusfile entries added beyond initial attempt
-    assert patch_statusfile[-1][1] == 13
+    assert patch_statusfile[-1][1] == 1
 
 
 @pytest.mark.unit
