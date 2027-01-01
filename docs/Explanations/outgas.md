@@ -137,7 +137,7 @@ with the atmosphere mass $M_\mathrm{atm}$ \[kg\] before the escape step.
 
 **Limits.**
 
-- With `params.stop.time.enabled = true` (the default), `params.stop.time.minimum` (1000 yr by default) holds back every stop. A planet that reaches $p_\mathrm{stop}$ earlier goes on in short steps. Set it to 0 to stop at the pressure.
+- With `params.stop.time.enabled = true` (the default), `params.stop.time.minimum` (1000 yr by default) holds back this stop. A planet that reaches $p_\mathrm{stop}$ earlier goes on in short steps. Set it to 0 to remove this delay. `params.stop.iters.minimum` and `params.stop.strict` can also delay the stop.
 - The threshold follows the atmosphere before the step. With `escape.step_max_frac` close to 1 (the default is 0.25), a capped step can leave less gas than the threshold, and the escape floor then deletes the rest.
 - CALLIOPE keeps `outgas.mass_thresh` as the absolute mass tolerance of its solve. With `planet.fO2_source = "user_constant"`, this tolerance is no check of an atmosphere lighter than it.
 

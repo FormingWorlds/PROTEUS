@@ -139,8 +139,9 @@ To use the new default, delete the corresponding line from the translated file.
 
 The tool updates `config_version` and removes the keys that are no longer read: `interior_struct.zalmoxis.lowt_extension`, `orbit.obliqua.solid.bulk_l`, `orbit.obliqua.solid.dbulk_power` and `outgas.lavatmos.fO2_buffer_model`.
 It preserves comments except those on the lines it removes.
-With `outgas.vapourise = true`, the output column `fO2_vapourise_shift_IW_derived` is relative to `outgas.iw_buffer` (`sastre27` by default). In the output of a run that read `outgas.lavatmos.fO2_buffer_model`, it is relative to that buffer (`oneill` by default). For the same oxygen fugacity, the offset from `sastre27` is lower than the offset from `oneill` by 0.35 dex at 2000 K and by 0.95 dex at 3000 K.
 It does not change grid files: delete a grid dimension on one of these keys by hand.
+
+With `outgas.vapourise = true`, the output column `fO2_vapourise_shift_IW_derived` is relative to `outgas.iw_buffer` (`sastre27` by default). In the output of a run that read `outgas.lavatmos.fO2_buffer_model`, it is relative to that buffer (`oneill` by default). A restart of such a run converts the column to `outgas.iw_buffer`. For the same oxygen fugacity, the offset from `sastre27` is lower than the offset from `oneill` by 0.35 dex at 2000 K and by 0.95 dex at 3000 K. Below about 1660 K it is higher, by 0.22 dex at 1500 K.
 
 !!! warning "Transparent pressure limit in version 3.4"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar. If `atmos_clim.p_top` is too close to the limit for AGNI, the tool still writes the file, prints `PROTEUS refuses the new file` and gives the smallest limit that loads. It prints the same notice with the reason for a stated limit that is not a valid pressure.

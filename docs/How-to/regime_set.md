@@ -407,7 +407,8 @@ failures are the exception. Their list is `known_failures` in
 `.github/workflows/regime-set.yml`. A `fail` of a case on this list leaves
 the job green, and the summary shows it as `fail (known failure)`. If such
 a case gives `pass`, the job turns red and the summary says
-`remove it from the list of known failures`.
+`remove it from the list of known failures`. The job compares only the
+verdicts: read the log of a known failure to see whether its cause is the same.
 
 ### Select the weekly reference
 
@@ -569,7 +570,8 @@ In `report.json`, check the interval of each quantity.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
   state (`solid`, `24 h` or `12 steps`), plain run first. In cases 3, 4, 12
   and 17 without `--short`, a failure before the collector records the end
-  state gives `end_states = ["failure"]`. Other cases then have no `end_states`.
+  state gives `end_states = ["failure"]`. Other cases then have no `end_states`,
+  and no case has them if a job in the ledger names another commit.
   Check `reason` to distinguish a run failure from a reference error.
   A ledger conflict after measurement gives `FAIL` but keeps the measured end state.
 - `diagnostics` covers the plain run from age zero through its trajectory

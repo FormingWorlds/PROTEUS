@@ -1057,12 +1057,12 @@ def submission_plan(args):
     commit = tool_commit()
     plan = []
     for case in args.case:
+        key = case_key(args, case)
         (path,) = INPUT.glob(f'{case:02}_*.toml')
         if (case in EVENTS) != args.prepare:
             raise ValueError('submit late cases separately with --prepare')
         if args.restart and (case not in (1, 4, 9, 17) or args.restart < 2):
             raise ValueError('restart variants require step 2 or later in 1, 4, 9 or 17')
-        key = case_key(args, case)
         folder = args.ledger / f'{key}-s{args.seed}'
         name = f'{args.ledger.name}-{folder.name}-{uuid.uuid4().hex[:12]}'
         if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}', name):

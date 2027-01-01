@@ -2246,14 +2246,14 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
     if fillable:
         log.warning(
-            'Helpfile predates %d column(s) in the current schema, and they are read '
-            'as zero for the rest of this run, except %s, read '
-            'as -1 (no record): %s. Zero is exact for a column that resets every '
-            'step. For one that accumulates, any history from before this column '
-            'existed is not recoverable.',
+            'Helpfile predates %d column(s) in the current schema: %s. They are read '
+            'as zero for the rest of this run, except %s, read as -1 (no record). '
+            'Zero is exact for a column that resets every step. For one that '
+            'accumulates, any history from before this column existed is not '
+            'recoverable.',
             len(fillable),
-            ', '.join(sorted(UNRECORDED_FILL_KEYS)),
             ', '.join(sorted(fillable)),
+            ', '.join(sorted(UNRECORDED_FILL_KEYS)),
         )
         fill = {k: -1.0 if k in UNRECORDED_FILL_KEYS else 0.0 for k in fillable}
         filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
