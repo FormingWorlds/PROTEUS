@@ -500,6 +500,26 @@ def test_check_maxtime_triggers(patch_statusfile):
     assert patch_statusfile[-1][1] == 13
 
 
+def test_escape_waits_until_minimum_time(tmp_path, patch_statusfile):
+    """At the stop pressure, escape ends the run only once the minimum age is reached."""
+    cfg = _cfg()
+    cfg.params.stop.time.minimum = 1.0
+    h = _handler(cfg)
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 2
+    h.hf_row.update(P_surf=cfg.params.stop.escape.p_stop, Time=0.5)
+
+    assert terminate.check_termination(h) is False
+    assert h.finished_both is False
+    assert patch_statusfile[-1][1] == 1
+
+    h.hf_row['Time'] = 1.0
+    assert terminate.check_termination(h) is True
+    assert h.finished_both is True
+    assert patch_statusfile[-1][1] == 15
+
+
 @pytest.mark.unit
 def test_check_mintime_blocks_until_min_elapsed(patch_statusfile):
     """Minimum time: exit is blocked and status 1 written if finished early."""
