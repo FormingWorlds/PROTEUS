@@ -972,12 +972,14 @@ _MUSH_BUILDERS = pytest.mark.parametrize(
 @_MUSH_BUILDERS
 def test_mush_buoyancy_on_aragog_without_the_option(config_minimal, name, build, args):
     """An Aragog without the option accepts the default and refuses local at setup."""
+    from proteus.interior_energetics.aragog_phase import BuoyancyMismatchError
+
     config = read_config_object(config_minimal)
     # The mock signature is (*args, **kwargs), so it stands for an Aragog without the option.
     with patch(name, side_effect=lambda **kw: kw) as constructor:
         assert 'mush_buoyancy' not in build(config, *args)
         config.interior_energetics.aragog.mush_buoyancy = 'local'
-        with pytest.raises(RuntimeError, match='mush_buoyancy.*local.*Aragog'):
+        with pytest.raises(BuoyancyMismatchError, match='mush_buoyancy.*local.*Aragog'):
             build(config, *args)
         assert constructor.call_count == 1
 
