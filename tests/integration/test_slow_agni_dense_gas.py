@@ -107,7 +107,7 @@ def _own_law(fluid, gas, temp, p):
 
 def _own_factors(fluid, atmos):
     """Scattering factor and squared refractive index of N2 in each layer, from `_own_law`."""
-    alpha, king = 1.7403e-30, 1.035268  # [m3], [1]
+    alpha, king = 1.7403e-30, 1.035268  # [m3], [1]; the N2 row of `fluid.GASES`
     layers = zip(np.array(atmos.tmp), np.array(atmos.p))
     volume, s0 = np.array([_own_law(fluid, 'N2', t, p) for t, p in layers]).T
     y = 4 * np.pi / 3 * alpha / volume
@@ -235,17 +235,40 @@ def test_gas_colder_than_the_floor_has_a_known_miss(fluid):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_steam_near_its_critical_point_has_a_known_miss(fluid):
+def test_steam_near_its_critical_point_has_a_known_miss(fluid, validation_plot):
     """S(0) of steam at 900 to 1,200 K and 100 to 8,000 bar is within 7 % of the reference
-    equation of water, and at 800 K within 13 %. At 700 K, near the critical point at 647 K and
-    221 bar, it is 55 % too low at 300 bar and 10 to 16 % off at other pressures."""
+    equation of water (Wagner & Pruss 2002). Below 900 K, closer to the critical point at 647 K
+    and 221 bar, the miss grows. At 700 K the peak of S(0) lies at 450 bar in place of 350 bar,
+    so AGNI is up to 59 % too low below 400 bar and up to 148 % too high above it."""
     rows = _reference('S0', 'wagner2002')
-    miss = _misses(fluid, rows).reshape(5, 5)  # 700, 800, 900, 1000 and 1200 K
-    assert [row[1] for row in rows[::5]] == [700, 800, 900, 1000, 1200]
-    assert np.max(np.abs(miss[2:])) < 7 < np.max(np.abs(miss[1])) < 13
-    others = np.abs(np.delete(miss[0], 1))
-    assert rows[1][2] == 300 and -56 < miss[0, 1] < -54
-    assert 9 < others.min() and others.max() < 16
+    temps = (700, 750, 800, 900, 1000, 1200)
+    pressures = (100, 200, 300, 350, 400, 450, 500, 600, 1000, 3000, 8000)
+    assert [row[:3] for row in rows] == [('H2O', t, p) for t in temps for p in pressures]
+    miss = _misses(fluid, rows).reshape(6, 11)
+    assert np.abs(miss[3:]).max() < 7
+    assert miss[:3].min(axis=1) == pytest.approx([-59.3, -29.3, -14.5], abs=0.5)
+    assert miss[:3].max(axis=1) == pytest.approx([148.4, 25.3, 10.0], abs=0.5)
+    at_700 = np.array([row[3] for row in rows[:11]])
+    assert pressures[np.argmax(at_700)] == 350
+    assert pressures[np.argmax(at_700 * (1 + miss[0] / 100))] == 450
+    figure = lambda: _steam_figure(fluid, rows)  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_steam')
+
+
+def _steam_figure(fluid, rows):
+    """S(0) of steam against pressure: AGNI as lines, the reference equation as marks."""
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    pressures = np.sort(
+        np.append(np.geomspace(50, 1e4, 42), np.linspace(360, 560, 12))
+    )  # [bar]
+    for k, temp in enumerate((700, 750, 800, 1000)):
+        s0 = [fluid.volume_structure('H2O', float(temp), p * 1e5)[1] for p in pressures]
+        ax.loglog(pressures, s0, color=f'C{k}', label=f'{temp} K, AGNI')
+        marks = [(p, value) for _, t, p, value in rows if t == temp]
+        ax.loglog(*zip(*marks), 'o', mfc='none', color=f'C{k}', label=f'{temp} K, reference')
+    ax.minorticks_off()
+    return _finish(fig, ax, 'Pressure [bar]', 'Structure factor $S(0)$')
 
 
 @pytest.mark.physics_invariant
@@ -281,9 +304,8 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
             with _atmosphere({'N2': 1.0}, p_surf, 3500.0, **options) as atmos:
                 assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
-                mass = np.array(atmos.layer_σ)  # [kg m-2]
                 f, n2 = _own_factors(fluid, atmos) if on else (1, 1)
-                mass = mass * f / n2
+                mass = np.array(atmos.layer_σ) * f / n2  # [kg m-2]
                 short, long = _band_limits(atmos)
             share[on].append(up[0] / up[-1])
             waves = [np.linspace(short[b], long[b], 5001) for b in range(N_DARK)]
@@ -349,44 +371,65 @@ def test_the_second_gas_array_acts_in_each_layer(fluid):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen(fluid):
-    """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam at the
-    zenith angle z, c = cos(z), the 2-stream equations (PIFM80) let the share
+def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen(fluid, validation_plot):
+    """AGNI solves its equations for starlight, in which the refractive index is left out. N2 only
+    scatters starlight of 300 to 500 nm. With a black ground and a direct beam at the zenith angle
+    z, c = cos(z), the 2-stream equations (PIFM80) let the share
     [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The bracket is 1.25 at
     0 degrees and 0.76 at 70 degrees. The depth tau has the scattering factor of dense gas, so
-    more light gets through 10,000 bar than without it. The refractive index is not in tau: with
-    it tau would be 14 % smaller."""
-    share = {}
+    more light gets through 10,000 bar than without it. With the index tau would be 14 % smaller.
+    """
+    share, exact = {}, {}
     for on in (False, True):
         options = dict.fromkeys(SWITCHES, on)
         with _atmosphere(
             {'N2': 1.0}, 10000.0, 2500.0, state={'F_ins': 1000.0}, **options
         ) as atmos:
             bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
-            f, n2 = _own_factors(fluid, atmos)
-            mass = np.array(atmos.layer_σ) * (f if on else 1.0)  # [kg m-2]
+            f = _own_factors(fluid, atmos)[0] if on else 1.0
+            mass = np.array(atmos.layer_σ) * f  # [kg m-2]
             tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
-            assert bands.size >= 3 and tau.min() > 100 and n2.max() > 1.2
+            assert bands.size >= 3 and tau.min() > 100
+            waves = 5e8 * np.sum(_band_limits(atmos), axis=0)[bands]  # band centres [nm]
             for angle in (0.0, 70.0):
                 atmos.zenith_degrees = angle
                 assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
+                assert (np.max(atmos.refract_sq) > 1.2) == on
                 down = np.array(atmos.band_d_sw)[:, bands]
                 assert down[0].min() > 1
                 c = np.cos(np.radians(angle))
-                exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
+                bracket = 1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)
+                exact[on, angle] = bracket / (1 + 0.75 * tau)
                 share[on, angle] = down[-1] / down[0]
-                np.testing.assert_allclose(share[on, angle], exact, rtol=1e-2)
+                np.testing.assert_allclose(share[on, angle], exact[on, angle], rtol=1e-2)
     for angle in (0.0, 70.0):
         assert np.all(share[True, angle] > 1.5 * share[False, angle])
+    figure = lambda: _starlight_figure(waves, share, exact)  # noqa: E731
+    assert_legend_clear(figure())
+    validation_plot(figure, 'atmos_clim_dense_gas_starlight')
+
+
+def _starlight_figure(waves, share, exact):
+    """Share of the starlight that reaches the ground below 10,000 bar of N2 in each band."""
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    for k, (on, angle) in enumerate(share):
+        name = f'{"Dense" if on else "Dilute"}, {angle:.0f}°'
+        ax.semilogy(waves, exact[on, angle], color=f'C{k}', label=f'{name}, exact')
+        ax.semilogy(
+            waves, share[on, angle], 'o', mfc='none', color=f'C{k}', label=f'{name}, AGNI'
+        )
+    return _finish(fig, ax, 'Wavelength [nm]', 'Share of starlight at the ground')
 
 
 @pytest.mark.physics_invariant
-def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch):
+def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch, caplog):
     """`run_agni` solves N2 with 5,000 bar at a ground of 2500 K. Without convection it finds the
-    balance in its first attempt. The net flux is the same at every level, and with both options
-    the heat loss is larger. The gas between 100 and 5,000 bar is hotter than 700 K, so there is
-    no warning. S2 that is too cold for a refractive index stops the run with the gas, the
-    temperature and the pressure in the error."""
+    balance in its first attempt. The net flux is the same at every level. The heat loss is 292 kW
+    m-2, and 374 kW m-2 with both options, as the gas then scatters less light back. The gas
+    between 100 and 5,000 bar is hotter than 700 K, so there is no warning. S2 that is too cold
+    for a refractive index stops the run with the gas, the temperature and the pressure in the
+    error."""
+    caplog.set_level('INFO', logger=agni_mod.log.name)
     monkeypatch.setattr(agni_mod, '_DENSE_WARNED', set())
     grid = dict(p_top=1e-2, num_levels=30)
     options = dict(grid, real_gas=True, rainout=False, oceans=False, conduction=False)
@@ -394,16 +437,18 @@ def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch):
     options.update(solution_rtol=1e-3, solution_atol=0.1)
     with _atmosphere({'N2': 1.0}, 5e3, 2500.0, **grid) as atmos:
         start = np.maximum(700.0, 2500.0 * (np.array(atmos.p) / 5e8) ** 0.25)
-    loss = {}
-    for on in (False, True):
+    for on, loss in ((False, 291.7e3), (True, 373.9e3)):  # [W m-2]
         switches = dict.fromkeys(SWITCHES, on)
         with _atmosphere(
             {'N2': 1.0}, 5e3, 2500.0, start, state={'F_ins': 0.0}, **options, **switches
         ) as atmos:
             net = np.array(atmos.flux_tot)
-        np.testing.assert_allclose(net, net[0], atol=0.5, rtol=1e-2)
-        loss[on] = net[0]
-    assert 1.1 * loss[False] < loss[True] < 1.5 * loss[False]
+        np.testing.assert_allclose(net, net[0], rtol=1e-2)
+        assert net[0] == pytest.approx(loss, rel=0.02)
+    assert [m for m in caplog.messages if 'ttempt' in m] == [
+        'Attempt 1',
+        'Attempt 1 succeeded',
+    ] * 2
     assert agni_mod._DENSE_WARNED == set()
     with pytest.raises(RuntimeError, match='S2.*T=.*p='):
         with _atmosphere(
