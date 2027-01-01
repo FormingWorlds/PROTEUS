@@ -1207,8 +1207,8 @@ def _build_superliquidus_adiabat_tp(config: Config, hf_row: dict, P_cmb_target: 
     -------
     tuple or None
         ``(temperature_function, P_arr, T_arr)`` where ``temperature_function``
-        is the closure ``f(r, P) -> T`` consumed by the Zalmoxis numpy path
-        (``r`` is ignored; ``P`` is clipped into the adiabat grid). Returns
+        is a function ``f(r, P) -> T`` with ``axis = 'pressure'``. It ignores
+        ``r`` and clips ``P`` to the adiabat grid. Returns
         ``None`` when the adiabat cannot be built or contains NaNs, or when
         the P-T anchor raises ``InitialConditionError`` at this P_cmb and the
         initial entropy re-solves it later (``_anchor_failure_deferred``), so
@@ -1325,6 +1325,7 @@ def _build_superliquidus_adiabat_tp(config: Config, hf_row: dict, P_cmb_target: 
         P_clipped = min(max(float(P), P_lo), P_hi)
         return float(np.interp(P_clipped, P_arr, T_arr))
 
+    temperature_function.axis = 'pressure'
     log.info(
         'liquidus_super IC adiabat: surface_T=%.0f K, P span [%.2f, %.1f] GPa, '
         'T span [%.0f, %.0f] K.',
@@ -3362,6 +3363,8 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
         r-indexed form the Zalmoxis JAX path takes.
     temperature_function : callable
         Maps radius [m] and pressure [Pa] to temperature [K].
+        Its ``axis`` is ``'pressure'`` for the boundary adiabat and ``'radius'``
+        for the shell profile. The JAX solve uses the radius arrays when supplied.
     """
     profile = None
     if config.interior_energetics.module == 'boundary':
@@ -3375,6 +3378,7 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
         def temperature_function(r, P):
             return float(np.interp(P, p_by_p, t_by_p))
 
+        temperature_function.axis = 'pressure'
         order_r = np.argsort(radius)
         return (
             np.ascontiguousarray(radius[order_r]),
@@ -3395,6 +3399,7 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
             return t_cmb
         return float(np.interp(r, r_asc, T_asc))
 
+    temperature_function.axis = 'radius'
     return r_asc, T_asc, temperature_function
 
 
@@ -3621,19 +3626,8 @@ def update_structure_from_interior(
     # A core table that cannot be built stops the run; the fallback below is for the solve
     core_table = _structure_core_table(config, interior_o, hf_row, t_fallback=_T_cmb)
 
-    # Also hand the (r, T) arrays to Zalmoxis explicitly. The JAX path
-    # needs them in r-indexed form because the default P-indexed
-    # tabulation in jax_eos/wrapper.py collapses for this closure
-    # (T_asc varies with r and ignores P).
-    # zalmoxis_solver dispatches between the two: it feeds the arrays to
-    # the JAX path when the configured EOS layout supports it (unified
-    # or 2-phase PALEOS mantle plus unified core, with any wet profile
-    # inside the Zalmoxis JAX wet envelope) and otherwise passes the
-    # callable to the numpy path, so the evolved T(r) reaches the
-    # density solve on either path. The arrays are already sorted strictly ascending in r
-    # above, as jnp.interp requires monotonically increasing xp; a
-    # descending [surface, ..., CMB] array would produce ``Final M=0``
-    # failures in JAX.
+    # JAX interpolates the arrays on ascending radii. The callable keeps
+    # its own coordinate for solves that use it directly.
     try:
         import time as _zalmoxis_time
 
