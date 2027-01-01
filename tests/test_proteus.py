@@ -6652,15 +6652,23 @@ def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored, l
 @pytest.mark.unit
 @pytest.mark.parametrize('rewritten', [False, True], ids=['older', 'rewritten'])
 @pytest.mark.parametrize(
-    ('h_kg', 'latch'), [(0.0, True), (1.0e20, False)], ids=['empty', 'gas']
+    ('h_kg', 'initial', 'escaped', 'latch'),
+    [
+        (0.0, 0.0, 0.0, True),
+        (1.0e20, 0.0, 0.0, False),
+        (0.0, 1.0e20, 1.0e20, True),
+        (0.0, 1.0e20, 1.0e19, False),
+    ],
+    ids=['empty', 'gas', 'escaped', 'unexplained'],
 )
 def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
-    tmp_path, h_kg, latch, rewritten
+    tmp_path, h_kg, initial, escaped, latch, rewritten
 ):
     """An older helpfile does not say whether the planet lost its volatiles, so the real check
     decides on its last row: an empty planet (P_surf = 0, all masses 0) resumes as desiccated,
-    one with 1e20 kg of H in its gas does not. A resumed run writes the file again with the
-    column; a row from before it still gets the check."""
+    one with 1e20 kg of H in its gas does not, and one whose loss [kg] is more than escape
+    explains does not. The earlier rows hold the opposite amount of gas. A resumed run writes
+    the file again with the column; a row from before it still gets the check."""
     from helpers import PROTEUS_ROOT
 
     from proteus.config import read_config_object
@@ -6672,8 +6680,11 @@ def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
     p.config.outgas, p.config.params.stop.escape = real.outgas, real.params.stop.escape
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_resume_checkpoint_df()
-    hf[['H_kg_total', 'H_kg_atm', 'M_atm']] = h_kg
-    hf['P_surf'] = h_kg * 9.81 / (4.0 * np.pi * 6.371e6**2) / 1.0e5  # bar
+    gas = np.array([1.0e20 - h_kg] * (len(hf) - 1) + [h_kg])
+    for key in ('H_kg_total', 'H_kg_atm', 'M_atm'):
+        hf[key] = gas
+    hf['M_vol_initial'], hf['esc_kg_cumulative'] = initial, escaped
+    hf['P_surf'] = gas * 9.81 / (4.0 * np.pi * 6.371e6**2) / 1.0e5  # bar
     hf.drop(columns='desiccated').to_csv(
         tmp_path / 'runtime_helpfile.csv', index=False, sep='\t'
     )
@@ -6681,7 +6692,7 @@ def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
         WriteHelpfileToCSV(str(tmp_path), ReadHelpfileFromCSV(str(tmp_path)))
     p.desiccated = not latch
     rows = ReadHelpfileFromCSV(str(tmp_path))
-    assert len(rows) == len(hf) and 'desiccated' in rows
+    assert len(rows) == len(hf) and (rows['desiccated'] == -1.0).all()
     _resume_with_patches(
         p, rows, patch('proteus.outgas.wrapper.check_desiccation', check_desiccation)
     )
@@ -6691,7 +6702,8 @@ def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
 @pytest.mark.unit
 def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path):
     """Only 0 and 1 are a record of the desiccated state. For every other stored number, -1, NaN
-    and the infinities included, the resumed run takes the answer of the check."""
+    and the infinities included, and for a row without the column, the resumed run takes the
+    answer of the check."""
     pytest.importorskip('hypothesis')
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
@@ -6701,7 +6713,8 @@ def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path)
     asked = []
 
     @settings(max_examples=20, deadline=None, derandomize=True)
-    @given(stored=st.floats() | st.sampled_from([0.0, 1.0]), answer=st.booleans())
+    @given(stored=st.floats() | st.sampled_from([0.0, 1.0, None]), answer=st.booleans())
+    @example(stored=None, answer=True)
     @example(stored=-1.0, answer=True)
     @example(stored=float('nan'), answer=True)
     @example(stored=float('inf'), answer=True)
@@ -6710,6 +6723,8 @@ def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path)
     def resume(stored, answer):
         hf = _make_resume_checkpoint_df().astype({'desiccated': float})
         hf.loc[hf.index[-1], 'desiccated'] = stored
+        if stored is None:
+            hf = hf.drop(columns='desiccated')
         check = MagicMock(return_value=answer)
         _resume_with_patches(p, hf, patch('proteus.outgas.wrapper.check_desiccation', check))
         recorded = stored in (0.0, 1.0)

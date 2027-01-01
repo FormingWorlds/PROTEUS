@@ -88,6 +88,20 @@ def test_report_marks_known_failures(request_and_report, case, verdict, text, re
     assert flag.stdout == (f'| {case} | {text} |\n' if red else '')
 
 
+def test_report_prints_every_flagged_case(request_and_report):
+    """The last step prints all unexpected results, not only the last one."""
+    reply, report = request_and_report
+    for case, verdict in (('18', 'fail'), ('19', 'pass'), ('20', 'fail')):
+        reply['cases'][case]['verdict'] = verdict
+    Path('event.json').write_text(json.dumps({'client_payload': reply}))
+    exec(report, {})
+    flag = flag_step()
+    assert flag.returncode == 1
+    assert flag.stdout == (
+        '| 18 | fail |\n| 19 | pass: remove it from the list of known failures |\n'
+    )
+
+
 def test_regime_page_names_the_known_failures(request_and_report):
     """The table of hosts gives the list of the workflow."""
     known = json.loads(Path('request.json').read_text())['known_failures']

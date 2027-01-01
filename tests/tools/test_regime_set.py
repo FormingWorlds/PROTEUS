@@ -470,8 +470,8 @@ def test_submission_variants(tmp_path, monkeypatch):
     suite.main([*base, '21', '--prepare'])
     job = json.loads((ledger / '21-s0/job.json').read_text())
     assert job['impact'] == suite.digest(suite.INPUT / 'impact.csv')
-    for flags in (['1'], ['9', '--restart', '8'], ['3', '--method', 'maximum']):
-        with pytest.raises(ValueError, match='short'):
+    for flags in (['1'], ['10'], ['3', '--restart', '2'], ['3', '--method', 'maximum']):
+        with pytest.raises(ValueError, match='--short requires'):
             suite.main([*base, *flags, '--short'])
     with pytest.raises(ValueError, match='prepare'):
         suite.main([*base, '10'])
