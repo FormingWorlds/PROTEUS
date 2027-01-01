@@ -14,9 +14,9 @@ the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the sn
 fields of ``UNRECORDED_RHEOLOGY`` are laws like the two above when the rheology is on in the run
 and in the resume. ``separation_subcell`` is one too; a record without it ran with the cell means.
 ``separation_follows_temperature`` is another one; an Aragog record without it ran with no
-temperature limit. An Aragog record without ``mush_buoyancy`` uses ``'mean'``.
-After a run with another interior module this law is unknown, and the resume
-logs the requested value.
+temperature limit. ``mush_buoyancy`` is a law too; an Aragog record without it ran with
+``'mean'``. After a run with another interior module both laws are unknown, and the resume logs
+the requested values.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
 ``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of

@@ -726,16 +726,16 @@ class Aragog:
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
     """Allow a change of a recorded law on resume and log each change. False stops the
     resume if a law differs. The comparison covers melt_viscosity for all interiors,
-    mixing_length for Aragog and SPIDER, and mush_buoyancy, separation_viscosity, separation_buoyancy,
-    separation_subcell, separation_follows_temperature, rheology.enabled and lid_mush_base
-    for Aragog. It covers
-    the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb
-    with core_bc = 'core_module' in both. With Zalmoxis it also covers adiabat_mode and the
-    exponent and pressure shift of a power law. A nonempty interior table without
-    melt_viscosity means 'constant'. An Aragog table without separation_subcell or
-    separation_follows_temperature gives false for each absent option. An absent mush_buoyancy means 'mean'.
-    An absent or empty table leaves these laws unchecked. An unreadable or malformed
-    init_coupler.toml stops the resume. The run records false in init_coupler.toml."""
+    mixing_length for Aragog and SPIDER, and mush_buoyancy, separation_viscosity,
+    separation_buoyancy, separation_subcell, separation_follows_temperature, rheology.enabled
+    and lid_mush_base for Aragog. It covers the other rheology fields with the rheology on in
+    both runs, and core_module.ra_crit_cmb with core_bc = 'core_module' in both. With Zalmoxis
+    it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty
+    interior table without melt_viscosity means 'constant'. An Aragog table without
+    separation_subcell or separation_follows_temperature gives false for each absent option.
+    An absent mush_buoyancy means 'mean'. An absent or empty table leaves these laws
+    unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records
+    false in init_coupler.toml."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
