@@ -362,6 +362,21 @@ def test_the_response_caps_the_lid_conductance_at_the_skin():
     assert abs(G_eff / uncapped - 1.0) > 0.5
 
 
+@pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
+def test_zero_cover_rejects_nonfinite_flux_on_a_lid(tmp_path, bad):
+    """A lid with zero cover passes signed flux through but still requires finite flux."""
+    from proteus.atmos_clim.common import LidOpenFluxError
+    from proteus.atmos_clim.wrapper import lid_or_stop
+
+    row = _row(0.0, lid_delta=0.01, T_surf=900.0, F_atm=-5.0)
+    assert lid_open_flux(row) == pytest.approx(-5.0)
+    row['F_atm'] = bad
+    with pytest.raises(LidOpenFluxError, match='not finite'):
+        lid_or_stop({'output': str(tmp_path)}, lid_open_flux, row)
+    assert int((tmp_path / 'status').read_text().splitlines()[0]) == 22
+    assert not math.isfinite(lid_open_flux(dict(row, lid_delta=0.0)))
+
+
 @pytest.mark.unit
 def test_the_open_flux_stop_writes_the_atmosphere_status():
     """The stop for an ``F_atm`` that is not finite records status 22 before it ends the run;

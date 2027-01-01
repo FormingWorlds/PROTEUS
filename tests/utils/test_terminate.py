@@ -162,8 +162,8 @@ def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
         ((1.0, -1.0), 0.2, [10, 10]),
         ((1.0, -1.0), 0.3, [10, 10]),
         ((1.0, 1.0), 0.2, [10, 10]),
-        ((-1.0, 1.0), 0.2, [21, 10]),
-        ((-1.0, -1.0), 0.2, [21, 21]),
+        ((-1.0, 1.0), 0.2, [10]),
+        ((-1.0, -1.0), 0.2, [21]),
         ((1.0, -1.0), 0.4, [14, 21]),
     ],
     ids=[
@@ -194,6 +194,29 @@ def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
         h.hf_all = pd.DataFrame(rows)
         assert terminate.check_termination(h) is (len(rows) == 3)
     assert [code for _, code in patch_statusfile] == codes
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('confirm', [False, True])
+def test_strict_interior_failure_requires_a_second_stop(tmp_path, confirm):
+    """A provisional failure leaves status 1. Two failed rows at the limit give 21."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.directories = {'output': str(tmp_path)}
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    terminate.UpdateStatusfile(h.directories, 1)
+    status = tmp_path / 'status'
+    h.hf_row.update(interior_converged=-1.0, Phi_global=0.2)
+    first = dict(h.hf_row)
+    assert not terminate.check_termination(h)
+    assert int(status.read_text().splitlines()[0]) == 1
+    if not confirm:
+        h.hf_row.update(interior_converged=1.0, Phi_global=0.5)
+    h.hf_all = pd.DataFrame([first, h.hf_row])
+    assert terminate.check_termination(h) is confirm
+    assert int(status.read_text().splitlines()[0]) == (21 if confirm else 1)
 
 
 @pytest.mark.usefixtures('real_statusfile')

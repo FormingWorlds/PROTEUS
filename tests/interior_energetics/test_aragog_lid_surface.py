@@ -666,10 +666,12 @@ def test_the_prediction_uses_the_lid_surface_and_ends_with_the_lid(depth, cover)
         out.lid_T_surface = float('nan')
     assert out.T_magma > 1000.0
     row = {'F_atm': 2.0, 'Time': 100.0, 'T_surf': 732.0}
-    row.update(lid_slope_source=1, lid_slope_applied=0.025)
-    res = AragogRunner._build_helpfile_output(out, row, t_end=125.0)
-    assert res['lid_F_predicted'] == pytest.approx(1.875 if depth else 0.0, rel=1e-12)
-    assert res['lid_slope_source'] == (1 if depth else 0)
+    row.update(lid_slope_source=1, lid_slope_applied=0.025, lid_slope_guard=2)
+    row.update(AragogRunner._build_helpfile_output(out, row, t_end=125.0))
+    assert row['lid_F_predicted'] == pytest.approx(1.875 if depth else 0.0, rel=1e-12)
+    assert row['lid_slope_source'] == (1 if depth else 0)
+    assert row['lid_slope_applied'] == pytest.approx(0.025 if depth else 0.0)
+    assert row['lid_slope_guard'] == (2 if depth else 0)
 
 
 @pytest.mark.parametrize('follows', [False, True])
