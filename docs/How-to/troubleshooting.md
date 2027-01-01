@@ -173,7 +173,7 @@ version that wrote it.
 A missing required column stops the restart unless the reader defines a default.
 The reader fills missing diagnostic columns, selected restart fields and columns for solid trapping, the lid seal and condensates with zero.
 For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, a zero discards the history before the restart.
-Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them.
+Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them. `desiccated` also takes `-1`; the restart then checks whether the planet still has volatiles.
 Once it can read the table, PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 
 Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.

@@ -1226,8 +1226,13 @@ class Proteus:
             )
             log.info('')
 
-            # The check can differ at this row: without an atmosphere the mass threshold is lower.
-            self.desiccated = self.hf_row.get('desiccated') == 1.0
+            # A recorded flag (0 or 1) stands: without an atmosphere the mass threshold is lower,
+            # so the check can differ at this row. A row without a record gets the check.
+            recorded = self.hf_row.get('desiccated')
+            if recorded in (0.0, 1.0):
+                self.desiccated = recorded == 1.0
+            else:
+                self.desiccated = check_desiccation(self.config, self.hf_row)
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.

@@ -1050,7 +1050,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
-        # zero is a planet with volatiles, which the next step checks
+        # read as -1, no record: the resume checks the gas of its row
         'desiccated',
         # outcomes of the solves: zero is no record
         'interior_converged',
@@ -1128,6 +1128,10 @@ ESCAPE_NOT_EVALUATED_KEYS = frozenset(
         'esc_T_wind',
     }
 )
+
+
+# Columns that a resumed run reads as -1, no record, when its helpfile predates them.
+UNRECORDED_FILL_KEYS = ESCAPE_NOT_EVALUATED_KEYS | {'desiccated'}
 
 
 def GetHelpfileKeys():
@@ -1462,7 +1466,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
-    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; -1 in a row from before this column; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
     keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 
@@ -2243,15 +2247,15 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     if fillable:
         log.warning(
             'Helpfile predates %d column(s) in the current schema, and they are read '
-            'as zero for the rest of this run, except the escape diagnostics %s, read '
-            'as -1 (not evaluated): %s. Zero is exact for a column that resets every '
+            'as zero for the rest of this run, except %s, read '
+            'as -1 (no record): %s. Zero is exact for a column that resets every '
             'step. For one that accumulates, any history from before this column '
             'existed is not recoverable.',
             len(fillable),
-            ', '.join(sorted(ESCAPE_NOT_EVALUATED_KEYS)),
+            ', '.join(sorted(UNRECORDED_FILL_KEYS)),
             ', '.join(sorted(fillable)),
         )
-        fill = {k: -1.0 if k in ESCAPE_NOT_EVALUATED_KEYS else 0.0 for k in fillable}
+        fill = {k: -1.0 if k in UNRECORDED_FILL_KEYS else 0.0 for k in fillable}
         filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
         hf_all = pd.concat([hf_all, filled], axis=1)
 

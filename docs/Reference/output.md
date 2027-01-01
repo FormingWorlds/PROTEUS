@@ -960,7 +960,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `desiccated` | `1` | 1 if the planet was desiccated in the step, else 0; a resumed run starts from it | `proteus.py` | always | main loop |
+| `desiccated` | `1` | 1 if the planet was desiccated in the step, else 0; -1 in a row from before this column; a resumed run starts from it | `proteus.py` | always | main loop |
 | `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
 | `outgas_converged` | `1` | outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/wrapper.py`<br>`utils/solve_outcomes.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope" | utils |
 

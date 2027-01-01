@@ -218,7 +218,7 @@ The mass belongs to no species. So it adds no gas, trapping does not bury it whe
 
 The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass at or below the mass threshold, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
 
-**After a resume.** Without an atmosphere the mass threshold is lower, so the check can give another result for the last row than it gave in the run. A resumed run therefore does not repeat it. It reads the state from the column `desiccated` of the last row.
+**After a resume.** Without an atmosphere the mass threshold is lower, so the check can give another result for the last row than it gave in the run. A resumed run therefore does not repeat it. It reads the state from the column `desiccated` of the last row. A helpfile from before this column has no record of the state. Its rows read as -1, and for such a row the resumed run does the check.
 
 **Why the check counts the floor.** Where the floor removes a large share of the lost mass, a check without it refuses desiccation and the run goes on.
 
