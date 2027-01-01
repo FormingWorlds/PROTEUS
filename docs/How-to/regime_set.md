@@ -86,6 +86,11 @@ that meets either condition.
   fraction still exceeds 0.01. Use this row even if the planet needs
   more time to solidify.
 
+Case 26 loses its thin atmosphere in about 35 yr. Its input therefore sets
+`params.stop.time.minimum` to 1 yr. With the default of 1000 yr, PROTEUS
+would [hold back the pressure stop](../Explanations/coupling_loop.md#set-the-limit-below-the-escape-stop)
+and continue almost without an atmosphere.
+
 For 24 and 25, the inputs use the larger of the fluid Roche limit for an Earth analogue
 and twice the largest stellar radius on the [MORS track](../Reference/config/star_orbit.md)
 with `tracks = "spada"` from 10 Myr to 5 Gyr.

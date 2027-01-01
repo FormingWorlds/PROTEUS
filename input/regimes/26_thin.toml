@@ -151,6 +151,7 @@ T_exo = 1000.0
 
 [params.stop.time]
 maximum = 5000000000.0
+minimum = 1.0
 
 [params.stop.solid]
 enabled = false
