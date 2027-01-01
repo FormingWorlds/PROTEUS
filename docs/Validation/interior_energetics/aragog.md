@@ -2,12 +2,13 @@
 
 ## What this page checks
 
-This page checks 3 results of the Aragog interior solver: the heat flux out of the core, the rows that a run writes while the base of the mantle freezes, and the radiogenic power of the mantle.
+This page checks 4 results of the Aragog interior solver: the buoyancy of partly molten rock, the heat flux out of the core, the rows that a run writes while the base of the mantle freezes, and the radiogenic power of the mantle.
 If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
 
-The first 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
+The [buoyancy case](#buoyancy-of-partly-molten-rock) checks that Aragog computes the law that the config selects.
+4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
 The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
-The next case checks the [extra rows](#extra-rows-while-the-lowest-mantle-cell-freezes) at the melt levels of the lowest cell.
+Another case checks the [extra rows](#extra-rows-while-the-lowest-mantle-cell-freezes) at the melt levels of the lowest cell.
 The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
 Each case compares the code with a physical requirement, a reference run or published values.
 The test details give the tolerance and the command to repeat the check.
@@ -20,26 +21,6 @@ Aragog requires this choice for `core_bc = "energy_balance"` and `core_bc = "gra
 The same field selects the SPIDER mixing length (`-mixing_length 1` for `nearest`, 2 for `constant`).
 For either solver, a change at resume requires `interior_energetics.aragog.allow_resume_law_change = true`.
 This permission does not override the restriction on the Aragog core boundary.
-
-### Buoyancy of partly molten rock
-
-Use `mush_buoyancy = "mean"` in `[interior_energetics.aragog]` to compare with SPIDER or continue a run that omits this field.
-This default uses the mean of the solidus and liquidus temperatures in the heat capacity for convection.
-Use `"local"` when the buoyancy must follow the [specific volume of the mixture](../../Explanations/model.md#buoyancy-of-partly-molten-rock).
-It requires Aragog with this option and the phase tables.
-Either choice works with or without the temperature limit on separation heat.
-
-??? info "Test details"
-    The first test reads both laws from TOML and checks the buoyancy coefficient at a melt fraction of 0.25.
-    The test tables give temperature proportional to entropy at fixed pressure.
-    The solid and melt densities are 4500 and 4050 kg/m³.
-    The test applies Aragog's positive map to the thermal expansivity before it compares the results.
-    The NumPy and JAX values must agree with the selected law to a relative tolerance of `1e-10`.
-    The second test checks that a change on resume requires explicit permission.
-
-    ```console
-    pytest tests/interior_energetics/test_aragog_rheology_settings.py::test_mush_buoyancy_from_toml_to_adiabat tests/interior_energetics/test_resume_laws.py::test_mush_buoyancy_and_contact_law_resume_independently
-    ```
 
 ### Separation heat
 
@@ -90,6 +71,40 @@ The table lists the 6 `reference_pinned` tests on this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
 | `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps` | The same run with steps of 12 yr and no melt levels | 0.7 Earth masses with 32 melt levels: the time of each later level within 1 %, the first level in the step of 12 yr in which the cell starts to freeze (0.1 % of the time beyond each end is allowed), and the mean heat flux out of the core between 2 levels within 2 %. | 2026-12-28 |
 | `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth` | McDonough et al. (2020)[^cite-mcdonough2020] Table 3; Ruedas (2017)[^cite-ruedas2017] Table 2 | Radiogenic power at 5 ages from 0.1 to 4.5 billion years: within 2 % of the published budget and within 0.3 % of the hand calculation. | 2026-12-24 |
+
+## Buoyancy of partly molten rock
+
+**Why this check exists.**
+The value of `mush_buoyancy` must reach both the NumPy and the JAX path of Aragog.
+If it does not, convection in partly molten rock uses another law than the selected one.
+
+**What it tests.**
+PROTEUS reads each [law](../../Explanations/model.md#buoyancy-of-partly-molten-rock) from a TOML file and builds the Aragog phase properties on small test tables, with and without the temperature limit on separation heat.
+In these tables, temperature is proportional to entropy at fixed pressure, and the solid and melt densities are 4500 and 4050 kg/m³.
+At a melt mass fraction of 0.25, the buoyancy coefficient $\alpha T/c_p$ (kg K/J) must follow the selected law.
+Here $\alpha$ is the thermal expansivity (1/K), $T$ the temperature (K) and $c_p$ the heat capacity for convection (J/kg/K).
+A second test checks that a change of the law on resume needs explicit permission.
+
+**How we know the right answer.**
+The phase densities of the test tables are constant, so each law follows by hand from the densities of melt and solid.
+At this state the 2 laws differ by more than 1 %.
+Aragog compares the laws themselves with [differences of tabulated volumes](https://proteus-framework.org/aragog/Validation/mush_buoyancy.html).
+
+**Why it matters.**
+The buoyancy sets how much heat convection carries through partly molten rock.
+
+**Known limit.**
+The first test needs an editable install of an Aragog with `mush_buoyancy`. Without it, pytest skips its 4 cases and only the resume test runs.
+
+??? info "Test details"
+    - Reference: both laws by hand from the phase densities of the test tables. The expected $\alpha$ passes through the function that Aragog uses to keep it positive.
+    - Tolerance: relative `1e-10` for the NumPy and the JAX value.
+    - Test ids: `tests/interior_energetics/test_aragog_rheology_settings.py::test_mush_buoyancy_from_toml_to_adiabat` and, for the resume, `tests/interior_energetics/test_resume_laws.py::test_mush_buoyancy_and_temperature_limit_resume_independently`.
+
+    ```console
+    pytest tests/interior_energetics/test_aragog_rheology_settings.py::test_mush_buoyancy_from_toml_to_adiabat \
+        tests/interior_energetics/test_resume_laws.py::test_mush_buoyancy_and_temperature_limit_resume_independently
+    ```
 
 ## The constant length keeps the heat flux out of the core on every mesh
 

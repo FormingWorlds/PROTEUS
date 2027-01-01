@@ -131,16 +131,32 @@ Config section: `[interior_energetics]`. Reference: [Interior configuration](../
 
 ### Buoyancy of partly molten rock
 
-How does a change in melt fraction affect convection?
-At a given pressure, a parcel becomes lighter as it melts if the melt is less dense than the crystals.
-The density change sets the buoyancy of the parcel and affects how much heat it carries.
+How does melting change the buoyancy of mantle rock?
+At a given pressure, a parcel of partly molten rock becomes lighter as it melts if the melt is less dense than the crystals.
+This density change drives the parcel and affects how much heat convection carries.
+The setting `mush_buoyancy` in `[interior_energetics.aragog]` selects how Aragog computes it.
 
 Aragog mixes the specific volumes (volume per unit mass) of melt and crystals in proportion to their mass fractions.
-With `mush_buoyancy = "local"`, Aragog uses the density change that follows from this mixture and the temperature of the cell.
-The default, `"mean"`, approximates the density change with the difference between the densities of the two phases.
-It uses the mean of the solidus and liquidus temperatures in the heat capacity for convection.
-Both choices retain the smooth transition to the properties of pure melt and solid rock.
+The two choices differ in the density change and in the temperature that enters the heat capacity for convection.
+They also change the adiabatic temperature gradient.
+
+- `"mean"` (default) approximates the density change with the difference between the densities of melt and crystals. It uses the mean of the solidus (where melting starts) and the liquidus (where the last crystal melts).
+- `"local"` uses the density change that follows from the mixture, and the temperature of the cell.
+
+With both choices, the properties change smoothly to those of pure melt and of solid rock.
+
+Limits:
+
+- `"local"` needs `interior_energetics.module = "aragog"` and `const_properties = false`. Otherwise the config does not load.
+- `"local"` needs an Aragog with this option. Without it the run stops at setup.
+- A resumed run [keeps the choice](../How-to/troubleshooting.md#resume-stops-on-a-separation-law) unless `allow_resume_law_change = true`.
+- Where the melt is denser than the crystals, both choices use a thermal expansivity close to zero, not a negative one.
+- Use `"mean"` to compare with SPIDER or to continue a run that omits this field.
+- Both choices work with or without the [temperature limit on separation heat](#heat-transfer-by-melt-and-crystals).
+
 The [Earth example](../Tutorials/earth_analogue.md#compare-the-buoyancy-laws) shows how to select the law.
+
+**Where this is checked.** [Buoyancy in the Aragog solver](../Validation/interior_energetics/aragog.md#buoyancy-of-partly-molten-rock).
 
 **Where this is checked.** [Buoyancy in the Aragog solver](../Validation/interior_energetics/aragog.md#buoyancy-of-partly-molten-rock).
 

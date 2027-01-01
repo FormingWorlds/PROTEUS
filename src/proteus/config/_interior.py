@@ -294,6 +294,18 @@ def _check_aragog_rheology_module(interior) -> None:
         )
 
 
+def _check_aragog_mush_buoyancy(interior) -> None:
+    """The local buoyancy law needs the Aragog module and its phase tables."""
+    if interior.aragog.mush_buoyancy == 'local' and (
+        interior.module != 'aragog' or interior.const_properties
+    ):
+        raise ValueError(
+            "interior_energetics.aragog.mush_buoyancy = 'local' requires module = 'aragog' "
+            f'and const_properties = false, got module = {interior.module!r} and '
+            f'const_properties = {interior.const_properties!r}'
+        )
+
+
 def _check_aragog_mixing_length(interior) -> None:
     """Aragog requires constant mixing length for the energy_balance and gradient core conditions."""
     if (
@@ -696,9 +708,10 @@ class Aragog:
     takes the melt viscosity whatever this setting."""
     mush_buoyancy: str = field(default='mean', validator=in_(('mean', 'local')))
     """Buoyancy of partly molten rock in convection and the adiabatic gradient.
-    'mean' uses the mean of the solidus and liquidus temperatures in the heat capacity.
-    'local' uses the cell temperature and the density derivative of the mixture.
-    It requires Aragog with this option and const_properties = false."""
+    'mean' uses the mean of the solidus and liquidus temperatures in the heat capacity for
+    convection. 'local' uses the cell temperature and the density derivative of the mixture;
+    it requires Aragog with this option and const_properties = false. The heat capacity that
+    stores energy is the same in both."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
@@ -733,7 +746,7 @@ class Aragog:
     it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty
     interior table without melt_viscosity means 'constant'. An Aragog table without
     separation_subcell or separation_follows_temperature gives false for each absent option.
-    An absent mush_buoyancy means 'mean'. An absent or empty table leaves these laws
+    An Aragog record without mush_buoyancy means 'mean'. An absent or empty table leaves these laws
     unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records
     false in init_coupler.toml."""
     solver_method: str = field(
@@ -1653,14 +1666,7 @@ class Interior:
 
         _check_top_cell_dt_rel_dT_pair(self.aragog)
         _check_aragog_top_cell_dt_limit_surface_bc(self)
-        if self.aragog.mush_buoyancy == 'local' and (
-            self.module != 'aragog' or self.const_properties
-        ):
-            raise ValueError(
-                "interior_energetics.aragog.mush_buoyancy = 'local' requires module = 'aragog' "
-                f'and const_properties = false, got module = {self.module!r} and '
-                f'const_properties = {self.const_properties!r}'
-            )
+        _check_aragog_mush_buoyancy(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
         _check_aragog_mixing_length(self)

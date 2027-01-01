@@ -122,9 +122,9 @@ The test checks that the full column reaches the surface at 0.0001 bar. A row ju
 
 ### Compare the buoyancy laws
 
-The example uses the default [buoyancy of partly molten rock](../Explanations/model.md#buoyancy-of-partly-molten-rock).
-To isolate the effect of the local law, make a second input file from the same example.
-Use an Aragog version that supports `mush_buoyancy`.
+The example uses the default [buoyancy of partly molten rock](../Explanations/model.md#buoyancy-of-partly-molten-rock), `"mean"`.
+To isolate the effect of the `"local"` law, make a second input file from the same example.
+Run this Python code in the PROTEUS directory. It writes a config file with its own output directory.
 
 ```python
 from pathlib import Path
@@ -137,12 +137,14 @@ config["interior_energetics"]["aragog"]["mush_buoyancy"] = "local"
 Path("tutorial_earth_local.toml").write_text(tomlkit.dumps(config))
 ```
 
+Start the second run. If the installed Aragog does not support `mush_buoyancy`, the run stops at setup.
+
 ```console
 proteus start -c tutorial_earth_local.toml
 ```
 
-Compare `Phi_global` at the same model age (`Time`, in years) in the two `runtime_helpfile.csv` files.
-Choose an age when the mantle still contains both melt and crystals.
+Compare the column `Phi_global` (the melt fraction of the mantle) in `output/tutorial_earth/runtime_helpfile.csv` and `output/tutorial_earth_local/runtime_helpfile.csv`.
+Read both at the same model time (`Time`, in years), when the mantle still holds both melt and crystals.
 
 ### Choose the direction of separation heat
 

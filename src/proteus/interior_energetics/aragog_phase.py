@@ -199,7 +199,7 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
 
 
 def _mush_kwargs(mode: str, constructor: type) -> dict[str, str]:
-    """Pass the selected law to Aragog or require its implicit mean law."""
+    """Return the law as a keyword; an Aragog without the option allows only 'mean'."""
     if 'mush_buoyancy' in inspect.signature(constructor).parameters:
         return {'mush_buoyancy': mode}
     if mode == 'local':
@@ -379,7 +379,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
 
 
 class BuoyancyMismatchError(RuntimeError):
-    """A built aragog solver uses a different buoyancy law than the config."""
+    """The installed or built aragog cannot use, or does not use, a configured buoyancy law."""
 
 
 def check_solver_buoyancy(
