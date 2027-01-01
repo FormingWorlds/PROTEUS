@@ -286,6 +286,7 @@ def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
     check_solver_buoyancy(config, solver=solver, jax_params=params)
     assert params.mush_buoyancy == mode
     assert params.separation_follows_temperature is limited
+    assert solver.parameters.energy.separation_follows_temperature is limited
     node = solver.state.phase_basic
     fraction = 0.25
     pressure = np.ravel(node.pressure)
