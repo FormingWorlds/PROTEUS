@@ -399,8 +399,14 @@ For each pass, copy the case's `sha` from the collector report. The
 workflow checks each commit against the request before upload.
 Use lower case for `PASS`, `REVIEW` and `FAIL`. Report a `TIMEOUT` as
 `fail` and an absent result as `missing`. A measurement alone gives no
-verdict. Only `pass` clears a case, including a known failure.
-The report does not block a merge.
+verdict. The report does not block a merge.
+
+The report job turns red for every verdict other than `pass`. The known
+failures are the exception. Their list is `known_failures` in
+`.github/workflows/regime-set.yml`. A `fail` of a case on this list leaves
+the job green, and the summary shows it as `fail (known failure)`. If such
+a case gives `pass`, the job turns red and the summary says
+`remove it from the list of known failures`.
 
 ### Select the weekly reference
 

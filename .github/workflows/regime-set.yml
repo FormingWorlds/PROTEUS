@@ -76,13 +76,25 @@ jobs:
               raise ValueError('Case commit differs from the request')
           Path('results.json').write_text(json.dumps(reply, allow_nan=False))
           output = os.environ.get('REGIME_SUMMARY', os.environ['GITHUB_STEP_SUMMARY'])
+          known = {
+              'fail': 'fail (known failure)',
+              'pass': 'pass: remove it from the list of known failures',
+          }
+          flagged = []
           with open(output, 'a') as summary:
               print('Regimes on', reply['sha'], file=summary)
               print('\n| Case | Result |\n|---|---|', file=summary)
               for case in sorted(results):
-                  print('|', case, '|', results[case]['verdict'], '|', file=summary)
-          if any(r['verdict'] != 'pass' for r in results.values()):
-              Path('attention').touch()
+                  text = verdict = results[case]['verdict']
+                  expected = 'pass'
+                  if case in request['known_failures']:
+                      text, expected = known.get(verdict, verdict), 'fail'
+                  row = f'| {case} | {text} |'
+                  print(row, file=summary)
+                  if verdict != expected:
+                      flagged.append(row)
+          if flagged:
+              Path('attention').write_text('\n'.join(flagged) + '\n')
       - name: Require a commit for every pass
         shell: python
         run: |
@@ -101,4 +113,4 @@ jobs:
           path: results.json
           retention-days: 28
       - name: Flag incomplete or changed cases
-        run: test ! -f attention
+        run: if test -f attention; then cat attention; exit 1; fi
