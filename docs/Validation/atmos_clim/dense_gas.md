@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks how AGNI, the atmosphere model, treats light in dense gas with the options `dense_scattering` and `refraction` ([what they do](../../Explanations/model.md#scattering-and-refraction-in-dense-gas)). Dense gas scatters a different amount of light per kilogram than thin gas, often much less, and its refractive index is larger than 1. We compare the code with published equations of state, a simulation of molecules, and exact solutions for light in gas. If this part is wrong, the heat loss `F_atm` of a deep atmosphere and its cooling time are wrong. Each case says why it exists, what it tests, how we know the answer and why it matters. Its "Test details" box holds the reference, the tolerance and the command.
+This page checks how AGNI, the atmosphere model, treats light in dense gas with the options `dense_scattering` and `refraction` ([what they do](../../Explanations/model.md#scattering-and-refraction-in-dense-gas)). Dense gas scatters a different amount of light per kilogram than thin gas, often much less, and its refractive index is larger than 1. We compare the code with published equations of state, a simulation of molecules, exact solutions for light in gas, and another program. If this part is wrong, the heat loss `F_atm` of a deep atmosphere and its cooling time are wrong. Each case says why it exists, what it tests, how we know the answer and why it matters. Its "Test details" box holds the reference, the tolerance and the command.
 
 ## Source under test
 `light_factors` and `volume_structure` in the AGNI module `fluid` (`src/phys/fluid.jl`), used by `radtrans!` in `src/energy/radtrans.jl`, with the options `agni.dense_scattering` and `agni.refraction` that `init_agni_atmos` in `src/proteus/atmos_clim/agni.py` hands over
@@ -102,6 +102,8 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
 | 800 K | -15 % (400 bar) | +10 % (8,000 bar) |
 | 900 to 1,200 K | -4 % | +7 % |
 
+**Effect on the heat loss.** It is small, because so much gas lies above these layers. We took fixed temperatures with 650 to 800 K at 400 bar and gave steam the values of the reference in place of the law. In pure steam, in N$_2$ and in SO$_2$ with 15 % steam, and in 2 mixtures with more steam, the net heat flow at the top changes by 0.02 W m$^{-2}$ or less, and at any level by less than 0.1 W m$^{-2}$.
+
 ![Structure factor of steam against pressure at 700 to 1000 K, with reference values](../../assets/validation/atmos_clim_dense_gas_steam.svg#only-light){ width="80%" }
 ![Structure factor of steam against pressure at 700 to 1000 K, with reference values](../../assets/validation/atmos_clim_dense_gas_steam_dark.svg#only-dark){ width="80%" }
 
@@ -178,6 +180,40 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
     - Tolerance: between the squared refractive indices of the 2 layers, plus or minus 0.5 %.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_the_heat_flow_through_thick_gas_grows_with_the_index`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_the_heat_flow_through_thick_gas_grows_with_the_index --validation-plots`
+    - Last compared: 1 January 2027.
+
+## Heat loss of 2 whole atmospheres against another program
+
+**Why this check exists.** The cases above test the parts one by one. This one tests what they give together: the heat loss of an atmosphere with the density law, the light and the convection in place.
+
+**What it tests.** Two atmospheres have 50,000 bar of gas above a ground at 3000 K, one of pure N$_2$ and one of pure CO. No starlight falls on them. We calculated the heat loss of each one 3 times: without CO scattering, with the scattering of thin gas, and with both options.
+
+**How we know the right answer.** A second program did the same calculation with its own density law, its own light transfer and its own solver. Both programs used the same pressures and the same file of absorption data. Each result was ready before the other one was seen. We compare how many times larger the heat loss is with both options than in the first row of the table. The limit was set to 15 % before the comparison.
+
+**Why it matters.** This ratio says how much the scattering changes the cooling of a planet.
+
+| Heat loss [kW m$^{-2}$] | N$_2$, AGNI | N$_2$, second program | CO, AGNI | CO, second program |
+|---|---:|---:|---:|---:|
+| Without the options, CO does not scatter | 146.6 | 155.2 | 1,452 | 1,531 |
+| Without the options, CO scatters | 146.6 | 155.2 | 151.3 | 169.2 |
+| With both options | 309.4 | 314.3 | 237.2 | 259.1 |
+| With both options, divided by the first row | 2.110 | 2.025 | 0.1634 | 0.1692 |
+
+The ratio of AGNI is 4.2 % larger for N$_2$ and 3.5 % smaller for CO.
+
+**How to read the table.** N$_2$ with both options scatters less light back, so the atmosphere loses more heat. CO scatters much light, so it loses much less heat as soon as the scattering of CO counts. Dense CO scatters less than thin CO, so the options raise the heat loss again.
+
+**Limits.**
+
+- Both programs take the absorption from the same file, so an error in this file stays hidden.
+- The second program follows the light in 12 directions, AGNI in 2. With 2 directions the second program gives 1 to 6 % less heat loss, and its ratios are 2.003 and 0.1625.
+- No data reach the deepest layers. Of the 50 layers, the density of the second program is extrapolated in the lowest 8 in N$_2$ and in the lowest 17 in CO.
+
+??? info "Comparison details"
+    - Reference: a second program with its own density law, radiative transfer and solver.
+    - Tolerance: 15 % for the ratio in the last row.
+    - No test repeats this case, because AGNI needs several starts and hours to solve such an atmosphere.
+    - Setup: gravity 10 m s$^{-2}$, radius of the ground 10,000 km, albedo of the ground 0.1, 50 layers, Proudspire spectral file with 64 bands.
     - Last compared: 1 January 2027.
 
 ## Checks of the code
