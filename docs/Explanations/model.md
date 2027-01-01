@@ -138,15 +138,15 @@ The setting `mush_buoyancy` in `[interior_energetics.aragog]` selects how Aragog
 
 Aragog mixes the specific volumes (volume per unit mass) of melt and crystals in proportion to their mass fractions.
 The two laws differ in the density change and in the temperature that enters the heat capacity for convection.
-So their adiabatic temperature gradients differ too. Conduction uses the same heat capacity in both.
+So their adiabatic temperature gradients differ too, also in conduction. The part of the conductive flux that follows the entropy gradient uses the same heat capacity in both.
 
 - `"mean"` (default) approximates the density change with the difference between the densities of melt and crystals. It takes the mean of the solidus temperature (where melting starts) and the liquidus temperature (where the last crystal melts) in the heat capacity for convection.
 - `"local"` uses the density change that follows from the mixture, and the temperature of the cell.
 
 With both laws, the properties change smoothly to those of pure melt and of solid rock.
-Where the melt is denser than the crystals, convection uses a thermal expansivity close to zero. The adiabat that conduction uses then cools with depth, the opposite of the usual case.
+Where the melt is denser than the crystals, convection uses a thermal expansivity close to zero. The adiabatic temperature profile that conduction uses then cools with depth, while it usually warms with depth.
 Both laws work with or without the [temperature limit on separation heat](#heat-transfer-by-melt-and-crystals).
-Use `"mean"` to compare with SPIDER or to continue a run whose record lacks this field.
+Use `"mean"` to compare with SPIDER or to continue a run whose `init_coupler.toml` lacks this field.
 
 Limits:
 
@@ -160,14 +160,22 @@ The [Earth example](../Tutorials/earth_analogue.md#compare-the-buoyancy-laws) sh
 
 ### How much the buoyancy law changes
 
-At the same entropy, both laws give the same melt fraction, density and heat content.
-What differs is how strongly a parcel rises.
-In the [model comparisons of Aragog](https://proteus-framework.org/aragog/Explanations/mush_buoyancy.html#what-the-choice-changes), at 1 to 120 GPa, the buoyancy with `"local"` is 15 to 35 % larger than with `"mean"` at 5 % melt, and 11 to 23 % smaller at 90 % melt.
+How much does `"local"` change the buoyancy and the cooling time?
+At the same pressure and entropy, both laws give the same melt fraction, density and heat content.
+The choice changes how strongly a parcel rises, and the adiabatic temperature gradient.
+
+The size of the change depends on the melt fraction and on the tables of rock properties.
+With the tables of the runs below, at 1 to 120 GPa, the buoyancy coefficient (thermal expansivity times temperature, divided by heat capacity) with `"local"` is:
+
+- 15 to 35 % larger than with `"mean"` at 5 % melt;
+- 11 to 23 % smaller at 90 % melt.
+
+The [Aragog page on this law](https://proteus-framework.org/aragog/Explanations/mush_buoyancy.html#what-the-choice-changes) gives the formula, and an example with other tables.
 
 The effect on the cooling time depends on what limits the heat loss:
 
-- **No atmosphere (grey surface flux).** The mantle limits the heat loss once it is nearly solid. With `"local"`, a planet of 1 Earth mass reaches 5 % melt 1.4 % earlier and 3 % melt 5.8 % earlier. The time to reach 10 % melt does not change.
-- **An atmosphere that limits the heat loss.** For planets of about 0.7 and 8 Earth masses, the runs resolve no change in the time to reach 5 % or 2 % melt. The time between their output rows limits the change to between -1.2 % and +0.8 %.
+- **No atmosphere (grey surface flux).** The mantle limits the heat loss once it is nearly solid. With `"local"`, a planet of 1 Earth mass reaches 5 % melt 1.4 % earlier and 3 % melt 5.8 % earlier. The largest change is 8.7 % earlier, near 4 % melt. The time to reach 10 % melt changes by less than 0.1 %.
+- **An atmosphere that limits the heat loss.** For planets of about 0.7 and 8 Earth masses, the runs resolve no change in the time to reach 5 % or 2 % melt. The time between their output rows sets this limit: a change between 1.2 % earlier and 0.8 % later stays possible. Near 8.5 % melt, the smaller planet is up to 2.2 % earlier.
 
 ### Heat transfer by melt and crystals
 

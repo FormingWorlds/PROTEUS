@@ -710,8 +710,8 @@ class Aragog:
     """Buoyancy of partly molten rock in convection and the adiabatic gradient.
     'mean' uses the mean of the solidus and liquidus temperatures in the heat capacity for
     convection. 'local' uses the cell temperature and the density derivative of the mixture;
-    it requires Aragog with this option and const_properties = false. The heat capacity that
-    conduction uses is the same in both."""
+    it requires Aragog with this option and const_properties = false. The heat capacity in
+    the entropy-gradient term of conduction is the same in both."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
