@@ -6627,27 +6627,98 @@ def test_the_main_loop_latches_desiccation_and_switches_to_run_desiccated(tmp_pa
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ('stored', 'latch'), [(1.0, True), (0.0, False), (np.nan, False), (None, False)], ids=str
-)
+@pytest.mark.parametrize(('stored', 'latch'), [(1.0, True), (0.0, False)])
 def test_resume_takes_the_desiccated_latch_from_the_last_row(tmp_path, stored, latch):
-    """start(resume=True) sets the desiccated flag from the column of the last row alone, not from
-    an earlier row. An unreadable value, or a helpfile without the column, starts a planet with
-    volatiles, which the next step checks again."""
+    """start(resume=True) sets the desiccated flag from the column of the last row, not from an
+    earlier row and not from the check, which can differ at a row without an atmosphere."""
     from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV
 
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_resume_checkpoint_df().astype({'desiccated': float})
     hf['desiccated'] = [float(not latch)] * (len(hf) - 1) + [stored]
-    csv = WriteHelpfileToCSV(str(tmp_path), hf)
-    if stored is None:  # the helpfile of a run that had no such column
-        hf.drop(columns='desiccated').to_csv(csv, index=False, sep='\t')
+    WriteHelpfileToCSV(str(tmp_path), hf)
+    p.desiccated = not latch
+    check = MagicMock(return_value=not latch)
+    _resume_with_patches(
+        p,
+        ReadHelpfileFromCSV(str(tmp_path)),
+        patch('proteus.outgas.wrapper.check_desiccation', check),
+    )
+    assert p.desiccated is latch
+    assert check.call_count == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rewritten', [False, True], ids=['older', 'rewritten'])
+@pytest.mark.parametrize(
+    ('h_kg', 'latch'), [(0.0, True), (1.0e20, False)], ids=['empty', 'gas']
+)
+def test_resume_checks_the_gas_of_a_helpfile_without_the_desiccated_column(
+    tmp_path, h_kg, latch, rewritten
+):
+    """An older helpfile does not say whether the planet lost its volatiles, so the real check
+    decides on its last row: an empty planet (P_surf = 0, all masses 0) resumes as desiccated,
+    one with 1e20 kg of H in its gas does not. A resumed run writes the file again with the
+    column; a row from before it still gets the check."""
+    from helpers import PROTEUS_ROOT
+
+    from proteus.config import read_config_object
+    from proteus.outgas.wrapper import check_desiccation
+    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    real = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    p.config.outgas, p.config.params.stop.escape = real.outgas, real.params.stop.escape
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    hf = _make_resume_checkpoint_df()
+    hf[['H_kg_total', 'H_kg_atm', 'M_atm']] = h_kg
+    hf['P_surf'] = h_kg * 9.81 / (4.0 * np.pi * 6.371e6**2) / 1.0e5  # bar
+    hf.drop(columns='desiccated').to_csv(
+        tmp_path / 'runtime_helpfile.csv', index=False, sep='\t'
+    )
+    if rewritten:
+        WriteHelpfileToCSV(str(tmp_path), ReadHelpfileFromCSV(str(tmp_path)))
     p.desiccated = not latch
     rows = ReadHelpfileFromCSV(str(tmp_path))
     assert len(rows) == len(hf) and 'desiccated' in rows
-    _resume_with_patches(p, rows)
+    _resume_with_patches(
+        p, rows, patch('proteus.outgas.wrapper.check_desiccation', check_desiccation)
+    )
     assert p.desiccated is latch
+
+
+@pytest.mark.unit
+def test_resume_checks_the_gas_for_every_stored_flag_that_is_no_record(tmp_path):
+    """Only 0 and 1 are a record of the desiccated state. For every other stored number, -1, NaN
+    and the infinities included, the resumed run takes the answer of the check."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    asked = []
+
+    @settings(max_examples=20, deadline=None, derandomize=True)
+    @given(stored=st.floats() | st.sampled_from([0.0, 1.0]), answer=st.booleans())
+    @example(stored=-1.0, answer=True)
+    @example(stored=float('nan'), answer=True)
+    @example(stored=float('inf'), answer=True)
+    @example(stored=1.0, answer=False)
+    @example(stored=0.0, answer=True)
+    def resume(stored, answer):
+        hf = _make_resume_checkpoint_df().astype({'desiccated': float})
+        hf.loc[hf.index[-1], 'desiccated'] = stored
+        check = MagicMock(return_value=answer)
+        _resume_with_patches(p, hf, patch('proteus.outgas.wrapper.check_desiccation', check))
+        recorded = stored in (0.0, 1.0)
+        assert p.desiccated is (stored == 1.0 if recorded else answer)
+        assert check.call_count == (0 if recorded else 1)
+        asked.append(recorded)
+
+    resume()
+    assert set(asked) == {True, False}
 
 
 # CALLIOPE's species masses sum to this multiple of its element masses.
