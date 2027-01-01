@@ -901,6 +901,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     switches = {'separation_subcell', 'separation_follows_temperature'} & phase_fields
     for name in switches:  # only in some Aragog versions
         setattr(ie.aragog, name, True)
+    has_mush = 'mush_buoyancy' in phase_fields  # only in some Aragog versions
+    if has_mush:
+        ie.aragog.mush_buoyancy = 'local'
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
         kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
@@ -996,6 +999,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     for name in switches:
         assert getattr(energy, name) is getattr(jax_params, name) is True
     handled |= switches
+    if has_mush:
+        assert (mixed.mush_buoyancy, jax_params.mush_buoyancy) == ('local', 'local')
+        handled |= {'mush_buoyancy'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []
