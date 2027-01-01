@@ -93,6 +93,7 @@ def test_regime_input(path):
     if case == 26:
         assert cfg.escape.zephyrus.scheme == 'dispatcher'
         assert stop.escape.enabled
+        assert stop.time.enabled and stop.time.minimum == pytest.approx(1.0)
 
 
 def track():
@@ -188,7 +189,10 @@ def test_thin_atmosphere_ends_at_the_stop_pressure(tmp_path):
         suite.case_text(SimpleNamespace(short=False, positive=False), 26, CASES[26])
     )
     model = SimpleNamespace(
-        config=read_config_object(path), directories={'output': tmp_path}, lockfile=path
+        config=read_config_object(path),
+        directories={'output': tmp_path},
+        lockfile=path,
+        finished_prev=False,
     )
     rows = track().assign(
         Time=[0.0, 22.0, 29.45, 35.19, 39.61],
@@ -198,8 +202,9 @@ def test_thin_atmosphere_ends_at_the_stop_pressure(tmp_path):
     )
     ends = []
     for _, model.hf_row in rows.iterrows():
-        ends.append(check_termination(model))
-        if ends[-1]:
+        check_termination(model)
+        ends.append(model.finished_both)
+        if model.finished_both:
             break
     assert ends == [False, False, False, True]
     assert int((tmp_path / 'status').read_text().splitlines()[0]) == 15
