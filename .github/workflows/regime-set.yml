@@ -21,7 +21,7 @@ jobs:
           from pathlib import Path
 
           github = ['00', '05', '06', '16', '22', '23', '24', '25']
-          known_failures = ['19', '20', '26']
+          known_failures = ['19', '20']
           cases = {f'{i:02}' for i in range(27)}
           request = {
               'sha': os.environ['GITHUB_SHA'],

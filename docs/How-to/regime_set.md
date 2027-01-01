@@ -379,8 +379,10 @@ the additional variants separately. The workflow submits no simulations.
 | Host | Cases |
 |---|---|
 | GitHub Linux | 00, 05, 06, 16, 22 (IW-6), 23, 24, 25 |
-| Norma | 01, 02, 03, 04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 21 |
-| Norma, known failures | 19, 20, 26 |
+| Norma | 01, 02, 03, 04, 07, 08, 09, 10, 11, 12, 13, 14, 15, 17, 18, 21, 26 |
+| Norma, known failures | 19, 20 |
+
+For case 26, the reference pair measures scatter between two starts on the same day and cannot establish how much results vary between weeks.
 
 The controller is the external service or operator that reads the
 request and returns the case results. The repository does not supply
