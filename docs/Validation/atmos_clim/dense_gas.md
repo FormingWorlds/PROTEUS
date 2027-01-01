@@ -187,11 +187,11 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
 
 **Why this check exists.** The cases above test the parts one by one. This one tests what they give together: the heat loss of an atmosphere with the density law, the light and the convection in place.
 
-**What it tests.** Two atmospheres have 50,000 bar of gas above a ground at 3000 K, one of pure N$_2$ and one of pure CO. No starlight falls on them. We calculated the heat loss of each one 3 times: without CO scattering, with the scattering of thin gas, and with both options.
+**What it tests.** Two atmospheres have 50,000 bar of gas above a ground at 3000 K, one of pure N$_2$ and one of pure CO. No starlight falls on them. We calculated the heat loss of each one 3 times: without CO scattering, with the scattering of thin gas, and with both options. For N$_2$ the first 2 settings are the same, because the standard light scattering of AGNI already contains N$_2$.
 
 **How we know the right answer.** A second program did the same calculation with its own density law, its own light transfer and its own solver. Both programs used the same pressures and the same file of absorption data. Each result was ready before the other one was seen. We compare how many times larger the heat loss is with both options than in the first row of the table. The limit was set to 15 % before the comparison.
 
-**Why it matters.** This ratio says how much the scattering changes the cooling of a planet.
+**Why it matters.** This ratio says how much the scattering and the 2 options together change the cooling of a planet.
 
 | Heat loss [kW m$^{-2}$] | N$_2$, AGNI | N$_2$, second program | CO, AGNI | CO, second program |
 |---|---:|---:|---:|---:|
@@ -202,7 +202,7 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
 
 The ratio of AGNI is 4.2 % larger for N$_2$ and 3.5 % smaller for CO.
 
-**How to read the table.** N$_2$ with both options scatters less light back, so the atmosphere loses more heat. CO scatters much light, so it loses much less heat as soon as the scattering of CO counts. Dense CO scatters less than thin CO, so the options raise the heat loss again.
+**How to read the table.** N$_2$ scatters light in all 3 rows. With both options dense N$_2$ scatters less light back, and its refractive index raises the heat flow through thick layers, so the atmosphere loses 2.1 times the heat of the first row. CO scatters much light, so it loses about 10 times less heat as soon as the scattering of CO counts. The 2 options then raise the heat loss again, as in N$_2$. The last number of CO stays below 1, because its first row leaves out all scattering. The table does not show how much each option does alone.
 
 ![Heat loss of the 2 atmospheres with each setting, from AGNI and from the second program](../../assets/validation/atmos_clim_dense_gas_heat_loss.svg#only-light){ width="80%" }
 ![Heat loss of the 2 atmospheres with each setting, from AGNI and from the second program](../../assets/validation/atmos_clim_dense_gas_heat_loss_dark.svg#only-dark){ width="80%" }
@@ -217,10 +217,10 @@ The ratio of AGNI is 4.2 % larger for N$_2$ and 3.5 % smaller for CO.
 
 ??? info "Test details"
     - Reference: a second program with its own density law, radiative transfer and solver.
-    - Tolerance: 15 % for the ratio in the last row, 0.5 % for the net heat flow at all levels.
+    - Tolerance: 15 % for each heat loss and for the ratio in the last row, 0.5 % for the net heat flow at all levels. Without the options the heat loss must miss the value with both options by more than 30 %.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_heat_loss_agrees_with_the_second_program`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_heat_loss_agrees_with_the_second_program`
-    - AGNI needs several starts and hours to solve such an atmosphere. So the test sets the temperatures that AGNI found and calculates the heat flow again. The flow must be the same at every level, and the heat loss must give the ratio. The test repeats the heat losses of AGNI in the table to 0.2 % or better.
+    - AGNI needs several starts and hours to solve such an atmosphere. So the test sets the temperatures that AGNI found and calculates the heat flow again. The flow must be the same at every level. The test repeats the heat losses of AGNI in the table to 0.2 % or better.
     - Setup: gravity 10 m s$^{-2}$, radius of the ground 10,000 km, albedo of the ground 0.1, 50 layers, Proudspire spectral file with 64 bands.
     - Last compared: 1 January 2027.
 

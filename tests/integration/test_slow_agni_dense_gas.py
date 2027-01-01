@@ -463,10 +463,9 @@ def test_heat_loss_agrees_with_the_second_program(fluid, validation_plot):
     """A second program with its own density law, light transfer and solver calculated the heat
     loss of 50,000 bar of N2 and of CO above a ground at 3000 K. The test sets the temperatures
     that the solver of AGNI found for the same atmospheres. AGNI then gives a net flux that is the
-    same at every level, which is the heat loss. The heat loss with both options over the heat loss
-    of dilute gas without CO scattering agrees with the second program within 15 %. For N2 this
-    ratio is 2.0, and it would be 1 without the density law. For CO it is 0.17, and 0.10 when CO
-    scatters as dilute gas."""
+    same at every level, which is the heat loss. Each heat loss agrees with the second program
+    within 15 %, and so does the heat loss with both options over that of dilute gas without CO
+    scattering. Without the options AGNI misses the dense heat loss by more than 30 %."""
     with open(DATA / 'heat_loss.csv') as file:
         rows = list(csv.DictReader(line for line in file if not line.startswith('#')))
     second = {(r['gas'], r['law']): float(r['second_program_W_m2']) for r in rows}
@@ -484,10 +483,11 @@ def test_heat_loss_agrees_with_the_second_program(fluid, validation_plot):
             net = _net_flux(atmos, profiles[f'{gas}_{law}_K'])
         np.testing.assert_allclose(net, net[0], rtol=0.005)
         loss[gas, law] = net[0]
-    for gas, wrong in (('N2', 'dilute'), ('CO', 'gases')):
+        assert loss[gas, law] == pytest.approx(second[gas, law], rel=0.15)
+        assert law == 'dense' or abs(loss[gas, law] / second[gas, 'dense'] - 1) > 0.3
+    for gas in ('N2', 'CO'):
         ratio, other = (x[gas, 'dense'] / x[gas, 'dilute'] for x in (loss, second))
         assert ratio == pytest.approx(other, rel=0.15)
-        assert abs(loss[gas, wrong] / loss[gas, 'dilute'] / other - 1) > 0.3
     figure = lambda: _heat_loss_figure(loss, second)  # noqa: E731
     assert_legend_clear(figure())
     validation_plot(figure, 'atmos_clim_dense_gas_heat_loss')
