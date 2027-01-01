@@ -1006,15 +1006,15 @@ def test_solve_superliquidus_adiabat_missing_melting_curves_import_raises_runtim
     monkeypatch,
 ):
     """The Zalmoxis-structure liquidus_super adiabat (the structure solve's
-    CMB temperature anchor) needs the zalmoxis melting_curves import for
-    paleos_liquidus; a missing import raises RuntimeError with a clear message.
+    CMB temperature anchor) needs the zalmoxis melting_curves import for the
+    liquidus; a missing import raises RuntimeError with a clear message.
     """
     import sys
     from types import SimpleNamespace
 
     from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
-    # Force the paleos_liquidus import to fail.
+    # Force the import of the melting curves to fail.
     monkeypatch.setitem(sys.modules, 'zalmoxis.melting_curves', None)
 
     config = SimpleNamespace(
@@ -1038,7 +1038,7 @@ def test_solve_superliquidus_adiabat_missing_melting_curves_import_raises_runtim
     # would have provided the curve. A regression that swallowed the import
     # error and silently fell back to the user fallback would not raise at all.
     msg = str(exc.value)
-    assert 'paleos_liquidus' in msg
+    assert 'zalmoxis.melting_curves' in msg
 
 
 def test_compute_initial_entropy_adiabatic_from_cmb_uses_provided_pcmb_no_fallback_warning(
@@ -1700,3 +1700,23 @@ def test_layer_snapshot_uses_the_file_after_the_redox_append(tmp_path, caplog):
     finish_snapshot(config, dirs, row['Time'], interior, row)
     assert interior.trap_snapshot is None
     assert str(path) in caplog.text
+
+
+@pytest.mark.parametrize('phase', ['solid', 'melt'])
+def test_eos_cache_reloads_after_a_mask_change(tmp_path, phase):
+    """A mask can change without any change to the phase properties."""
+    from proteus.interior_energetics.common import _cached_by_dir_stamp
+
+    cache = {}
+
+    def load():
+        """Return a distinct object on each table load."""
+        return _cached_by_dir_stamp(cache, str(tmp_path), lambda path: object())
+
+    legacy = load()
+    mask = tmp_path / f'valid_mask_{phase}.dat'
+    mask.write_text('1 1')
+    masked = load()
+    assert masked is not legacy and load() is masked
+    mask.write_text('0 1\n')
+    assert load() is not masked

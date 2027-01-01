@@ -10,11 +10,13 @@ the magma-ocean frame.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 
+from proteus.config._struct import Struct, Zalmoxis
 from proteus.interior_struct.common import (
     DRY_GRAVITY_WARN_SHARE,
     solvus_radius,
@@ -128,17 +130,18 @@ def test_stored_core_target_returns_a_mass_or_zero_and_refuses_the_rest():
 
 @pytest.mark.physics_invariant
 def test_stored_dissolved_target_returns_a_mass_or_zero_and_refuses_the_rest():
-    """The stored dissolved target is a mass: an absent key, None, and 0 read as 0 kg (a
-    dry mantle, another structure module), a positive value is returned to the last bit, and
-    NaN, an infinite value, and a negative value raise an error that names the column and the
-    value, so a corrupt row cannot move M_planet."""
+    """The stored dissolved target is a net mass: an absent key, None, and 0 read as 0 kg (a
+    dry mantle, another structure module), a finite value is returned to the last bit, below 0
+    as well (nitride weighs less than the O it replaces), and NaN and an infinite value raise
+    an error that names the column and the value, so a corrupt row cannot move M_planet."""
     assert stored_dissolved_target({}) == pytest.approx(0.0, abs=0.0)
     assert stored_dissolved_target({'M_dissolved_target': None}) == pytest.approx(0.0, abs=0.0)
     assert stored_dissolved_target({'M_dissolved_target': 0.0}) == pytest.approx(0.0, abs=0.0)
-    assert stored_dissolved_target({'M_dissolved_target': 4.29e21}) == pytest.approx(
-        4.29e21, rel=1e-15
-    )
-    for bad in (float('nan'), float('inf'), float('-inf'), -4.29e21, -1.0e-300):
+    for mass in (4.29e21, -1.0e21):
+        assert stored_dissolved_target({'M_dissolved_target': mass}) == pytest.approx(
+            mass, rel=1e-15
+        )
+    for bad in (float('nan'), float('inf'), float('-inf')):
         with pytest.raises(
             ValueError, match='M_dissolved_target is not a dissolved mass'
         ) as err:
@@ -146,11 +149,12 @@ def test_stored_dissolved_target_returns_a_mass_or_zero_and_refuses_the_rest():
         assert repr(bad) in str(err.value)
 
 
-def _structure(module, dry_mantle=True):
+def _structure(module, dry_mantle=True, mantle_eos='PALEOS:MgSiO3'):
     """Stub config exposing the structure module and the mantle of the Zalmoxis solve."""
     config = MagicMock()
     config.interior_struct.module = module
     config.interior_struct.zalmoxis.dry_mantle = dry_mantle
+    config.interior_struct.zalmoxis.mantle_eos = mantle_eos
     return config
 
 
@@ -189,6 +193,33 @@ def test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles(
     assert 'times' not in caplog.text
     # Only the Zalmoxis structure has a wet option to name.
     assert ('dry_mantle = false' in caplog.text) is (warns and module == 'zalmoxis')
+
+
+@pytest.mark.parametrize(
+    ('mantle_eos', 'can_be_wet'),
+    [
+        ('WolfBower2018:MgSiO3', True),
+        ('PALEOS-2phase:MgSiO3', True),
+        ('PALEOS:H2O', False),
+        ('Analytic:MgFeSiO3', False),
+        ('PALEOS:MgSiO3:0.9 + PALEOS:H2O:0.1', False),
+        ('PALEOS:MgSiO3:0.5 + WolfBower2018:MgSiO3:0.5', False),
+    ],
+)
+def test_the_dry_gravity_warning_names_the_wet_option_only_where_it_loads(
+    mantle_eos, can_be_wet, caplog
+):
+    """The warning advises ``dry_mantle = false`` exactly for the mantles that the config
+    accepts with it. For each other mantle it still gives the share and the direction."""
+    wet = Zalmoxis(mantle_eos=mantle_eos, dry_mantle=False)
+    with nullcontext() if can_be_wet else pytest.raises(ValueError, match='needs 1 component'):
+        Struct(module='zalmoxis', zalmoxis=wet)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        config = _structure('zalmoxis', mantle_eos=mantle_eos)
+        assert warn_dry_gravity(config, _melt_row(0.0041)) is True
+    assert '0.41 % of M_int' in caplog.text
+    assert 'gravity and P_surf are too high' in caplog.text
+    assert ('dry_mantle = false' in caplog.text) is can_be_wet
 
 
 def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_sealed_melt():

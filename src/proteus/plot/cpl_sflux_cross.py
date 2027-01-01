@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import glob
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -9,8 +8,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from cmcrameri import cm
 
+from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
-from proteus.utils.helper import find_nearest, natural_sort
+from proteus.utils.helper import find_nearest, spectrum_files
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -62,8 +62,7 @@ def plot_sflux_cross(
         wl_targets = [1.0, 12.0, 50.0, 121.0, 200.0, 400.0, 500.0, 2000.0]
 
     # Find and sort files
-    files = glob.glob(output_dir + '/data/*.sflux')
-    files = natural_sort(files)
+    files = [f for f in spectrum_files(output_dir + '/data') if f[0] >= 0]  # not the star today
 
     if len(files) <= 1:
         log.info('Skipping plot_sflux_cross (a single spectrum has no time evolution)')
@@ -72,28 +71,8 @@ def plot_sflux_cross(
     log.info('Plot stellar flux (crossection)')
 
     # Arrays for storing data over time
-    time_t = []
-    wave_t = []
-    flux_t = []
-    for f in files:
-        # Load data
-        X = np.loadtxt(f, skiprows=1, delimiter='\t').T
-
-        # Parse data
-        time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:
-            continue
-        wave = X[0]
-        flux = X[1]
-
-        # Save data
-        time_t.append(time)
-        wave_t.append(wave)
-        flux_t.append(flux)
-
-    time_t = np.array(time_t)
-    wave_t = np.array(wave_t)
-    flux_t = np.array(flux_t)
+    time_t = [time for time, _ in files]
+    spectra = [read_spectrum(path) for _, path in files]
 
     # Create figure
     fig, ax = plt.subplots(1, 1)
@@ -109,23 +88,19 @@ def plot_sflux_cross(
     vmax = max(time_t[-1], vmin + 1.0)
     ax.set_xlim([vmin, vmax])
 
-    # Find indices for wavelength bins
-    wl_iarr = []
-    wl_varr = []
-    for w in wl_targets:
-        wl_v, wl_i = find_nearest(wave, w)
-        wl_iarr.append(wl_i)
-        wl_varr.append(wl_v)
-    N = len(wl_iarr)
+    # Flux of each file at the wavelengths of the last one that are nearest to the targets
+    wl_varr = [find_nearest(spectra[-1][0], w)[0] for w in wl_targets]
+    flux_t = np.array([np.interp(wl_varr, *s, left=np.nan, right=np.nan) for s in spectra])
+    N = len(wl_varr)
 
     # Load modern spectrum
     if modern_age > 0:
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
-        X = np.loadtxt(modern_fpath, skiprows=2).T
+        fl_modern = np.interp(wl_varr, *read_spectrum(modern_fpath), left=np.nan, right=np.nan)
 
     # Plot bins over time
     for i in range(N):
-        fl = flux_t.T[wl_iarr[i]]
+        fl = flux_t[:, i]
         c = cm.oleron(1.0 * i / N)
         lbl = '%d' % max(1, round(wl_varr[i]))
 
@@ -135,7 +110,7 @@ def plot_sflux_cross(
         if modern_age > 0:
             ax.scatter(
                 modern_age,
-                X[1][wl_iarr[i]],
+                fl_modern[i],
                 marker='o',
                 color=c,
                 s=40,

@@ -64,7 +64,7 @@ The code checks each `_kg_trapped` mass before and after the layer step against 
 
 ## Returns, escape and desiccation
 
-Every mass the record returns to the melt, by a remelting node, by pore melt that drains back to the ocean or by mixing of the mush with the ocean ([Mixing of the mush with the ocean](../Explanations/outgas.md#mixing-of-the-mush-with-the-ocean)), is written to `trap_kg_returned`, also on a step that buries more than it returns. Mixing counts per mush layer, so a layer that gives volatiles off adds to it while another takes up more, and a layer with no liquid neighbour adds exactly 0 kg. The drainage return is the flux of each species out of the tops of the open mush layers, summed over the sub-steps (`Drainage.left`), not the difference of the stores before and after, so a sealed or held mush returns exactly 0 kg. On a step with a return, the escape floor is off and a desiccated planet is checked again. The floor empties an element whose reachable mass falls below `outgas.mass_thresh`; on a step that resupplies the melt it would delete the return whenever the return is small, so the result would depend on how many steps the return takes. A remelt and a drainage return resupply the melt alike, so the floor is off for both. `trap_branch = 7` marks a net return by remelting nodes, as a diagnostic only.
+Every mass the record returns to the melt, by a remelting node, by pore melt that drains back to the ocean or by mixing of the mush with the ocean ([Mixing of the mush with the ocean](../Explanations/outgas.md#mixing-of-the-mush-with-the-ocean)), is written to `trap_kg_returned`, also on a step that buries more than it returns. Mixing counts per mush layer, so a layer that gives volatiles off adds to it while another takes up more, and a layer with no liquid neighbour adds exactly 0 kg. The drainage return is the flux of each species out of the tops of the open mush layers, summed over the sub-steps (`Drainage.left`), not the difference of the stores before and after, so a sealed or held mush returns exactly 0 kg. On a step with a return, the escape floor is off and a desiccated planet is checked again. The floor empties an element whose reachable mass falls below the [mass threshold](../Explanations/outgas.md#terms-used-on-this-page); on a step that resupplies the melt it would delete the return whenever the return is small, so the result would depend on how many steps the return takes. A remelt and a drainage return resupply the melt alike, so the floor is off for both. `trap_branch = 7` marks a net return by remelting nodes, as a diagnostic only.
 
 ## Remelting node by node
 
@@ -72,7 +72,15 @@ A node that becomes liquid again returns everything trapped at it to the melt, a
 
 ## The ocean melt the chemistry sees
 
-A layer step writes `trap_Phi_ocean` together with its count of mush nodes, `trap_n_mush`. Each iteration of the layer scheme sets both to 0 before it steps, so an iteration that takes no layer step, as in the initialisation stage, leaves 0 in both. A row with 0 in both leaves `Phi_global` to the solve, as on a fresh row. A value of 0 with mush nodes means that all the melt is in the mush, and the solve then dissolves nothing.
+A layer step writes `trap_Phi_ocean` together with its count of mush nodes, `trap_n_mush`. Each iteration of the layer scheme sets both to 0 before it steps, so an iteration that takes no layer step, as in the initialisation stage, leaves 0 in both. A row with 0 in both leaves `Phi_global` to the solve, as on a fresh row. A value of 0 with mush nodes means that all the melt is in the mush, and the solve then dissolves nothing. If no gas holds the oxygen budget of such a row, the exchange ends and `gas_melt_exchange_ended` is 1 ([When the last melt is gone](../Explanations/melt_oxygen.md#last-melt)).
+
+## The end of the exchange
+
+Escape runs before the chemistry, so on the step that ends the exchange it has already taken gas from the melt too. PROTEUS repeats the escape of this step on the atmosphere alone. The dissolved mass of the last ocean stays in the columns of the melt (`H2O_kg_liquid` and so on).
+
+This mass is the part of the last ocean that the step does not bury in the mush, so it depends on the mesh and on the step. In 4 test planets with 40 mantle nodes it was at most 1.1 % of any of H, C, N and S. With 20 nodes and a step that froze an ocean of 2.8 % of the mantle at once, it was up to 7 % of the nitrogen and sulfur.
+
+A giant impact that leaves the mantle solid can strip gas from such a planet. It lowers the element masses of the gas (`H_kg_atm` and so on). The pressures and the masses of the species keep their values until the next chemistry solve.
 
 ## Resume, mesh changes and missing profiles
 

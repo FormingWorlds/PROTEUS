@@ -19,11 +19,18 @@ from __future__ import annotations
 
 import inspect
 import logging
+import os
+import shutil
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
+from proteus.interior_energetics.common import (
+    EOS_MASK_FILES,
+)
 from proteus.interior_struct.zalmoxis import (
     compute_structure_mass_desync,
     dissolved_h2_mass,
@@ -198,15 +205,14 @@ def test_write_spider_mesh_file(tmp_path):
 
 
 @pytest.mark.unit
-def test_zalmoxis_config_with_ice_layer():
-    """Config dict includes ice_layer when ice_layer_eos is set."""
+def test_zalmoxis_config_holds_the_core_and_the_mantle():
+    """The EOS dict that Zalmoxis gets holds the configured core and mantle and no other layer."""
     from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
 
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = 'Seager2007:water'
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'isothermal'
@@ -219,39 +225,11 @@ def test_zalmoxis_config_with_ice_layer():
     }
 
     result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' in result['layer_eos_config']
-    assert result['layer_eos_config']['ice_layer'] == 'Seager2007:water'
-
-
-@pytest.mark.unit
-def test_zalmoxis_config_no_ice_layer():
-    """Config dict omits ice_layer when ice_layer_eos is empty."""
-    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
-
-    config = MagicMock()
-    config.planet.mass_tot = 1.0
-    config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
-    config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
-    config.interior_struct.core_frac = 0.325
-    config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
-    config.planet.temperature_mode = 'isothermal'
-    config.planet.tsurf_init = 300
-    config.planet.tcenter_init = 5000
-    config.interior_struct.zalmoxis.num_levels = 200
-
-    hf_row = {
-        f'{e}_kg_total': 0 for e in ('H', 'O', 'C', 'N', 'S', 'Si', 'Mg', 'Fe', 'Na', 'He')
+    assert result['layer_eos_config'] == {
+        'core': 'Seager2007:iron',
+        'mantle': 'Seager2007:silicate',
     }
-
-    result = load_zalmoxis_configuration(config, hf_row)
-    assert 'ice_layer' not in result['layer_eos_config']
-    # Discrimination: the core + mantle layers must still be present. A
-    # regression that dropped ALL layers when ice_layer_eos was None would
-    # still satisfy the absence check above but break the downstream EOS
-    # dispatch.
-    assert 'core' in result['layer_eos_config']
-    assert 'mantle' in result['layer_eos_config']
+    assert result['core_mass_fraction'] == pytest.approx(0.325, rel=1e-12)
 
 
 def _liquidus_super_config():
@@ -260,7 +238,6 @@ def _liquidus_super_config():
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS-2phase:MgSiO3'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.planet.temperature_mode = 'liquidus_super'
@@ -883,13 +860,13 @@ def _paleos_registry(tmp_path, missing: str = '') -> dict:
     }
 
 
-def _require_config(mantle_eos, *, resume=False, ice=None):
+def _require_config(mantle_eos, *, resume=False):
     """Mock config for require_paleos_tables with a PALEOS iron core."""
     config = MagicMock()
     config.interior_struct.module = 'zalmoxis'
     config.interior_struct.melting_dir = 'Monteux-600'
     zc = config.interior_struct.zalmoxis
-    zc.core_eos, zc.mantle_eos, zc.ice_layer_eos = 'PALEOS:iron', mantle_eos, ice
+    zc.core_eos, zc.mantle_eos = 'PALEOS:iron', mantle_eos
     zc.mushy_zone_factor, zc.dry_mantle = 0.8, True
     config.interior_energetics.module = 'aragog'
     config.planet.temperature_mode = 'adiabatic'
@@ -1108,14 +1085,15 @@ def test_a_removed_paleos_api_table_is_built_again(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
 def test_require_paleos_tables_stops_an_offline_run(tmp_path, monkeypatch, missing):
-    """An offline fresh run stops before any solve on an absent core, ice-layer or pair
-    table and names it; with every table present it passes."""
+    """An offline fresh run stops before any solve on an absent core, dissolved-volatile or
+    pair table and names it; with every table present it passes."""
     from proteus.interior_struct import zalmoxis as zmod
 
     monkeypatch.setattr(
         zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path, missing)
     )
-    config = _require_config('PALEOS:MgSiO3', ice='PALEOS:H2O')
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.dry_mantle = False
     with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=f'{missing}.dat'):
         zmod.require_paleos_tables(config, str(tmp_path))
     (tmp_path / f'{missing}.dat').write_text('eos table stub')
@@ -1589,7 +1567,7 @@ def test_check_eos_files_single_key_core_checked_for_non_core_role(tmp_path):
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
         check_zalmoxis_eos_files({'mantle': 'Seager2007:iron'}, registry)
     with pytest.raises(RuntimeError, match='seager_iron.txt'):
-        check_zalmoxis_eos_files({'ice_layer': 'Seager2007:iron'}, registry)
+        check_zalmoxis_eos_files({'volatiles': 'Seager2007:iron'}, registry)
 
 
 def _volatile_config(dry_mantle: bool):
@@ -1603,7 +1581,6 @@ def _volatile_config(dry_mantle: bool):
     config.planet.mass_tot = 1.0
     config.interior_struct.zalmoxis.core_eos = 'Seager2007:iron'
     config.interior_struct.zalmoxis.mantle_eos = 'Seager2007:silicate'
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.core_frac = 0.325
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = dry_mantle
@@ -1789,7 +1766,6 @@ def test_a_resume_keeps_a_stored_or_dry_dissolved_target(dry_mantle, stored, cap
 def test_a_resumed_row_gives_the_zalmoxis_target_rock_anchor_plus_volatile_change(tmp_path):
     """After restore_accretion_state, the real Zalmoxis target is the configured
     mass plus the accreted rock plus the stored volatile change, less volatiles."""
-    from types import SimpleNamespace
 
     from proteus.accretion.wrapper import restore_accretion_state
     from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
@@ -2213,7 +2189,6 @@ def _gate_config(mantle_eos: str):
     config.interior_struct.core_heatcap = 450.0
     config.interior_struct.zalmoxis.core_eos = 'PALEOS:iron'
     config.interior_struct.zalmoxis.mantle_eos = mantle_eos
-    config.interior_struct.zalmoxis.ice_layer_eos = None
     config.interior_struct.zalmoxis.mantle_mass_fraction = 0.0
     config.interior_struct.zalmoxis.dry_mantle = True
     config.interior_struct.zalmoxis.global_miscibility = False
@@ -2265,7 +2240,6 @@ def _plausible_model_results(n: int = 60) -> dict:
         'temperature': temperature,
         'mass_enclosed': mass_enclosed,
         'cmb_mass': float(mass_enclosed[cmb_index]),
-        'core_mantle_mass': float(mass_enclosed[cmb_index]),
         'converged': True,
         'converged_pressure': True,
         'converged_density': True,
@@ -2315,6 +2289,8 @@ def _run_gate_solver(
     config_edit=None,
     density_cache=None,
     core_table=None,
+    batch_density=None,
+    **solver_args,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
 
@@ -2364,6 +2340,11 @@ def _run_gate_solver(
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
     core_table : tuple or None, optional
         ``core_temperature_arrays`` of the solve.
+    batch_density : callable or None, optional
+        Mantle density [kg/m^3] in the melt share of a wet mantle, with the arguments of
+        ``calculate_mixed_density_batch``; the default is the offset fake.
+    **solver_args
+        Further arguments of ``zalmoxis_solver``.
     """
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
@@ -2413,6 +2394,11 @@ def _run_gate_solver(
         # _fake_density at the same (P, T).
         return _fake_density(P, mats, None, T, sol, liq) + _MIXED_DENSITY_OFFSET
 
+    def _fake_mixed_density_batch(P, T, *args, **kwargs):
+        if batch_density is not None:
+            return batch_density(P, T, *args, **kwargs)
+        return np.array([_fake_mixed_density(p, t, *args) for p, t in zip(P, T)])
+
     with (
         patch.object(
             zalmoxis_wrapper,
@@ -2430,6 +2416,7 @@ def _run_gate_solver(
             'zalmoxis.mixing.calculate_mixed_density',
             side_effect=mixed_side_effect or _fake_mixed_density,
         ) as mixed_mock,
+        patch('zalmoxis.mixing.calculate_mixed_density_batch', _fake_mixed_density_batch),
     ):
         cmb_radius, mesh_file = zalmoxis_wrapper.zalmoxis_solver(
             config,
@@ -2439,9 +2426,35 @@ def _run_gate_solver(
             temperature_function=tf,
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_table,
+            **solver_args,
         )
 
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
+
+
+@pytest.mark.parametrize('mantle_eos', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
+def test_a_mantle_without_its_melting_curves_stops_before_the_solve(
+    tmp_path, monkeypatch, mantle_eos
+):
+    """Without ``melting_dir`` these mantles have no density, so the solve cannot converge. The
+    run stops before it and names the setting; with the setting the same solve runs."""
+    from proteus.interior_energetics.common import MissingMeltingCurveError
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    monkeypatch.setattr(zalmoxis_wrapper, 'check_zalmoxis_eos_files', lambda *a: None)
+
+    def solve(melting_dir):
+        def edit(config):
+            config.interior_struct.melting_dir = melting_dir
+
+        return _run_gate_solver(
+            tmp_path, monkeypatch, mantle_eos, None, None, config_edit=edit
+        )[0]
+
+    with pytest.raises(MissingMeltingCurveError, match='melting_dir is not set') as exc:
+        solve(None)
+    assert repr(mantle_eos) in str(exc.value)
+    assert solve('Monteux-600').call_count == 1
 
 
 @pytest.mark.physics_invariant
@@ -2552,7 +2565,7 @@ def test_a_core_mass_above_every_node_stops_the_structure_solve(tmp_path, monkey
     than the mantle fraction) leaves no node for the CMB and raises with both masses."""
     model = _plausible_model_results()
     top = float(model['mass_enclosed'][-1])
-    model['cmb_mass'] = model['core_mantle_mass'] = top * (1.0 + 1e-3)
+    model['cmb_mass'] = top * (1.0 + 1e-3)
     with pytest.raises(RuntimeError, match='no node reaches the core mass') as err:
         _run_gate_solver(
             tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
@@ -2566,7 +2579,7 @@ def _with_core_arrays(model, frac, node=55):
     at ``frac`` of that cell in radius, pressure and gravity. Returns the CMB point (r, P, g)."""
     r, m, P, g = (model[k] for k in ('radii', 'mass_enclosed', 'pressure', 'gravity'))
     cmb_mass = float(m[node - 1] + frac * (m[node] - m[node - 1]))
-    model['cmb_mass'] = model['core_mantle_mass'] = cmb_mass
+    model['cmb_mass'] = cmb_mass
     point = tuple(float(a[node - 1] + frac * (a[node] - a[node - 1])) for a in (r, P, g))
     model['core'] = {
         'r': np.r_[r[:node], point[0]],
@@ -2997,23 +3010,29 @@ def test_a_result_without_the_core_table_flags_stops_a_solve_with_a_table(
 
 
 @pytest.mark.unit
-def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch):
-    """The accepted retry result gets the same core table check as a converged primary: a core
-    0.2 of the table range beyond it raises at the final check."""
-    first = _table_model()
+@pytest.mark.parametrize('converged', [True, False])
+def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch, converged):
+    """The relaxed retry gets the same core table check as the primary: a core 0.2 of the table
+    range beyond it raises the error that allows a second core table, also when Zalmoxis refused
+    the result for this excess and reports it as not converged."""
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+
+    first, retry = _table_model(), _table_model(0.2)
     first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    retry.update(converged=converged)
     seen = _spy_excess(monkeypatch)
-    with pytest.raises(RuntimeError, match='core temperature table range'):
+    with pytest.raises(CoreTableRangeError, match='core temperature table range') as exc:
         _run_gate_solver(
             tmp_path,
             monkeypatch,
             'Seager2007:silicate',
             None,
             None,
-            main_results=[first, _table_model(0.2)],
+            main_results=[first, retry],
             core_table=_CORE_TABLE,
         )
     assert [r['core_T_max_excess'] for r in seen] == [0.0, 0.2]
+    assert exc.value.structure['P_cmb'] == pytest.approx(retry['core']['P'][-1], rel=1e-15)
 
 
 @pytest.mark.unit
@@ -3078,6 +3097,15 @@ def test_a_result_refused_for_the_core_table_stops_without_the_relaxed_retry(
             core_table=_CORE_TABLE,
         )
     assert '0.25 of the core temperature table' in str(exc.value)  # the excess of the result
+    # The error holds the core of the refused result, for a second core table
+    core = model['core']
+    assert exc.value.structure == {
+        'M_core': pytest.approx(model['cmb_mass'], rel=1e-15),
+        'R_core': pytest.approx(core['r'][-1], rel=1e-15),
+        'P_cmb': pytest.approx(core['P'][-1], rel=1e-15),
+        'P_center': pytest.approx(model['pressure'][0], rel=1e-15),
+    }
+    assert exc.value.structure['P_center'] > exc.value.structure['P_cmb'] > 0.0
 
 
 @pytest.mark.unit
@@ -3478,9 +3506,11 @@ def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path,
     # through the bare EOS dispatch.
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
-    assert rho_mock.call_count == cmb_index
-    for call in mixed_mock.call_args_list:
+    # The mocked mantle has another mass than the target, so a second solve spreads the water.
+    assert main_mock.call_count == 2
+    assert mixed_mock.call_count == 2 * (n - cmb_index)
+    assert rho_mock.call_count == 2 * cmb_index
+    for call in mixed_mock.call_args_list[n - cmb_index :]:
         assert call.kwargs['volatile_profile'] is kwargs['volatile_profile']
         # The blend evaluates the extended mantle mixture, so the
         # dissolved species is available to the per-shell fractions.
@@ -3534,11 +3564,10 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
             return float(t_arr[0])
         return float(np.interp(r, r_arr, t_arr))
 
-    calls = {'n': 0}
+    P_cmb = model_for_arrays['core']['P'][-1]
 
     def _nan_first_blend(P, T, mixture, mats, sol, liq, interp, **kwargs):
-        calls['n'] += 1
-        if calls['n'] == 1:
+        if P == P_cmb:  # the base of the mantle, in each solve
             return float('nan')
         return 3300.0 + 2.0e-8 * float(P) - 0.1 * (float(T) - 3000.0) + _MIXED_DENSITY_OFFSET
 
@@ -3560,7 +3589,7 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
 
     n = len(model_results['radii'])
     cmb_index = n // 3
-    assert mixed_mock.call_count == n - cmb_index
+    assert mixed_mock.call_count == main_mock.call_count * (n - cmb_index)
 
     data = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
     rho_column = data[:, 2]
@@ -3577,6 +3606,430 @@ def test_wet_rebuild_falls_back_to_solver_density_on_non_finite_blend(tmp_path, 
     # Discrimination: the solver density and the blended fake differ by
     # far more than the tolerances above at the poisoned node.
     assert abs(solver_rho_cmb - rho_blend_next) > 0.5 * _MIXED_DENSITY_OFFSET
+
+
+def _mantle_scaled(factor: float) -> dict:
+    """``_plausible_model_results`` with the mantle mass scaled by ``factor``."""
+    model = _plausible_model_results()
+    core, m = model['cmb_mass'], model['mass_enclosed']
+    model['mass_enclosed'] = np.where(m > core, core + factor * (m - core), m)
+    return model
+
+
+def _run_wet(
+    tmp_path, monkeypatch, main_results, mantle_T=None, function_T=None, row=None, **kwargs
+):
+    """Wet solve on the mocked structures; returns the main mock and the row.
+
+    The row books 8e22 kg of water in 4e24 kg of melt and 1e22 kg in 1e24 kg of solid; ``row``
+    replaces fields of it. The melting curves are 4000 and 5000 K. ``mantle_T`` [K] is the
+    mantle temperature that is handed over, ``function_T`` that of the function where it is
+    another one; without them the mantle is partly molten.
+    """
+    r_arr, t_arr = _cooled_mantle_arrays(main_results[0])
+    if mantle_T is not None:
+        t_arr = np.full_like(t_arr, mantle_T)
+    main_mock, _, _, hf_row, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: function_T or float(np.interp(r, r_arr, t_arr)),
+        main_results=main_results,
+        dry_mantle=False,
+        hf_extra={
+            'M_mantle_liquid': 4.0e24,
+            'M_mantle_solid': 1.0e24,
+            'H2O_kg_liquid': 8.0e22,
+            'H2O_kg_solid': 1.0e22,
+        }
+        | (row or {}),
+        **kwargs,
+    )
+    return main_mock, hf_row
+
+
+def _water_fractions(main_mock, call=-1):
+    """Water mass fractions of melt and solid [1] that a solve took."""
+    profile = main_mock.call_args_list[call].kwargs['volatile_profile']
+    return profile.w_liquid['PALEOS:H2O'], profile.w_solid['PALEOS:H2O']
+
+
+@pytest.mark.physics_invariant
+def test_a_solve_that_misses_the_booked_water_runs_again_with_its_own_melt(
+    tmp_path, monkeypatch
+):
+    """The mocked mantle differs from the target mass, so the first solve misses the booked water.
+    The second takes the mantle mass and the melt share that the first found: on the same shells
+    its fractions integrate to 8e22 kg in the melt and 1e22 kg in the solid."""
+    model = _plausible_model_results()
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model, model])
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    base = len(model['core']['m']) - 1
+    temperature = np.interp(model['radii'][base:], r_arr, t_arr)
+    phi = np.clip((temperature - 4000.0) / 1000.0, 0.0, 1.0)
+
+    def held(call):
+        w_melt, w_solid = _water_fractions(main_mock, call)
+        phases = np.array([phi * w_melt, (1.0 - phi) * w_solid])
+        return np.trapezoid(phases, x=model['mass_enclosed'][base:], axis=1)
+
+    assert main_mock.call_count == 2
+    assert held(1) == pytest.approx([8.0e22, 1.0e22], rel=1e-3)
+    assert np.max(np.abs(held(0) - [8.0e22, 1.0e22])) > 0.01 * 9.0e22
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('use_jax', 'viable'),
+    [(True, True), (True, False), (False, True)],
+    ids=['jax', 'jax_falls_back', 'numpy'],
+)
+def test_a_thin_melt_layer_holds_the_water_in_its_own_mass(
+    tmp_path, monkeypatch, use_jax, viable
+):
+    """A melt sheet inside the outer cell, 4 % of its thickness, between 2 levels and between 2
+    steps of the first grid. Its water, 5e20 kg, makes it lighter than the solid, so its mass
+    depends on the fractions of the solve. Each accepted structure, and the first solve of the
+    next update with the structure file, holds the water in the mass of this sheet. The
+    temperature is that of the source that Zalmoxis takes, the arrays with use_jax also where it
+    falls back to numpy; the other source is solid everywhere."""
+    from zalmoxis.mixing import parse_layer_components
+
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+    from proteus.utils.constants import const_G
+
+    monkeypatch.setattr(zalmoxis_wrapper, '_volatile_profile_jax_viable', lambda *a: viable)
+
+    model = _plausible_model_results()
+    r, mass = model['radii'], model['mass_enclosed']
+    # The structure file gives the enclosed masses by the gravity
+    core = model['core']
+    model['gravity'] = const_G * mass / np.maximum(r, 1.0) ** 2
+    core['g'] = const_G * core['m'] / np.maximum(core['r'], 1.0) ** 2
+    base, top = r[-1] - np.array([0.49, 0.45]) * (r[-1] - r[-2])
+    grid = np.array([r[20], base - 1.0, base, top, top + 1.0, r[-1]])
+    T, solid_T = np.array([3e3, 3e3, 8e3, 8e3, 3e3, 3e3]), np.full(6, 3000.0)
+    row = {'M_mantle_liquid': 1.0e23, 'M_mantle_solid': 4.0e24}
+    row |= {'H2O_kg_liquid': 5.0e20, 'H2O_kg_solid': 0.0}
+    calls = []
+
+    def melt_density(w_melt):
+        return 4000.0 * (1.0 - 2.5 * w_melt)
+
+    def density(P, T, *args, **kwargs):
+        solves = zalmoxis_wrapper.main.call_args_list
+        w_melt = kwargs['volatile_profile'].w_liquid['PALEOS:H2O']
+        calls.append((args, kwargs, len(solves), w_melt))
+        return np.where(T > 4500.0, melt_density(w_melt), 4000.0)
+
+    def solve():
+        calls.clear()
+        return _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'PALEOS-2phase:MgSiO3',
+            (grid, T if use_jax else solid_T),
+            lambda x, P: float(np.interp(x, grid, solid_T if use_jax else T)),
+            main_results=[model] * 4,
+            dry_mantle=False,
+            hf_extra=row,
+            use_jax=use_jax,
+            batch_density=density,
+        )
+
+    def sheet_mass(w_melt):
+        melt = melt_density(w_melt) * (top**3 - base**3)
+        solid = 4000.0 * (r[-1] ** 3 - r[-2] ** 3 - top**3 + base**3)
+        return (mass[-1] - mass[-2]) * melt / (melt + solid)
+
+    main_mock, _, _, hf_row, *_ = solve()
+    w_melt = _water_fractions(main_mock)[0]
+    assert 0.02 < w_melt < 0.3 and main_mock.call_count > 1
+    assert w_melt * sheet_mass(w_melt) == pytest.approx(5.0e20, rel=0.011)
+
+    # The density is that of the solve: its mixture, its curves and its mass fractions
+    (config_params,), options = main_mock.call_args
+    profiles = [call.kwargs['volatile_profile'] for call in main_mock.call_args_list]
+    for (mixture, tables, *curves, _), kwargs, n_solves, _ in calls:
+        assert mixture == parse_layer_components(config_params['layer_eos_config']['mantle'])
+        assert 'PALEOS:H2O' in mixture.components and tables is options['material_dictionaries']
+        assert tuple(curves) == options['melting_curves_functions']
+        assert kwargs['volatile_profile'] is profiles[max(n_solves, 1) - 1]
+        assert kwargs['mushy_zone_factors'] == config_params['mushy_zone_factors']
+
+    # The next update: the first solve takes the sheet of the file, with the fractions of the row
+    main_mock, *_ = solve()
+    w_row = calls[0][-1]
+    assert calls[0][2] == 0 and w_row == pytest.approx(5.0e20 / 1.0e23, rel=1e-9)
+    target = hf_row['M_int_target'] - hf_row['M_core_target']
+    share = sheet_mass(w_row) / (mass[-1] - model['cmb_mass'])
+    assert _water_fractions(main_mock, 0)[0] * share * target == pytest.approx(5e20, rel=2e-3)
+
+
+def test_a_wet_start_without_a_profile_takes_the_temperature_of_the_solve(
+    tmp_path, monkeypatch
+):
+    """Without a handed-over temperature the first structure sets it. This one is molten above
+    4500 K at each level, so after the check the melt holds all the water."""
+    model = _plausible_model_results()
+    model['temperature'] = np.full_like(model['radii'], 8000.0)
+    row = {'M_mantle_liquid': 1.0e24, 'M_mantle_solid': 4.0e24, 'H2O_kg_liquid': 1.0e22}
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        None,
+        None,
+        main_results=[model] * 4,
+        dry_mantle=False,
+        hf_extra=row,
+    )
+    assert main_mock.call_count == 2  # the row alone has a melt share of 0.2
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert _water_fractions(main_mock)[0] * mantle == pytest.approx(1.0e22, rel=1e-9)
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf')])
+def test_a_solved_temperature_that_is_not_finite_is_refused(tmp_path, monkeypatch, bad):
+    """A level of the solved mantle without a temperature gives no melt share, also where the
+    handed-over profile is complete. With use_jax the levels take the profile instead."""
+    model = _plausible_model_results()
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
+    assert _water_fractions(main_mock)[0] > 0.0
+    model['temperature'] = np.array(model['temperature'], dtype=float)
+    model['temperature'][-5] = bad
+    with pytest.raises(RuntimeError, match='temperature of the structure is not finite'):
+        _run_wet(tmp_path, monkeypatch, [model] * 4, use_jax=False)
+
+
+@pytest.mark.physics_invariant
+def test_the_next_update_starts_with_the_melt_share_of_the_whole_mantle(tmp_path, monkeypatch):
+    """The levels of the structure file, at their pressure and the new temperature, give the melt
+    share that the first solve of the next update takes. The melt fraction varies with depth, so
+    another mantle mass or surface pressure gives another water fraction."""
+    from zalmoxis.mixing import compute_melt_fraction
+
+    model = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    r, P, rho, g, _ = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat').T
+    main_mock, row = _run_wet(tmp_path, monkeypatch, [model] * 4, real_melting_curves=True)
+    solidus, liquidus = main_mock.call_args_list[0].kwargs['melting_curves_functions']
+    x = np.linspace(r[0], r[-1], 5001)
+    T = np.interp(x, *_cooled_mantle_arrays(model))
+    phi = [compute_melt_fraction(*pt, solidus, liquidus) for pt in zip(np.interp(x, r, P), T)]
+    volume = np.diff(x**3) * np.interp(0.5 * (x[1:] + x[:-1]), r, rho)
+    inside = np.concatenate(([0.0], np.cumsum(volume)))
+    shells = np.diff(np.interp(inside, np.interp(r, x, inside), g * r**2))  # as the levels
+    share = np.average(np.add(phi[1:], phi[:-1]) / 2.0, weights=shells)
+    assert 0.1 < share < 0.9 and phi[-1] > 0.0
+    w_melt, w_solid = _water_fractions(main_mock, call=0)
+    mantle = row['M_int_target'] - row['M_core_target']
+    assert w_melt * share * mantle == pytest.approx(8.0e22, rel=2e-3)
+    assert w_solid * (1.0 - share) * mantle == pytest.approx(1.0e22, rel=2e-3)
+
+
+def test_a_new_solve_for_the_booked_water_takes_the_arguments_of_the_first(
+    tmp_path, monkeypatch
+):
+    """The new solve is for the same structure: only the phases that the first one found and the
+    count of the solves differ. Without the override it would take the mode of the config."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    spy = MagicMock(wraps=zalmoxis_wrapper.zalmoxis_solver)
+    monkeypatch.setattr(zalmoxis_wrapper, 'zalmoxis_solver', spy)
+    given = {'temperature_mode_override': 'isothermal', 'seed_boundary_temperatures': False}
+    _, row = _run_wet(tmp_path, monkeypatch, [_plausible_model_results()] * 2, **given)
+    first, second = (call.kwargs for call in spy.call_args_list)
+    found = second.keys() - first.keys()
+    assert found == {'found_phases', 'n_held_solve'}
+    assert first.items() >= given.items()
+    assert all(second.get(name) is value for name, value in first.items())
+    assert 'T_surf' not in row
+
+
+@pytest.mark.parametrize(
+    ('excess', 'solves'), [(0.0, 1), (0.009, 1), (-0.009, 1), (0.011, 2), (-0.011, 2)]
+)
+def test_a_new_solve_starts_above_1_percent_of_the_booked_water(
+    tmp_path, monkeypatch, excess, solves
+):
+    """A molten mantle whose mass is off the target by less than 1 % is accepted after 1 solve,
+    one that is off by more is solved again and then holds the 9e22 kg."""
+    molten = {'M_mantle_solid': 0.0, 'H2O_kg_liquid': 9.0e22, 'H2O_kg_solid': 0.0}
+    first = _plausible_model_results()
+    _, row = _run_wet(tmp_path, monkeypatch, [first] * 2, mantle_T=8000.0, row=molten)
+    target = row['M_int_target'] - row['M_core_target']
+    (tmp_path / 'data' / 'zalmoxis_output.dat').unlink()
+    model = _mantle_scaled(
+        (1.0 + excess) * target / (first['mass_enclosed'][-1] - first['cmb_mass'])
+    )
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 2, mantle_T=8000.0, row=molten)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert main_mock.call_count == solves
+    held = _water_fractions(main_mock)[0] * mantle / 9.0e22
+    assert held - 1.0 == pytest.approx(excess if solves == 1 else 0.0, abs=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_structure_that_never_holds_the_booked_water_is_refused(tmp_path, monkeypatch):
+    """Structures whose mantle mass alternates by a factor of 1.5 miss the booked water in each
+    solve; after 1 solve and 3 new ones the solver raises and writes no structure file."""
+    results = [_mantle_scaled(f) for f in (1.0, 1.5, 1.0, 1.5, 1.0)]
+    with pytest.raises(RuntimeError, match='booked volatile mass after 4 solves'):
+        _run_wet(tmp_path, monkeypatch, results)
+    assert (tmp_path / 'data' / 'zalmoxis_output.dat').stat().st_size == 0
+
+
+@pytest.mark.physics_invariant
+def test_the_core_temperature_does_not_melt_the_mantle(tmp_path, monkeypatch):
+    """The core boundary lies between 2 nodes, the core is at 7000 K and the mantle at 3000 K,
+    below the solidus. All water is then in the solid: a mean over the shell across the
+    boundary would give the core node a melt fraction of 1 and the water to absent melt."""
+    model = _plausible_model_results()
+    k = len(model['core']['m']) - 1
+    for key, column in (('r', 'radii'), ('m', 'mass_enclosed'), ('P', 'pressure')):
+        model['core'][key] = np.r_[model['core'][key], model[column][k : k + 2].mean()]
+    model['core']['g'] = np.r_[model['core']['g'], model['gravity'][k]]
+    model['cmb_mass'] = float(model['core']['m'][-1])
+    P_core = np.linspace(1.0e11, 4.0e11, 5)
+    model['core']['T'] = np.full(k + 2, 7000.0)
+    model['core_T_used'], model['core_T_max_excess'] = True, 0.0
+    main_mock, _ = _run_wet(
+        tmp_path,
+        monkeypatch,
+        [model] * 4,
+        mantle_T=3000.0,
+        core_table=(P_core, np.full(5, 7000.0)),
+    )
+    w_melt, w_solid = _water_fractions(main_mock)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert w_melt == pytest.approx(0.0, abs=1e-15)
+    assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_a_padded_surface_node_has_the_melt_fraction_of_the_surface(tmp_path, monkeypatch):
+    """A node past the surface stop has P = 0, where the real solidus is 0 K. Its melt fraction is
+    that of the surface pressure, so a mantle at 1200 K has no melt and the solid all water. The
+    next update reads this node from the structure file and expects no melt in its first solve."""
+    model = _plausible_model_results()
+    model['pressure'][-1] = 0.0
+    cold = {'mantle_T': 1200.0, 'real_melting_curves': True}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
+    w_melt, w_solid = _water_fractions(main_mock)
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    assert w_melt == pytest.approx(0.0, abs=1e-15)
+    assert w_solid * mantle == pytest.approx(9.0e22, rel=1e-9)
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, **cold)
+    assert _water_fractions(main_mock, call=0)[0] == pytest.approx(0.0, abs=1e-15)
+
+
+def _held_masses(main_mock, model, phases=(0.0, 1.0)):
+    """Mass [kg] of each volatile that the last solve holds in a mantle with uniform ``phases``."""
+    profile = main_mock.call_args_list[-1].kwargs['volatile_profile']
+    mantle = model['mass_enclosed'][-1] - model['cmb_mass']
+    names = profile.w_liquid.keys()
+    fractions = {n: (profile.w_liquid[n], profile.w_solid[n]) for n in names}
+    return {n: float(np.dot(phases, w)) * mantle for n, w in fractions.items()}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'now', 'frozen_below', 'kept'),
+    [
+        (0.020, 0.010, 0.010, 1.0),
+        (0.010, 0.005, 1.0, 1.0),
+        (0.005, 0.0, 1.0, 1.0),
+        (0.020, 0.010, 0.005, 0.5),
+        (0.005, 0.0, -1.0, 0.0),
+    ],
+    ids=['stops_in_this_step', 'stopped', 'stopped_no_melt', 'on', 'on_no_melt'],
+)
+def test_a_stopped_volatile_exchange_keeps_the_water_in_the_structure(
+    tmp_path, monkeypatch, before, now, frozen_below, kept
+):
+    """The melt fraction falls through 0.010 and 0.005 to 0. With the volatile exchange stopped
+    nothing leaves the mantle, and the solid structure holds the whole 2.878e20 kg. With the
+    exchange on, the melt keeps its mass fraction and the outgassing takes the rest."""
+    model = _plausible_model_results()
+    row = {'M_mantle': 4.0e24, '_Phi_global_prev': before, 'Phi_global': now}
+    row |= {'H2O_kg_liquid': 2.878e20, 'H2O_kg_solid': 0.0, '_Phi_frozen_below': frozen_below}
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(kept * 2.878e20, rel=1e-9, abs=1.0)
+
+
+@pytest.mark.physics_invariant
+def test_water_above_the_room_of_the_melt_goes_to_the_solid(tmp_path, monkeypatch):
+    """4e21 kg of melt has room for 3.8e21 kg of volatiles. The other 4.2e21 of the 8.0e21 kg of
+    dissolved water go to the solid, so the structure holds all of it."""
+    model = _plausible_model_results()
+    row = {
+        'M_mantle': 4.0e24,
+        'Phi_global': 1.0e-3,
+        'H2O_kg_liquid': 8.0e21,
+        'H2O_kg_solid': 0.0,
+    }
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=3000.0, row=row)
+    held = _held_masses(main_mock, model)['PALEOS:H2O']
+    assert held == pytest.approx(8.0e21, rel=1e-9)
+    assert held > 2.0 * 0.95 * 4.0e21
+
+
+@pytest.mark.physics_invariant
+def test_a_new_solve_corrects_each_volatile(tmp_path, monkeypatch):
+    """The first solve gives the water and the hydrogen the mantle mass of the target, the second
+    that of the solved structure: it holds the booked mass of both."""
+    model = _mantle_scaled(1.3)
+    model['temperature'] = np.full_like(model['radii'], 8000.0)  # hydrogen is off the JAX path
+    row = {'M_mantle_solid': 0.0, 'H2O_kg_liquid': 9.0e22, 'H2O_kg_solid': 0.0}
+    row['H2_kg_liquid'] = 3.0e21
+    main_mock, _ = _run_wet(tmp_path, monkeypatch, [model] * 2, mantle_T=8000.0, row=row)
+    held = _held_masses(main_mock, model, phases=(1.0, 0.0))
+    assert main_mock.call_count == 2
+    assert held == pytest.approx({'PALEOS:H2O': 9.0e22, 'Chabrier:H': 3.0e21}, rel=1e-9)
+
+
+@pytest.mark.parametrize('column', ['mass_enclosed', 'pressure'])
+def test_a_mantle_node_that_is_not_finite_is_refused(tmp_path, monkeypatch, column):
+    """A solve with a NaN inside the mantle is not accepted as one that holds its water."""
+    model = _plausible_model_results()
+    model[column][-5] = float('nan')
+    with pytest.raises(RuntimeError, match='not finite'):
+        _run_wet(tmp_path, monkeypatch, [model] * 4, mantle_T=8000.0)
+    assert (tmp_path / 'data' / 'zalmoxis_output.dat').stat().st_size == 0
+
+
+@pytest.mark.parametrize('use_jax', [True, False], ids=['arrays', 'function'])
+def test_the_first_melt_share_takes_the_temperature_source_of_the_solve(
+    tmp_path, monkeypatch, use_jax
+):
+    """The arrays (8000 K, molten) serve the JAX path and the function (3000 K, solid) the other
+    one. With an earlier structure the first solve gives all water to the phase of its source."""
+    first = _plausible_model_results()
+    _run_wet(tmp_path, monkeypatch, [first] * 4)
+    main_mock, _ = _run_wet(
+        tmp_path, monkeypatch, [first] * 4, mantle_T=8000.0, function_T=3000.0, use_jax=use_jax
+    )
+    w_melt, w_solid = _water_fractions(main_mock, 0)
+    assert (w_melt > 0.01, w_solid > 0.01) == (use_jax, not use_jax)
+    assert min(w_melt, w_solid) == pytest.approx(0.0, abs=1e-15)
+
+
+def test_global_miscibility_keeps_its_own_volatile_masses(tmp_path, monkeypatch):
+    """With global_miscibility the binodal solve sets the masses, so there is 1 solve and the
+    fractions stay those of the row, 8e22 / 4e24 = 0.02 of the melt."""
+
+    def _miscible(config):
+        config.interior_struct.zalmoxis.global_miscibility = True
+
+    model = _plausible_model_results()
+    miscible = MagicMock(return_value=model)
+    monkeypatch.setattr('zalmoxis.solver.solve_miscible_interior', miscible)
+    _run_wet(tmp_path, monkeypatch, [model], config_edit=_miscible)
+    assert miscible.call_count == 1
+    assert _water_fractions(miscible) == pytest.approx((0.02, 0.01), rel=1e-12)
 
 
 def test_zalmoxis_solver_keeps_callable_on_wet_out_of_envelope_profile(tmp_path, monkeypatch):
@@ -3980,34 +4433,8 @@ def test_read_ps_cache_pointer_returns_recorded_path_even_if_missing(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Shared PROTEUS_PS_CACHE_DIR concurrency primitives (atomic publish + marker)
+# Shared PROTEUS_PS_CACHE_DIR publication (one atomic rename per file)
 # ---------------------------------------------------------------------------
-
-
-def test_atomic_write_text_publishes_complete_and_overwrites(tmp_path):
-    """The atomic marker writer replaces the target in one rename and leaves no
-    temporary file behind, whether the target is new or already present.
-
-    Discrimination: after writing, the destination directory must contain
-    exactly the target (no stray .tmp-* files); a non-atomic implementation
-    that wrote in place or left its scratch file would fail the count. The
-    overwrite case pins that a stale marker is fully replaced, not appended
-    to, so a second run's key does not concatenate onto the first.
-    """
-    from proteus.interior_struct.zalmoxis import _atomic_write_text
-
-    dest = tmp_path / '.cache_info.txt'
-    _atomic_write_text(str(dest), 'P_max-1p0e13_nP-200_nS-200')
-    assert dest.read_text() == 'P_max-1p0e13_nP-200_nS-200'
-
-    # Overwrite with a different key: content is replaced, not appended
-    _atomic_write_text(str(dest), 'P_max-2p0e13_nP-400_nS-400')
-    assert dest.read_text() == 'P_max-2p0e13_nP-400_nS-400'
-
-    # No scratch files leaked into the directory
-    leftovers = [p.name for p in tmp_path.iterdir() if p.name.startswith('.tmp-')]
-    assert leftovers == []
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['.cache_info.txt']
 
 
 def test_publish_ps_tables_moves_all_and_overwrites_existing(tmp_path):
@@ -4222,7 +4649,14 @@ def test_ps_cache_key_separates_table_generators():
 
 
 @pytest.mark.parametrize(
-    'module', ['eos_export', 'melting_curves', 'eos.paleos_overlay', 'eos.melt_overlay']
+    'module',
+    [
+        'eos_export',
+        'melting_curves',
+        'eos.paleos_overlay',
+        'eos.melt_overlay',
+        'eos.mantle_melting_curve',
+    ],
 )
 def test_ps_generator_identity_follows_the_generator_source(tmp_path, monkeypatch, module):
     """The generator identity changes when the source of the table generator or of a correction
@@ -4356,30 +4790,76 @@ def test_build_volatile_profile_fractions():
 
 
 @pytest.mark.unit
-def test_build_volatile_profile_clamps_to_silicate_floor():
-    """Total dissolved fraction is clamped so >=5% silicate always remains.
-
-    An over-saturated inventory (sum of volatile fractions > 0.95) is scaled
-    down proportionally rather than pushing the silicate fraction negative.
-    """
+@pytest.mark.physics_invariant
+def test_build_volatile_profile_without_h2_keeps_the_water_fractions():
+    """h2_in_density = False drops H2 only; a melt with H2 alone then has no profile."""
     from proteus.interior_struct.zalmoxis import build_volatile_profile
 
-    M_liq = 1.0e24
-    hf_row = {
-        'M_mantle_liquid': M_liq,
-        'M_mantle_solid': 0.0,
-        # 0.8 + 0.5 = 1.3 of liquid mass before clamping.
-        'H2O_kg_liquid': 8.0e23,
-        'H2_kg_liquid': 5.0e23,
-    }
-    profile = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
+    hf_row = {'M_mantle_liquid': 4.0e24, 'M_mantle_solid': 1.0e24}
+    hf_row |= {'H2_kg_liquid': 4.0e21, 'H2_kg_solid': 1.0e20}
+    assert build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False) is None
+    hf_row |= {'H2O_kg_liquid': 8.0e22, 'H2O_kg_solid': 5.0e21}
+    with_h2 = build_volatile_profile(hf_row, 'PALEOS:MgSiO3')
+    without = build_volatile_profile(hf_row, 'PALEOS:MgSiO3', h2_in_density=False)
+    assert set(with_h2.w_liquid) == {'PALEOS:H2O', 'Chabrier:H'}
+    assert without.w_liquid == {'PALEOS:H2O': pytest.approx(0.02, rel=1e-12)}
+    assert without.w_solid == {'PALEOS:H2O': pytest.approx(0.005, rel=1e-12)}
 
-    assert profile is not None
-    total = profile.w_liquid['PALEOS:H2O'] + profile.w_liquid['Chabrier:H']
-    assert total == pytest.approx(0.95)
-    # Proportional clamp preserves the H2O:H2 ratio (0.8:0.5).
-    ratio = profile.w_liquid['PALEOS:H2O'] / profile.w_liquid['Chabrier:H']
-    assert ratio == pytest.approx(0.8 / 0.5)
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module, eos', [('calliope', set()), ('atmodeller', {'Chabrier:H'})])
+def test_the_h2_of_the_calliope_laws_stays_out_of_the_density(
+    tmp_path, monkeypatch, module, eos
+):
+    """The solve gets the dissolved water of both modules and the H2 of atmodeller only.
+
+    The mantle is fully molten, so the water fraction is the booked mass over the mantle mass.
+    """
+
+    def edit(config):
+        config.outgas.module = module
+
+    r_arr = np.linspace(3.4e6, 6.4e6, 40)
+    t_arr = np.linspace(7740.0, 5200.0, 40)
+    solved = _plausible_model_results() | {'temperature': np.linspace(7740.0, 5200.0, 60)}
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=solved,
+        dry_mantle=False,
+        hf_extra={
+            'M_mantle_liquid': 4.0e24,
+            'M_mantle_solid': 1.0e24,
+            'H2O_kg_liquid': 8.0e22,
+            'H2_kg_liquid': 1.2e22,
+        },
+        config_edit=edit,
+    )
+    profile = main_mock.call_args.kwargs['volatile_profile']
+    assert set(profile.w_liquid) == {'PALEOS:H2O'} | eos
+    mantle = solved['mass_enclosed'][-1] - solved['cmb_mass']
+    assert profile.w_liquid['PALEOS:H2O'] == pytest.approx(8.0e22 / mantle, rel=1e-9)
+
+
+@pytest.mark.unit
+def test_build_volatile_profile_keeps_a_silicate_floor():
+    """A phase holds at most 0.95 of its mass as volatiles, in their booked ratio; the other phase
+    takes the rest. Without room in both the profile is refused."""
+    from proteus.interior_struct.zalmoxis import build_volatile_profile
+
+    # 0.8 + 0.5 = 1.3 of the melt mass
+    row = {'M_mantle_liquid': 1.0e24, 'H2O_kg_liquid': 8.0e23, 'H2_kg_liquid': 5.0e23}
+    profile = build_volatile_profile(row | {'M_mantle_solid': 4.0e24}, 'PALEOS:MgSiO3')
+    water, hydrogen = profile.w_liquid['PALEOS:H2O'], profile.w_liquid['Chabrier:H']
+    assert water + hydrogen == pytest.approx(0.95, rel=1e-12)
+    assert water / hydrogen == pytest.approx(0.8 / 0.5, rel=1e-12)
+    assert sum(profile.w_solid.values()) * 4.0e24 == pytest.approx(3.5e23, rel=1e-12)
+    with pytest.raises(RuntimeError, match='do not fit'):
+        build_volatile_profile(row | {'M_mantle_solid': 0.0}, 'PALEOS:MgSiO3')
 
 
 @pytest.mark.unit
@@ -4649,6 +5129,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
     (0.8 vs 0.95) moves the written solidus. Dropping the mzf scaling, or
     hardcoding a factor, breaks one of the two assertions.
     """
+
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
     mantle_eos = 'PALEOS-2phase:MgSiO3'
@@ -4672,6 +5153,8 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
         config = MagicMock()
         config.interior_struct.zalmoxis.mantle_eos = mantle_eos
         config.interior_struct.zalmoxis.mushy_zone_factor = mzf
+        config.interior_struct.zalmoxis.liquidus_curve = 'flat'
+        config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
         config.interior_struct.zalmoxis.lookup_nP = 8
         config.interior_struct.zalmoxis.lookup_nS = 8
         config.planet.mass_tot = 1.0
@@ -4690,7 +5173,7 @@ def test_generate_spider_tables_twophase_solidus_tracks_mzf(tmp_path, monkeypatc
             'zalmoxis.melting_curves.get_solidus_liquidus_functions',
             lambda solidus_id, liquidus_id: (None, liquidus),
         )
-        phase_writer = MagicMock()
+        phase_writer = MagicMock(side_effect=_write_tables)
         monkeypatch.setattr(
             'zalmoxis.eos_export.generate_spider_phase_boundaries', phase_writer
         )
@@ -4760,7 +5243,6 @@ def test_material_dictionaries_read_the_tree_the_fetch_writes(monkeypatch, tmp_p
     the resolved root. It is set to another tree here, so paths built from it
     instead of the resolved root fail the test.
     """
-    from pathlib import Path
 
     import proteus.interior_struct.zalmoxis as zalmoxis_wrapper
     from proteus.data import EOS_PALEOS_IRON, dataset_dir
@@ -4836,6 +5318,32 @@ def test_material_dictionaries_mantle_paths_use_the_versioned_dataset_dirs(
 _UNIFIED = object()
 
 
+# Written out, so that a file that drops out of the lists of the code fails a test.
+_PS_FILES = (
+    'solidus_P-S.dat',
+    'liquidus_P-S.dat',
+    'temperature_melt.dat',
+    'temperature_solid.dat',
+    'density_melt.dat',
+    'density_solid.dat',
+    'heat_capacity_melt.dat',
+    'heat_capacity_solid.dat',
+    'adiabat_temp_grad_melt.dat',
+    'adiabat_temp_grad_solid.dat',
+    'thermal_exp_melt.dat',
+    'thermal_exp_solid.dat',
+    'valid_mask_solid.dat',
+    'valid_mask_melt.dat',
+)
+
+
+def _write_tables(**kw):
+    """Write the 14 files of a table set."""
+
+    for name in _PS_FILES:
+        (Path(kw['output_dir']) / name).write_text('NEW')
+
+
 def _generate_tables_stubbed(
     tmp_path,
     monkeypatch,
@@ -4846,19 +5354,20 @@ def _generate_tables_stubbed(
     melt_calls=None,
     on_build=None,
     mass_tot=1.0,
-    pair=(None, None),
+    unwritten=(),
+    phases=(None, None),
     eos_name='eos.dat',
+    config=None,
 ):
     """Run generate_spider_tables for a unified PALEOS entry with stubbed
     generators; return the result, the two generator mocks and the key the
     current code builds (the result is None when ``run`` is False).
 
-    ``entry`` replaces the registry entry at run time (None removes it),
-    ``melt_calls`` records melting-curve setup calls, ``on_build`` is
-    called when the phase-boundary build starts, ``pair`` holds the solid
-    and the liquid table that stand beside the unified one, and ``eos_name``
-    names the unified one."""
-    from pathlib import Path
+    ``entry`` replaces the registry entry at run time (None removes it), ``phases`` gives the
+    paths of the solid and liquid tables, and ``eos_name`` names the unified table.
+    ``melt_calls`` records the setup of the melting curves,
+    ``on_build`` is called when the phase-boundary build starts, ``unwritten`` names files that
+    the generators leave out, and ``config`` takes the settings in place of a new mock."""
 
     import zalmoxis.eos_export
     import zalmoxis.melting_curves
@@ -4874,7 +5383,7 @@ def _generate_tables_stubbed(
         'load_zalmoxis_material_dictionaries',
         lambda: {} if current is None else {'PALEOS:MgSiO3': current},
     )
-    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: pair)
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: phases)
     calls = [] if melt_calls is None else melt_calls
 
     def _curves(**kw):
@@ -4891,31 +5400,37 @@ def _generate_tables_stubbed(
     def _write_bounds(**kw):
         if on_build is not None:
             on_build()
-        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
-            (Path(kw['output_dir']) / name).write_text('NEW')
+
+    def _write_rest(**kw):
+        _write_tables(**kw)
+        for name in unwritten:
+            (Path(kw['output_dir']) / name).unlink()
 
     bounds = MagicMock(side_effect=_write_bounds)
-    tables = MagicMock()
+    tables = MagicMock(side_effect=_write_rest)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', bounds)
     monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
 
-    config = MagicMock()
+    config = MagicMock() if config is None else config
+    config.interior_struct.module = 'zalmoxis'
     config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
     config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
     config.interior_struct.zalmoxis.lookup_nP = 8
-    config.interior_struct.zalmoxis.lookup_nS = 8
+    config.interior_struct.zalmoxis.lookup_nS = 6
+    config.interior_struct.zalmoxis.mantle_melting_curve = 'paleos'
     config.planet.mass_tot = mass_tot
     config.params.resume = resume
     key = zmod._ps_cache_key(
         P_max=150e9 * mass_tot + 200e9,
         nP=8,
-        nS=8,
+        nS=6,
         mzf=0.8,
         layout='unified',
         mantle_eos='PALEOS:MgSiO3',
         eos_file=str(eos),
-        solid_eos=pair[0],
-        liquid_eos=pair[1],
+        solid_eos=phases[0],
+        liquid_eos=phases[1],
+        options=zmod.key_parts(),
     )
     out = zmod.generate_spider_tables(config, str(tmp_path / 'run')) if run else None
     return out, bounds, tables, key
@@ -4924,7 +5439,7 @@ def _generate_tables_stubbed(
 def _seed_tables(eos_dir, marker):
     eos_dir.mkdir(parents=True, exist_ok=True)
     (eos_dir / '.cache_info.txt').write_text(marker)
-    for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+    for name in _PS_FILES:
         (eos_dir / name).write_text('OLD')
 
 
@@ -4933,8 +5448,6 @@ def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplo
     and liquid companions in their own arguments. Another file for any of the 3 builds the tables
     again, the same 3 files do not, and the log names the unified layout. Both writers take the
     pressure range of 1 Earth mass in Pa."""
-    from pathlib import Path
-
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     for name in ('solid', 'solid2', 'liquid', 'liquid2'):
         (tmp_path / name).write_text(name)
@@ -4950,7 +5463,7 @@ def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplo
         eos, solid, liquid = (str(tmp_path / name) for name in names)
         with caplog.at_level('INFO', logger='fwl.proteus.interior_struct.zalmoxis'):
             out, *writers, _ = _generate_tables_stubbed(
-                tmp_path, monkeypatch, resume=False, pair=(solid, liquid), eos_name=names[0]
+                tmp_path, monkeypatch, resume=False, phases=(solid, liquid), eos_name=names[0]
             )
         marker = (Path(out['eos_dir']) / '.cache_info.txt').read_text()
         for writer in writers:
@@ -4966,6 +5479,39 @@ def test_each_paleos_table_reaches_its_own_argument(tmp_path, monkeypatch, caplo
     assert markers[-1] == markers[-2]
     assert 'PALEOS unified phase boundaries' in caplog.text
     assert 'PALEOS-2phase phase boundaries' not in caplog.text
+
+
+def _resume_stubbed(
+    tmp_path,
+    monkeypatch,
+    seed=None,
+    brg_entropy=('debye893', 'debye893'),
+    liquidus_curve='flat',
+):
+    """Resume the run in ``tmp_path / 'run'`` with Proteus.start up to its main loop, with
+    stubbed table generators; ``seed`` gets the current key first and sets up the tables.
+    ``brg_entropy`` gives the entropy in the run record and in the config, ``liquidus_curve``
+    the liquidus in the config. Return the run, the mock of the phase-boundary build and the key."""
+    from proteus.interior_struct.table_options import BRG_ENTROPY, use_value
+    from tests.test_proteus import _make_proteus_instance, _resume_to_main_loop
+
+    recorded, option = brg_entropy
+    use_value(BRG_ENTROPY, recorded)
+    run = tmp_path / 'run'
+    (run / 'data').mkdir(parents=True, exist_ok=True)
+    p = _make_proteus_instance(run, interior_module='aragog')
+    p.config.interior_struct.zalmoxis.brg_entropy = option
+    p.config.interior_struct.zalmoxis.liquidus_curve = liquidus_curve
+    with (run / 'init_coupler.toml').open('a') as record:
+        record.write(f'\n[interior_struct.zalmoxis]\nbrg_entropy = "{recorded}"\n')
+    _, bounds, _, key = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=True, run=False, config=p.config
+    )
+    if seed is not None:
+        seed(key)
+    with patch.object(type(p), '_resync_zalmoxis_mesh'):
+        assert _resume_to_main_loop(p) is None
+    return p, bounds, key
 
 
 def test_resume_keeps_run_tables_with_an_old_format_marker(tmp_path, monkeypatch, caplog):
@@ -5043,7 +5589,7 @@ def test_resume_keeps_run_tables_after_a_settings_change(tmp_path, monkeypatch, 
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True, run=False)
-    stored = key.replace('_nS=8_', '_nS=16_')
+    stored = key.replace('_nS=6_', '_nS=16_')
     assert stored != key
     _seed_tables(run_eos, stored)
 
@@ -5088,6 +5634,10 @@ def test_resume_rebuilds_run_tables_after_a_planet_mass_change(
 def test_resume_keeps_run_tables_whose_marker_names_no_p_max(tmp_path, monkeypatch):
     """A marker without a P_max field gives no mass to compare, so its tables are kept."""
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    # Such a marker names no bridgmanite entropy, so its run uses the one of the files.
+    monkeypatch.setattr(
+        'proteus.interior_struct.table_options.zalmoxis_module', lambda option: None
+    )
     run_eos = tmp_path / 'run' / 'data' / 'spider_eos'
     _seed_tables(run_eos, 'old-key')
 
@@ -5333,18 +5883,26 @@ def test_dissolved_h2_excludes_the_share_trapped_in_the_solid_mantle():
 
 
 def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, monkeypatch):
-    """Contract with the installed zalmoxis.eos_export.generate_spider_eos_tables: every keyword
-    PROTEUS passes is one of its parameters, and its required parameters are all passed."""
-    real = pytest.importorskip('zalmoxis.eos_export').generate_spider_eos_tables
-    params = inspect.signature(real).parameters
+    """Both table generators of the installed zalmoxis.eos_export can take the call that PROTEUS
+    makes, and get the solid and the liquid PALEOS table and the resolution of the config."""
+    export = pytest.importorskip('zalmoxis.eos_export')
+    bounds_signature = inspect.signature(export.generate_spider_phase_boundaries)
+    tables_signature = inspect.signature(export.generate_spider_eos_tables)
     monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
-    (tmp_path / 'run' / 'data' / 'spider_eos').mkdir(parents=True)
-    _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
-    passed = set(tables.call_args.kwargs)
-    assert not tables.call_args.args
-    assert passed <= set(params), passed - set(params)
-    required = {k for k, v in params.items() if v.default is inspect.Parameter.empty}
-    assert required <= passed and {'solid_eos_file', 'liquid_eos_file', 'n_S'} <= passed
+    phases = tuple(str(tmp_path / f'{phase}.dat') for phase in ('solid', 'liquid'))
+    for path in phases:
+        open(path, 'w').close()
+    _, bounds, tables, _ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, phases=phases
+    )
+    for mock, signature in ((bounds, bounds_signature), (tables, tables_signature)):
+        call = mock.call_args
+        assert not call.args
+        passed = signature.bind(**call.kwargs).arguments
+        assert (passed['solid_eos_file'], passed['liquid_eos_file']) == phases
+        assert passed['n_P'] == 8
+        if mock is tables:
+            assert passed['n_S'] == 6
 
 
 def test_ps_cache_key_golden_digest():
@@ -5438,13 +5996,15 @@ def test_volatile_profile_keeps_the_melt_at_its_solubility_when_the_mantle_freez
 def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     """For all melt fractions of the row and of the row before, melt + solid + the water that
     left the melt as it froze = the inventory. The solid never holds more than its water
-    fraction, and the melt only when rock melted into it; an absent phase holds nothing."""
+    fraction, and the melt only when rock melted into it; an absent phase holds nothing. The
+    new melt fraction is 0 or a normal float: below 2.2e-308 its ratio has only 1 or 2 digits."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
     m_mantle, fraction = 4.0e24, st.floats(0.0, 1.0)
+    new = st.floats(0.0, 1.0, allow_subnormal=False)
 
     @hypothesis.settings(max_examples=300, deadline=None)
-    @hypothesis.given(fraction, fraction, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
+    @hypothesis.given(fraction, new, st.floats(1e-6, 0.4), st.floats(1e-6, 0.4))
     @hypothesis.example(0.0, 1.0, 0.1, 0.1)
     @hypothesis.example(1.0, 0.0, 0.1, 0.1)
     @hypothesis.example(0.5, 0.5, 0.1, 0.1)
@@ -5455,6 +6015,8 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
     @hypothesis.example(0.1, 0.5, 0.15, 0.0)
     @hypothesis.example(1.0 - 2**-53, 1.0, 0.0, 0.4)
     @hypothesis.example(5e-324, 0.5, 0.375, 0.25)
+    @hypothesis.example(0.3125, 2.2250738585072014e-308, 0.25, 0.25)
+    @hypothesis.example(0.25, 1.0 - 2**-53, 0.25, 0.25)
     def _check(phi_prev, phi_now, w_melt, w_rock):
         m_melt, m_rock = phi_prev * m_mantle * w_melt, (1.0 - phi_prev) * m_mantle * w_rock
         row = {'M_mantle': m_mantle, '_Phi_global_prev': phi_prev, 'Phi_global': phi_now}
@@ -5485,7 +6047,7 @@ def test_volatile_profile_never_exceeds_the_solubility_or_the_inventory():
 def test_volatile_profile_of_a_row_without_a_row_before():
     """A row without the melt fraction of the row before, or with an equal one, divides by the
     phase masses of the row to the last bit; round-off below 0 or above 1 is a solid or a molten
-    mantle."""
+    mantle. The melt takes the volatiles of a solid that the row no longer has."""
     row = {'M_mantle': 4.0e24, 'H2O_kg_liquid': 6.1e22, 'H2O_kg_solid': 4e22, 'Phi_global': 0.4}
     for phi in (0.27, 0.4):
         for extra in ({}, {'_Phi_global_prev': phi}):
@@ -5498,7 +6060,7 @@ def test_volatile_profile_of_a_row_without_a_row_before():
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
     # The same round-off in the melt fraction of the row itself; no rock melts in either case.
     molten = _paleos_profile(row | {'Phi_global': 1.0 + 1e-9, '_Phi_global_prev': 1.0})
-    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(6.1e22 / 4.0e24, rel=1e-14)
+    assert molten.w_liquid['PALEOS:H2O'] == pytest.approx(10.1e22 / 4.0e24, rel=1e-14)
     solid = _paleos_profile(row | {'Phi_global': -1e-9, '_Phi_global_prev': 0.0})
     assert solid.w_solid['PALEOS:H2O'] == pytest.approx(4.0e22 / 4.0e24, rel=1e-14)
 
@@ -5514,3 +6076,502 @@ def test_volatile_profile_refuses_a_melt_fraction_that_is_not_finite(key, bad):
     assert _paleos_profile(row).w_liquid['PALEOS:H2O'] == pytest.approx(0.0918, rel=1e-3)
     with pytest.raises(ValueError, match='melt fraction'):
         _paleos_profile(row | {key: bad})
+
+
+def _spoil(directory, defect):
+    """Damage a complete table set: a missing file, no folder, or a marker without a key."""
+    marker = directory / '.cache_info.txt'
+    if defect == 'no folder':
+        shutil.rmtree(directory)
+    elif defect == 'marker of other bytes':
+        marker.write_bytes(b'\xff\xfe\x00bad')
+    elif defect == 'empty marker':
+        marker.write_text(' \n')
+    elif defect == 'marker that cannot be read':
+        marker.unlink()
+        marker.symlink_to(marker)  # OSError (ELOOP) for each reader
+    else:
+        for name in defect.split():
+            (directory / name).unlink()
+
+
+_DEFECTS = [
+    *_PS_FILES,
+    ' '.join(EOS_MASK_FILES),
+    '.cache_info.txt',
+    'empty marker',
+    'marker of other bytes',
+    'marker that cannot be read',
+]
+
+
+@pytest.mark.parametrize('shared', [False, True], ids=['own', 'shared'])
+@pytest.mark.parametrize('defect', [*_DEFECTS, 'no folder'])
+def test_incomplete_tables_are_built_again_on_a_resume(
+    tmp_path, monkeypatch, caplog, shared, defect
+):
+    """Proteus.start(resume=True) does not run on a table set that lacks its key or 1 of its 14
+    files. It builds the set again and gives the reason in 1 warning. Aragog without both
+    masks would run without its EOS range check."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    if shared:
+        monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        (directory,) = cache.iterdir()
+
+    def seed(key):
+        _seed_tables(directory, key)
+        _spoil(directory, defect)
+        if shared:
+            zmod._write_ps_cache_pointer(str(tmp_path / 'run'), str(directory))
+
+    with caplog.at_level('WARNING', logger='fwl.proteus'):
+        p, bounds, key = _resume_stubbed(tmp_path, monkeypatch, seed)
+
+    bounds.assert_called_once()
+    assert {n: (directory / n).read_text() for n in _PS_FILES} == dict.fromkeys(
+        _PS_FILES, 'NEW'
+    )
+    assert (directory / '.cache_info.txt').read_text() == key
+    assert p.directories['spider_eos_dir'] == str(directory)
+    for curve in ('solidus', 'liquidus'):
+        assert p.directories[f'spider_{curve}_ps'] == str(directory / f'{curve}_P-S.dat')
+    warnings = [r.getMessage() for r in caplog.records if 'P-S' in r.getMessage()]
+    assert len(warnings) == 1
+    (warning,) = warnings
+    # A run without an own folder has none to name; the pointer names a shared one that is gone.
+    if shared or defect != 'no folder':
+        assert f'{directory} has no ' in warning
+        assert (defect.split()[-1] if '.dat' in defect else '.cache_info.txt') in warning
+    assert 'change the entropy' in warning
+
+
+@pytest.mark.parametrize('stored', ['current key', 'other settings'])
+def test_a_resume_keeps_a_complete_table_set(tmp_path, monkeypatch, stored):
+    """Proteus.start(resume=True) leaves a complete set as it is, also one of other settings."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+
+    def seed(key):
+        _seed_tables(directory, key if stored == 'current key' else 'old-key')
+
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch, seed)
+    bounds.assert_not_called()
+    assert p.directories['spider_eos_dir'] == str(directory)
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'OLD'}
+
+
+@pytest.mark.parametrize('defect', _DEFECTS)
+def test_a_cache_hit_needs_the_whole_table_set(tmp_path, monkeypatch, defect):
+    """A new run with the exact key in its folder does not reuse a set with a missing file."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)
+    _seed_tables(directory, key)
+    _spoil(directory, defect)
+    _, bounds, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_called_once()
+    tables.assert_called_once()
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
+    assert (directory / '.cache_info.txt').read_text() == key
+    assert not (directory / '.publish.lock').exists()  # only a shared grid takes the lock
+
+
+def test_a_reader_refuses_a_set_that_a_writer_starts_to_replace(tmp_path, monkeypatch):
+    """A writer removes the marker before its first file. A reader that took the key before
+    and finds all files after that builds its own set in place of a mixture."""
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = (tmp_path / 'cache').iterdir()
+    isfile = os.path.isfile
+
+    def writer_starts(path):
+        """The marker goes while the reader looks at the files."""
+        if str(path) == str(directory / 'valid_mask_melt.dat'):
+            (directory / '.cache_info.txt').unlink(missing_ok=True)
+        return isfile(path)
+
+    monkeypatch.setattr(os.path, 'isfile', writer_starts)
+    result, bounds, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    bounds.assert_called_once()
+    assert result['eos_dir'] == str(directory)
+    assert (directory / '.cache_info.txt').read_text() == key
+
+
+def test_no_marker_stands_while_tables_are_replaced(tmp_path, monkeypatch):
+    """The marker goes before every publication, also one that the writer did not see: without
+    file locks another writer can add it after the look."""
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    publish, seen = zmod._publish_ps_tables, []
+
+    def check(src, dest):
+        seen.append((Path(dest) / '.cache_info.txt').exists())
+        publish(src, dest)
+
+    result, _, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    marker = Path(result['eos_dir']) / '.cache_info.txt'
+    marker.write_bytes(b'\xff')  # reads as no key
+    monkeypatch.setattr(zmod, '_publish_ps_tables', check)
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    assert seen == [False]
+    assert marker.read_text().startswith('P_max=')
+
+
+@pytest.mark.parametrize('recorded', [False, True])
+def test_the_pointer_moves_only_to_tables_that_stand(tmp_path, monkeypatch, recorded):
+    """A build that fails leaves the pointer of the run on its earlier shared set, and a new run
+    gets no pointer. After a build, and after a cache hit, it names the set in use."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+    run, earlier = str(tmp_path / 'run'), tmp_path / 'earlier'
+    if recorded:
+        _seed_tables(earlier, 'earlier key')
+        zmod._write_ps_cache_pointer(run, str(earlier))
+    with pytest.raises(RuntimeError, match='valid_mask_melt.dat'):
+        _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=False, unwritten=['valid_mask_melt.dat']
+        )
+    assert zmod.read_ps_cache_pointer(run) == (str(earlier) if recorded else None)
+    for builds in (1, 0):
+        result, bounds, _, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        assert bounds.call_count == builds
+        pointer = tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME
+        assert pointer.read_text() == result['eos_dir']
+        pointer.unlink()
+        assert not list(pointer.parent.iterdir())  # no part file
+
+
+@pytest.mark.parametrize('text', [b'\xff\xfe', b'', b' \n'])
+def test_a_pointer_without_a_path_counts_as_no_pointer(tmp_path, monkeypatch, text):
+    """A resume with a pointer that holds no text takes the own tables of the run."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    own = tmp_path / 'run' / 'data' / 'spider_eos'
+    _seed_tables(own, 'KEY')
+    (own.parent / zmod.PS_CACHE_POINTER_NAME).write_bytes(text)
+    assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) is None
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch)
+    bounds.assert_not_called()
+    assert p.directories['spider_eos_dir'] == str(own)
+
+
+def test_a_pointer_that_cannot_be_written_keeps_the_earlier_one(tmp_path, monkeypatch, caplog):
+    """The pointer is replaced as a whole, and a failure names the tables that a resume cannot
+    find; the run itself goes on."""
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    zmod._write_ps_cache_pointer(str(tmp_path), str(tmp_path / 'first'))
+    monkeypatch.setattr(os, 'replace', MagicMock(side_effect=OSError('disk full')))
+    zmod._write_ps_cache_pointer(str(tmp_path), str(tmp_path / 'second'))
+    assert zmod.read_ps_cache_pointer(str(tmp_path)) == str(tmp_path / 'first')
+    assert 'disk full' in caplog.text and 'second' in caplog.text
+
+
+def test_resume_takes_the_first_complete_set(tmp_path, monkeypatch):
+    """A resume reads the own set of the run when it has the marker and all 14 files, else the
+    shared set of its pointer under the same rule, else none. The sets never mix."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    local = tmp_path / 'data' / 'spider_eos'
+    shared = tmp_path / 'shared'
+    _seed_tables(local, 'local')
+    _seed_tables(shared, 'shared')
+    zmod._write_ps_cache_pointer(str(tmp_path), str(shared))
+
+    names = (*_PS_FILES, '.cache_info.txt')
+    absent = st.sets(st.sampled_from(names), max_size=3)
+
+    @hypothesis.given(absent, absent)
+    def check(gone_local, gone_shared):
+        """Each set lacks up to 3 of its files."""
+        for directory, gone in ((local, gone_local), (shared, gone_shared)):
+            _seed_tables(directory, directory.name)
+            for name in gone:
+                (directory / name).unlink()
+        result = zmod._resumed_ps_tables(str(tmp_path), None)
+        expected = local if not gone_local else shared if not gone_shared else None
+        assert (result is None) == (expected is None)
+        if expected is not None:
+            assert result == {
+                'eos_dir': str(expected),
+                'solidus_path': str(expected / 'solidus_P-S.dat'),
+                'liquidus_path': str(expected / 'liquidus_P-S.dat'),
+            }
+
+    check()
+
+
+@pytest.mark.parametrize('existing', [False, True])
+@pytest.mark.parametrize('unwritten', _PS_FILES)
+def test_an_incomplete_build_cannot_enter_the_cache(tmp_path, monkeypatch, existing, unwritten):
+    """A build without 1 of its 14 files stops the run and leaves the set before it. Zalmoxis
+    writes no phase boundary when a melting curve lies outside the PALEOS tables."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    directory = tmp_path / 'run' / 'data' / 'spider_eos'
+    if existing:
+        _seed_tables(directory, 'other grid')
+    with pytest.raises(RuntimeError, match=unwritten):
+        _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, unwritten=[unwritten])
+    if existing:
+        assert (directory / '.cache_info.txt').read_text() == 'other grid'
+        assert (directory / 'solidus_P-S.dat').read_text() == 'OLD'
+    else:
+        assert not (directory / '.cache_info.txt').exists()
+
+
+def test_an_incomplete_build_leaves_the_shared_cache_empty(tmp_path, monkeypatch):
+    """A build that omits a mask leaves no tables, no marker and no temporary folder."""
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    with pytest.raises(RuntimeError, match='valid_mask_solid.dat'):
+        _generate_tables_stubbed(
+            tmp_path, monkeypatch, resume=False, unwritten=['valid_mask_solid.dat']
+        )
+    assert not [path for path in cache.rglob('*') if not path.is_dir()]
+    assert not [path for path in cache.iterdir() if path.name.startswith('.gen-')]
+
+
+def test_interrupted_table_publication_invalidates_the_marker(tmp_path, monkeypatch):
+    """A resume does not run on the mixture that a stopped replacement leaves: Proteus.start
+    builds the set again."""
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def interrupt(src, dest):
+        """Stop after the first boundary file reaches the shared directory."""
+        (Path(src) / 'solidus_P-S.dat').replace(Path(dest) / 'solidus_P-S.dat')
+        raise OSError('interrupted publication')
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    first, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    directory = Path(first['eos_dir'])
+    _seed_tables(directory, key)
+    (directory / 'valid_mask_melt.dat').unlink()
+    with monkeypatch.context() as broken:
+        broken.setattr(zmod, '_publish_ps_tables', interrupt)
+        with pytest.raises(OSError, match='interrupted publication'):
+            _generate_tables_stubbed(tmp_path, broken, resume=False)
+    assert (directory / 'solidus_P-S.dat').read_text() == 'NEW'
+    assert (directory / 'liquidus_P-S.dat').read_text() == 'OLD'
+    assert not (directory / '.cache_info.txt').exists()
+    p, bounds, _ = _resume_stubbed(tmp_path, monkeypatch)
+    bounds.assert_called_once()
+    assert p.directories['spider_eos_dir'] == str(directory)
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
+    assert (directory / '.cache_info.txt').read_text() == key
+
+
+@pytest.mark.parametrize(
+    'defect',
+    [
+        None,
+        'other key',
+        *_PS_FILES,
+        '.cache_info.txt',
+    ],
+)
+def test_shared_grid_published_during_generation(tmp_path, monkeypatch, defect):
+    """Keep the other writer's grid only if it is complete and has the requested key. The
+    pointer of the run names the shared grid in both cases."""
+    from proteus.interior_struct.zalmoxis import read_ps_cache_pointer
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False, run=False)
+
+    def publish():
+        """Supply a competing grid after the initial cache miss."""
+        (directory,) = (path for path in cache.iterdir() if not path.name.startswith('.gen-'))
+        _seed_tables(directory, 'other' if defect == 'other key' else key)
+        if defect and defect != 'other key':
+            (directory / defect).unlink()
+
+    result, bounds, _, _ = _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, on_build=publish
+    )
+    bounds.assert_called_once()
+    (directory,) = cache.iterdir()
+    assert result['eos_dir'] == str(directory)
+    assert (directory / '.cache_info.txt').read_text() == key
+    assert (directory / 'solidus_P-S.dat').read_text() == ('NEW' if defect else 'OLD')
+    assert all((directory / name).is_file() for name in _PS_FILES)
+    assert read_ps_cache_pointer(str(tmp_path / 'run')) == str(directory)
+
+
+@pytest.mark.parametrize('pointer', [False, True])
+def test_resume_reports_a_missing_shared_mask_once(tmp_path, monkeypatch, caplog, pointer):
+    """A missing pointer must not hide the reason for a rebuild of the shared grid."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    mask = directory / 'valid_mask_melt.dat'
+    mask.unlink()
+    if not pointer:
+        (tmp_path / 'run' / 'data' / zmod.PS_CACHE_POINTER_NAME).unlink()
+    caplog.clear()
+    with caplog.at_level('INFO', logger='fwl.proteus'):
+        _, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=True)
+    tables.assert_called_once()
+    assert mask.is_file()
+    assert caplog.text.count(mask.name) == 1
+
+
+def test_shared_grid_keeps_a_directory_per_generator(tmp_path, monkeypatch):
+    """Changing the generator must leave the first grid available for reuse."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(tmp_path / 'cache'))
+
+    def generate(identity):
+        """Return the directory recorded for resume and the table generator."""
+        monkeypatch.setattr(zmod, '_ps_generator_identity', lambda: identity)
+        result, _, tables, _ = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+        directory = result['eos_dir']
+        assert zmod.read_ps_cache_pointer(str(tmp_path / 'run')) == directory
+        return directory, tables
+
+    first, _ = generate('a')
+    second, _ = generate('b')
+    assert first != second
+    reused, tables = generate('a')
+    assert reused == first
+    tables.assert_not_called()
+
+
+def test_shared_grid_replacement_excludes_other_writers(tmp_path, monkeypatch):
+    """No other writer can publish between the marker check and the new marker write."""
+    import fcntl
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+    (directory,) = cache.iterdir()
+    (directory / 'valid_mask_melt.dat').unlink()
+    marker = directory / '.cache_info.txt'
+    read = Path.read_text
+    replace = os.replace
+    checks = []
+
+    def locked():
+        """A shared probe succeeds unless the publisher holds an exclusive lock."""
+        with (directory / '.publish.lock').open('a') as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    def check_read(path, *args, **kwargs):
+        """Check the last marker read before replacement."""
+        if path == marker and locked():
+            checks.append('read')
+        return read(path, *args, **kwargs)
+
+    def check_write(source, target):
+        """Check that each file, the marker last, moves while this writer holds the lock."""
+        if Path(target).parent == directory:
+            assert locked()
+            assert target == str(marker) or not marker.exists()
+        if target == str(marker):
+            checks.append('write')
+        replace(source, target)
+
+    monkeypatch.setattr(Path, 'read_text', check_read)
+    monkeypatch.setattr(zmod.os, 'replace', check_write)
+    _generate_tables_stubbed(
+        tmp_path, monkeypatch, resume=False, on_build=lambda: checks.append(locked())
+    )
+    assert checks == [False, 'read', 'write']
+    assert not locked()
+    assert marker.is_file()
+
+
+def test_shared_grid_without_file_locks(tmp_path, monkeypatch, caplog):
+    """Warn once and publish the shared grid when the filesystem has no locks."""
+    import errno
+    import fcntl
+    import logging
+
+    cache = tmp_path / 'cache'
+    monkeypatch.setenv('PROTEUS_PS_CACHE_DIR', str(cache))
+    lock = MagicMock(side_effect=OSError(errno.ENOLCK, 'No locks available'))
+    monkeypatch.setattr(fcntl, 'flock', lock)
+    with caplog.at_level(logging.WARNING):
+        result, _, _, key = _generate_tables_stubbed(tmp_path, monkeypatch, resume=False)
+
+    lock.assert_called_once()
+    (directory,) = cache.iterdir()
+    assert result['eos_dir'] == str(directory)
+    marker = directory / '.cache_info.txt'
+    assert marker.is_file()
+    assert marker.read_text() == key
+    assert {(directory / name).read_text() for name in _PS_FILES} == {'NEW'}
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    warning = warnings[0]
+    assert str(directory) in warning
+    assert 'without a lock' in warning
+    assert 'No locks available' in warning
+
+
+@pytest.mark.physics_invariant
+def test_the_structure_file_ends_with_the_surface_pressure_of_its_solve(tmp_path, monkeypatch):
+    """The last line of ``zalmoxis_output.dat`` is the surface pressure [Pa] that the solve took,
+    all digits of 55386.28029869276 bar. The line is a comment: the 5 columns, the core-mantle
+    boundary in the first line and the radius check of a resume read the file as before. A solve
+    whose file is refused leaves the file of the solve before it, with the pressure of that one."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    def solve(p_surf):
+        return _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            hf_extra={'P_surf': p_surf},
+        )
+
+    main_mock, _, _, hf_row, *_ = solve(55386.28029869276)
+    file = tmp_path / 'data' / 'zalmoxis_output.dat'
+    text = file.read_text()
+    key, value = text.splitlines()[-1].split(' = ')
+    assert key == '# surface_pressure_Pa' and text.endswith('\n')
+    assert float(value) == main_mock.call_args.args[0]['target_surface_pressure']
+    assert float(value) == pytest.approx(5538628029.869276, rel=1e-15)
+
+    data = np.loadtxt(file)
+    assert data.shape == (len(text.splitlines()) - 1, 5)
+    assert float(text.split()[0]) == data[0, 0] == pytest.approx(hf_row['R_core'], rel=1e-9)
+    assert max(map(abs, zalmoxis_wrapper.zalmoxis_mesh_gaps(str(file), hf_row)[:2])) < 1e-3
+
+    with (
+        patch.object(
+            zalmoxis_wrapper,
+            'validate_zalmoxis_output_schema',
+            side_effect=RuntimeError('schema violation'),
+        ),
+        pytest.raises(RuntimeError, match='schema violation'),
+    ):
+        solve(56000.0)
+    assert file.read_text() == text

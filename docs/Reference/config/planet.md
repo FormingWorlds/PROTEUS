@@ -22,7 +22,7 @@ for the coupled evolution.
 | `delta_T_super` | float | `500.0` | Requested minimum superheat \[K\] above the liquidus in liquidus_super mode. Aragog and SPIDER seek the lowest uniform entropy that meets the target throughout the mantle. A target of 0 requires a fully molten adiabat. The entropy gradient ini_dsdr can raise the initial temperature at depth and lower the usable entropy limit. If even the hottest usable molten adiabat falls short of the target, the solver uses the highest usable entropy and logs a warning. If no fully molten adiabat is possible, the solver raises a RuntimeError. The dummy structure adds delta_T_super to the liquidus at the core-mantle boundary. Must be >= 0. |
 | `volatile_mode` | str | `"elements"` | How to set the initial volatile inventory: 'elements' or 'gas_prs'. Choices: `"elements"`, `"gas_prs"`. |
 | `volatile_reservoir` | str | `"mantle"` | Interior mass reference for ppmw calculations. 'mantle': M_mantle = M_int - M_core (default). 'mantle+core': M_int = M_mantle + M_core (total dry interior). Choices: `"mantle"`, `"mantle+core"`. |
-| `fO2_source` | str | `"from_O_budget"` | How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the first outgassing call solves at ``outgas.fO2_shift_IW`` and its free O \[kg\] is the budget from then on (``O_kg_seed``); the fO2 then follows that budget less the escaped O. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator). Choices: `"user_constant"`, `"from_O_budget"`, `"from_mantle_redox"`. |
+| `fO2_source` | str | `"from_O_budget"` | How the chemistry solver treats atmospheric fO2. 'user_constant': fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget' (default): the free O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed IW offset. With ``O_mode = 'ic_chemistry'`` the start solves for the free O \[kg\] at ``outgas.fO2_shift_IW``, at the state that ``planet.elements.O_seed_at`` names. This O is the budget of the first output row and from then on (``O_kg_seed``); the fO2 follows that budget less the escaped O, also in the first output row. With atmodeller, escape can take the O budget below ``outgas.mass_thresh``; O then stays a trace mass constraint while H, C, N or S is above ``outgas.mass_thresh``, and the run stops with status 19 when the O the solve sees is at or below min(mass_thresh, 1e6 kg). The fall rate of fO2 and the steps without a solve are in [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. (2024)[^cite-schaefer2024]; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator). Choices: `"user_constant"`, `"from_O_budget"`, `"from_mantle_redox"`. |
 | `R_int_override` | float or none | `none` | Bypass the radius root finder and force a fixed interior radius \[m\]; 'none' (default) uses the root finder. Applies only with interior_struct.module = 'spider'; the other structure modules ignore it. Must be > 0. |
 | `prevent_warming` | bool | `false` | At positive model time, this option sets a lower limit of 1e-8 W m-2 on F_int. After initialisation, the interior also caps T_magma, T_surf, Phi_global and F_int at their previous values. The first interior step after impact-induced melting skips the upper limits. The lower limit on F_int still applies. F_atm stays positive. The atmosphere can still raise T_surf. With this option and a skin at positive model time, JANUS caps T_surf at the previous value if it exists and exceeds minT. PROTEUS rejects this option with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true). |
 <!-- END GENERATED: config-table [planet] -->
@@ -39,16 +39,18 @@ reference points.
 | `linear` | `tsurf_init`, `tcenter_init` | Linear gradient from center to surface |
 | `adiabatic` | `tsurf_init` | Adiabat anchored at the surface, integrated downward |
 | `adiabatic_from_cmb` | `tcmb_init` | Adiabat anchored at the CMB at a fixed temperature, integrated upward |
-| `liquidus_super` | `delta_T_super` | Aragog and SPIDER seek the coolest fully molten adiabat with the requested minimum superheat above the liquidus. The default MgSiO$_3$ curve uses Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above it. See `delta_T_super` for the table limits. Dummy and boundary energetics start at `tsurf_init`. |
-| `accretion` | `f_accretion`, `f_differentiation` | With `interior_struct.module = "zalmoxis"`: temperature from the energy of accretion and core formation that the planet keeps (White & Li (2025)[^cite-white2025]). The dummy structure ignores both parameters and starts from the melting temperature at the core-mantle boundary |
+| `liquidus_super` | `delta_T_super` | Solves for the coolest fully molten adiabat with at least $\Delta T_\mathrm{super}$ of superheat above the configured liquidus (default: Fei et al. 2021[^cite-fei2021] MgSiO$_3$) at its most-constraining depth. Mass-robust and independent of the liquidus parameterisation; clamps to the largest achievable superheat and warns if the superheat cannot be reached within the EOS table, and raises if no fully molten adiabat exists within the table. $\Delta T_\mathrm{super} = 0$ makes the mantle marginally molten. |
+| `accretion` | `f_accretion`, `f_differentiation` | Temperature from gravitational accretion and core-mantle differentiation energy retention (White and Li, 2025) |
 | `isentropic` | `ini_entropy`, `ini_dsdr` | Entropy-based IC; the interior solver maps $S \to T(P)$ via its EOS table |
 
 ### Redox state
 
 By default, `fO2_source = "from_O_budget"`. The chemistry solver finds the
 oxygen fugacity that matches the free oxygen budget. With `O_mode = "ic_chemistry"`,
-the first solve at `outgas.fO2_shift_IW` sets that budget
+a chemistry solve of the start at `outgas.fO2_shift_IW` sets that budget
 ([Start at a buffer offset and keep the oxygen](../../Explanations/fo2_start.md)).
+The budget leaves out the oxygen that sulfur and nitrogen in the melt set free from the silicate
+([Oxygen from sulfur and nitrogen in the melt](../../Explanations/melt_oxygen.md)).
 With `fO2_source = "user_constant"`, the offset from the iron-wüstite buffer
 stays at `outgas.fO2_shift_IW`.
 When `fO2_source = "from_mantle_redox"`, the fO$_2$ follows the melt Fe$^{3+}$/Fe$^{2+}$
@@ -96,7 +98,7 @@ the unit) and a budget (the value in that unit).
 | `N_budget` | float | `0.0` | Nitrogen inventory value (units depend on N_mode). Must be >= 0. |
 | `S_mode` | str | `"S/H"` | How S_budget is interpreted: 'S/H', 'ppmw', 'kg'. Choices: `"S/H"`, `"ppmw"`, `"kg"`. |
 | `S_budget` | float | `0.0` | Sulfur inventory value (units depend on S_mode). Must be >= 0. |
-| `O_mode` | str | `"ic_chemistry"` | How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing call sets the O budget. Choices: `"ppmw"`, `"kg"`, `"FeO_mantle_wt_pct"`, `"ic_chemistry"`. |
+| `O_mode` | str | `"ic_chemistry"` | How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' that O, solved at the state of O_seed_at for the mantle of the first output row, is the O budget. Choices: `"ppmw"`, `"kg"`, `"FeO_mantle_wt_pct"`, `"ic_chemistry"`. |
 | `O_budget` | float | `0.0` | Oxygen inventory value (units depend on O_mode). Ignored when O_mode = 'ic_chemistry'. Must be >= 0. |
 | `O_seed_at` | str | `"reference"` | State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the start row, fully molten and without condensates, at O_seed_T; the run then starts from that O at its own state. 'start': the start row as it is. A reference seed that fails falls back to the start row; T_O_seed records the temperature used. Choices: `"reference"`, `"start"`. |
 | `O_seed_T` | float | `2173.0` | Reference seed temperature \[K\], 1000-3000 K and not below outgas.T_floor. Default 2173 K (see the Explanation page fO2 start mode). The CALLIOPE fits of the H2O and CO2 equilibrium constants cover 1500-3000 K. |
@@ -130,7 +132,20 @@ balance.
 
 In `solar` mode the budget is a multiple of the protosolar X/H mass ratio, so
 the inventory is `budget * (X/H)_solar * H_kg`; a value of `1.0` gives a
-protosolar noble gas complement.
+protosolar noble gas complement. The ratios follow from the protosolar column of
+Table 6 in Lodders et al. (2025)[^cite-lodders2025], which gives
+$A = \log_{10}(N_X/N_H) + 12$ for the Sun at its formation, and from the molar
+masses $M$: $(X/H)_\mathrm{solar} = 10^{A-12}\,M_X/M_H$.
+
+| Gas | $A$ | $(X/H)_\mathrm{solar}$ by mass |
+| --- | --- | --- |
+| He | 10.992 ± 0.012 | 0.390 |
+| Ne | 8.24 ± 0.12 | 3.48 × 10$^{-3}$ |
+| Ar | 6.59 ± 0.12 | 1.54 × 10$^{-4}$ |
+| Kr | 3.40 ± 0.12 | 2.09 × 10$^{-7}$ |
+| Xe | 2.39 ± 0.12 | 3.20 × 10$^{-8}$ |
+
+An error of 0.12 in $A$ is a factor of 1.3 in the ratio.
 
 !!! warning
     The `solar` mode is an upper-bound reference, not a realistic default.
@@ -140,12 +155,8 @@ protosolar noble gas complement.
 
 ### Partial pressures `[planet.gas_prs]`
 
-Used when `volatile_mode = "gas_prs"`. Sets the volatile inventory by the initial
-surface partial pressures of H2O, CO2, N2 and S2, in bar. CALLIOPE turns these 4
-pressures into the element budgets of H, C, N and S, and derives the other gases from
-them by chemical equilibrium. A pressure of another gas adds nothing to the budgets.
-This mode needs `planet.fO2_source = "user_constant"` or
-`"from_mantle_redox"`; the default `"from_O_budget"` does not load with it.
+Used when `volatile_mode = "gas_prs"`. Sets the initial atmosphere directly
+by surface partial pressure for each gas species, in bar.
 
 <!-- BEGIN GENERATED: config-table [planet.gas_prs] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
@@ -182,8 +193,6 @@ Cross-field constraints enforced when the config file loads:
 
 [^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
 
-[^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94(19), 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
-
 [^cite-white2025]: N. I. White, J. Li, *[Initial thermal states of super-Earth exoplanets and implications for early dynamos](https://doi.org/10.1029/2024JE008550)*, Journal of Geophysical Research: Planets, 130, e2024JE008550, 2025. [SciX](https://scixplorer.org/abs/2025JGRE..13008550W/abstract).
 
 [^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).
@@ -199,3 +208,5 @@ Cross-field constraints enforced when the config file loads:
 [^cite-komabayashi2014]: T. Komabayashi, *[Thermodynamics of melting relations in the system Fe-FeO at high pressure: Implications for oxygen in the Earth's core](https://doi.org/10.1002/2014JB010980)*, Journal of Geophysical Research: Solid Earth, 119, 4164-4177, 2014. [SciX](https://scixplorer.org/abs/2014JGRB..119.4164K/abstract).
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+
+[^cite-lodders2025]: K. Lodders, M. Bergemann, H. Palme, *[Solar System elemental abundances from the solar photosphere and CI-chondrites](https://doi.org/10.1007/s11214-025-01146-w)*, Space Science Reviews, 221, 23, 2025. [SciX](https://scixplorer.org/abs/2025SSRv..221...23L/abstract).

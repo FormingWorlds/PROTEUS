@@ -564,9 +564,10 @@ def load_paleos_melting_curves(config: Config) -> tuple[Callable, Callable]:
     """
     PALEOS MgSiO3 solidus and liquidus as functions of pressure.
 
-    The liquidus is the Zalmoxis `PALEOS-liquidus`: Belonoshko et al. (2005)
-    below 2.55 GPa and Fei et al. (2021) above. The solidus is that liquidus
-    scaled by `interior_struct.zalmoxis.mushy_zone_factor`, built by the same
+    The liquidus is the Zalmoxis `PALEOS-liquidus`, the curve that
+    `interior_struct.zalmoxis.mantle_melting_curve` selects: Belonoshko et al. (2005)
+    below 2.55 GPa and Fei et al. (2021) above, or the curve of equal Gibbs
+    energies. The solidus is that liquidus scaled by `interior_struct.zalmoxis.mushy_zone_factor`, built by the same
     helper the structure solve uses, so the two share one mushy zone.
 
     Parameters
@@ -681,6 +682,22 @@ def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
 
     log.debug('Mantle melting curves for the adiabat read from %s and %s', *paths)
     return curves[0], curves[1]
+
+
+def check_mesh_range(config: Config, pressure: np.ndarray) -> None:
+    """Check mesh pressures [Pa] against the configured melting curves.
+
+    Below the first tabulated pressure the melt fraction holds its first value,
+    but a two-phase gradient would use the solid table, so stop that reader.
+    """
+    from proteus.interior_energetics.melting_guard import check_files
+    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
+
+    name = resolve_melting_dir(config)
+    paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    two_phase = '2phase' in config.interior_struct.zalmoxis.mantle_eos
+    top = float(np.min(pressure)) if two_phase else None
+    check_files(name, paths, float(np.max(pressure)), top)
 
 
 def evaluate_melting_curve(curve: Callable, pressure: np.ndarray, name: str) -> np.ndarray:
@@ -861,6 +878,8 @@ class AdiabatMeltModel:
         self.profile = read_mantle_mesh(config, outdir, hf_row)
 
         solidus, liquidus = load_melting_curves(config)
+        if not uses_paleos_melting_curves(config):
+            check_mesh_range(config, self.profile.pressure)
         pres = self.profile.pressure
         self.tmp_sol = evaluate_melting_curve(solidus, pres, 'solidus')
         self.tmp_liq = evaluate_melting_curve(liquidus, pres, 'liquidus')

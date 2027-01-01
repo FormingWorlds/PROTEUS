@@ -10,6 +10,7 @@ from proteus.atmos_clim.common import clip_radius_to_hill, lid_boundary
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.utils.constants import const_R, const_sigma, gas_list
 from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.phys import absorbed_stellar_flux
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -20,16 +21,9 @@ log = logging.getLogger('fwl.' + __name__)
 def _fluxes(config: Config, hf_row: dict, x: float) -> dict:
     """Longwave, shortwave and net flux [W m-2] of the dummy atmosphere at the surface ``x`` [K]."""
     gamma = config.atmos_clim.dummy.gamma
-    albedo_pl = float(hf_row['albedo_pl'])
     albedo_s = config.atmos_clim.surf_greyalbedo
     fl_U_LW = const_sigma * (x - gamma * x) ** 4.0
-    fl_D_SW = (
-        hf_row['F_ins']
-        * (1.0 - albedo_pl)
-        * config.orbit.s0_factor
-        * np.cos(config.orbit.zenith_angle * np.pi / 180.0)
-    )
-    # surface reflection; the surface absorbs (1 - albedo_s) fl_D_SW
+    fl_D_SW = absorbed_stellar_flux(hf_row['F_ins'], float(hf_row['albedo_pl']), config.orbit)
     fl_U_SW = fl_D_SW * albedo_s
     fl_N = fl_U_LW + fl_U_SW - fl_D_SW
     return {'fl_U_LW': fl_U_LW, 'fl_D_SW': fl_D_SW, 'fl_U_SW': fl_U_SW, 'fl_N': fl_N}
@@ -38,6 +32,12 @@ def _fluxes(config: Config, hf_row: dict, x: float) -> dict:
 def net_flux(config: Config, hf_row: dict, T_surf: float) -> float:
     """Net upward flux [W m-2] of the dummy atmosphere at the surface temperature ``T_surf`` [K]."""
     return float(_fluxes(config, hf_row, T_surf)['fl_N'])
+
+
+def _scale_height(hf_row: dict, T_surf: float) -> float:
+    """Scale height [m] of the gas at ``T_surf`` [K]; 0 without gas, whose molar mass is 0."""
+    mmw = hf_row['atm_kg_per_mol']
+    return const_R * T_surf / (mmw * hf_row['gravity']) if mmw != 0.0 else 0.0
 
 
 # Run the dummy atmosphere module
@@ -56,7 +56,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     if isinstance(fixed_flux, (int, float)) and fixed_flux > 0:
         log.info('Using fixed atmospheric flux: %.3e W/m2', fixed_flux)
         T_surf_atm = float(hf_row['T_magma'])
-        atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
+        atm_H = _scale_height(hf_row, T_surf_atm)
         R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
         # The dummy XUV level sits at the observed radius, limited to the Hill
         # radius; there is no profile to re-read pressure or temperature from.
@@ -64,6 +64,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         output = {
             'T_surf': T_surf_atm,
             'F_atm': fixed_flux,
+            'skin_balance': None,  # no surface balance is solved
             'F_olr': fixed_flux,
             'F_sct': 0.0,
             'R_obs': R_obs,
@@ -98,6 +99,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         else:
             T_surf_atm = T_magma
         fluxes = _fluxes(config, hf_row, T_surf_atm)
+        skin_balance = None
 
     # conductive lid
     elif surf_state == 'skin':
@@ -111,17 +113,22 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
             _f = _fluxes(config, hf_row, x)
             return _f['fl_N'] - F_skn
 
+        xtol = 1.0e-7  # K
         r = root_scalar(
-            _resid, method='secant', x0=T_magma, x1=T_magma - 10.0, xtol=1.0e-7, maxiter=40
+            _resid, method='secant', x0=T_magma, x1=T_magma - 10.0, xtol=xtol, maxiter=40
         )
-        T_surf_atm = float(r.root)
-        fluxes = _fluxes(config, hf_row, T_surf_atm)
-
-        if r.converged:
-            log.debug('    Found solution after %d iterations' % int(r.iterations))
-        else:
+        if not (r.converged and r.root > 0.0):
             UpdateStatusfile(dirs, 22)
             raise RuntimeError('Could not find solution for T_surf with dummy_atmosphere')
+        log.debug('    Found solution after %d iterations' % int(r.iterations))
+        T_surf_atm = float(r.root)
+        fluxes = _fluxes(config, hf_row, T_surf_atm)
+        # xtol as a flux: the change of _resid per K, where only fl_U_LW ~ T^4 and F_skn vary
+        slope = skin_k / skin_d + 4.0 * fluxes['fl_U_LW'] / T_surf_atm  # W m-2 K-1
+        # Rounding of T_surf and of each flux, at most 4 machine epsilons
+        flux_sum = slope * T_surf_atm + fluxes['fl_U_SW'] + fluxes['fl_D_SW']  # W m-2
+        rounding = 4.0 * np.finfo(float).eps * flux_sum
+        skin_balance = (fluxes['fl_N'], xtol * slope + rounding)
 
     else:
         UpdateStatusfile(dirs, 20)
@@ -138,7 +145,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
         log.warning('    %g  ->  %g' % (fluxes['fl_N'], F_atm_lim))
 
     # Scale height used to calculate observed radius
-    atm_H = const_R * T_surf_atm / (hf_row['atm_kg_per_mol'] * hf_row['gravity'])
+    atm_H = _scale_height(hf_row, T_surf_atm)
     R_obs = hf_row['R_int'] + atm_H * config.atmos_clim.dummy.height_factor
 
     # Bond albedo - handle zero instellation case to avoid divide by zero
@@ -157,6 +164,7 @@ def RunDummyAtm(dirs: dict, config: Config, hf_row: dict):
     output = {}
     output['T_surf'] = T_surf_atm
     output['F_atm'] = F_atm_lim  # Net flux at TOA
+    output['skin_balance'] = skin_balance  # W m-2, not in the helpfile
     output['F_olr'] = fluxes['fl_U_LW']  # OLR
     output['F_sct'] = fluxes['fl_U_SW']  # Scattered SW flux
     output['R_obs'] = R_obs

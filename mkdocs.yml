@@ -26,7 +26,9 @@ nav:
               - Initial thermal conditions: How-to/usage_initial_conditions.md
               - Core evolution: How-to/usage_core_evolution.md
               - Lid seal: How-to/usage_lid_seal.md
+              - Much sulfur or nitrogen: How-to/usage_sulfur_nitrogen.md
               - Parameter grids: How-to/usage_grids.md
+              - Memory of a run: How-to/usage_memory.md
               - Postprocessing and chemistry: How-to/usage_postprocessing.md
               - Synthetic observations: How-to/usage_observations.md
               - Choose stellar spectrum: How-to/switch_spectrum.md
@@ -55,21 +57,40 @@ nav:
       - Giant impacts with a partial re-melt: Tutorials/giant_impact_remelt.md
       - Volatiles held under a closed crust: Tutorials/lid_seal.md
       - Start at a buffer offset and keep the oxygen: Tutorials/fo2_start.md
+      - Dissolve hydrogen in the magma ocean: Tutorials/h2_melt.md
+      - Follow the oxygen of sulfur and nitrogen in the melt: Tutorials/melt_oxygen.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
+      - Surface layer from convection: Tutorials/surface_layer.md
+      - Long time steps without a swing: Tutorials/surface_heat_loss_steps.md
       - The core temperature of the structure solve: Tutorials/core_table.md
+      - A mantle that feels the new gas at once: Tutorials/gas_pressure.md
+      - Two melting curves of the mantle: Tutorials/melting_curve.md
+      - Find the base of a sulfur cloud: Tutorials/sulfur_clouds.md
+      - A young star and its planet: Tutorials/young_star.md
+      - Outgas a hydrogen-rich atmosphere: Tutorials/gas_mass.md
+      - Ultraviolet light from a hot ground: Tutorials/scattering.md
+      - Levels at the surface of a thin atmosphere: Tutorials/surface_levels.md
+      - Follow the freezing of the mantle on the core: Tutorials/core_transition.md
 
   - Explanations:
       - Scientific background:
           - Model description: Explanations/model.md
+          - Where sulfur rains out: Explanations/sulfur_condensation.md
           - Orbital dynamics and tides: Explanations/orbit.md
+          - The light of the star: Explanations/star_light.md
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
+          - Gas mass of an extended atmosphere: Explanations/gas_mass.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
           - Mantle redox evolution: Explanations/redox.md
           - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
+          - Hydrogen dissolved in the melt: Explanations/h2_melt.md
+          - Oxygen from sulfur and nitrogen in the melt: Explanations/melt_oxygen.md
       - Software design:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md
           - Sub-grid lid and the surface skin: Explanations/lid_coupling.md
+          - Surface layer of the magma ocean: Explanations/surface_layer.md
+          - Heat loss of the mantle during a step: Explanations/surface_heat_loss.md
           - Dummy modules: Explanations/dummy_modules.md
           - Test framework: Explanations/test_framework.md
 
@@ -81,12 +102,20 @@ nav:
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
+          - Condensation of sulfur (agni.py): Validation/atmos_clim/sulfur_condensation.md
+          - Rayleigh scattering (rayleigh.py): Validation/atmos_clim/rayleigh.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Reflected light of a young star (agni.py): Validation/atmos_clim/star_colour.md
+          - Slope of the heat loss (flux_slope.py): Validation/atmos_clim/flux_slope.md
+          - Surface layer from convection (surface_skin.py): Validation/atmos_clim/surface_layer.md
+          - Gas mass of an extended atmosphere (gas_shell.py): Validation/atmos_clim/gas_shell.md
           - Starlight that the surface keeps (dummy.py): Validation/atmos_clim/dummy.md
           - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
+          - Power that a gas loss needs (energy.py): Validation/escape/energy.md
+          - Loss of a thin atmosphere (wrapper.py): Validation/escape/wrapper.md
       - Inference:
           - Score of the parameter inference (loss.py): Validation/inference/loss.md
       - Interior chemistry:
@@ -98,15 +127,24 @@ nav:
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
+          - Valid pressure range of the melting curves (melting_guard.py): Validation/interior_energetics/melting_guard.md
+          - Solid mantle below 300 K (aragog.py): Validation/interior_energetics/cold_mantle.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
+          - Structure after a giant impact (impact_structure.py): Validation/interior_energetics/impact_structure.md
+          - Time step after a giant impact (timestep.py): Validation/interior_energetics/timestep.md
+          - Long steps with a heat loss that follows the magma temperature (surface_flux_law.py): Validation/interior_energetics/surface_flux_law.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md
-          - Rheological transition (aragog_phase.py): Validation/interior_energetics/aragog_phase.md
+          - Mantle viscosity (aragog_phase.py): Validation/interior_energetics/aragog_phase.md
           - Elastic-moduli profiles (rheology_prf.py): Validation/interior_energetics/rheology_prf.md
+          - Melt viscosity in the planet (melt_viscosity.py): Validation/interior_energetics/melt_viscosity.md
       - Interior structure:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
           - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
+          - Dissolved water of a wet structure (held_volatiles.py): Validation/interior_struct/held_volatiles.md
+          - Pressure of the gas on the mantle (gas_pressure.py): Validation/interior_struct/gas_pressure.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
+          - Bridgmanite entropy of the tables (table_options.py): Validation/interior_struct/brg_entropy.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
           - Orbital evolution (orbit.py): Validation/orbit/orbit.md
@@ -118,6 +156,7 @@ nav:
       - Outgas:
           - Element budgets, IW buffer, FactSage and atmodeller 1.0.2 (atmodeller.py): Validation/outgas/atmodeller.md
           - H2-MgSiO3 binodal (binodal.py): Validation/outgas/binodal.md
+          - Hydrogen dissolved in the melt (calliope.py): Validation/outgas/h2_melt.md
           - Rock-vapour molar masses (lavatmos.py): Validation/outgas/lavatmos.md
           - Melt drainage across the freezing front (compaction.py): Validation/outgas/compaction.md
           - Escape from a frozen atmosphere (fractionated_debit.py): Validation/outgas/fractionated_debit.md
@@ -129,9 +168,11 @@ nav:
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
           - fO2 start mode (fo2_start.py): Validation/outgas/fo2_start.md
+          - Oxygen from sulfur and nitrogen in the melt (melt_oxygen.py): Validation/outgas/melt_oxygen.md
       - Star:
           - Stellar luminosity and instellation (dummy.py): Validation/star/dummy.md
           - Stellar wrapper dispatch (wrapper.py): Validation/star/wrapper.md
+          - Light of a star in a run (wrapper.py): Validation/star/star_light.md
 
   - Reference:
       - Configuration:
@@ -152,9 +193,23 @@ nav:
       - Reference data: Reference/data.md
       - Bibliography: Reference/bibliography.md
       - API:
+          - Rayleigh scattering: Reference/api/atmos_clim_rayleigh.md
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
+          - Dissolved volatiles in the structure: Reference/api/interior_struct_held_volatiles.md
+          - Pressure of the gas on the mantle: Reference/api/interior_struct_gas_pressure.md
+          - Interior structure (table options): Reference/api/interior_struct_table_options.md
+          - Interior structure (melting curve check): Reference/api/interior_struct_melting_curve_check.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Structure after a giant impact: Reference/api/interior_energetics_impact_structure.md
+          - Melting-curve guard: Reference/api/interior_energetics_melting_guard.md
+          - Heat loss during a step: Reference/api/interior_energetics_surface_flux_law.md
+          - Escape:
+              - Wrapper: Reference/api/escape_wrapper.md
+              - Shared code: Reference/api/escape_common.md
+          - Surface layer: Reference/api/atmos_clim_surface_skin.md
+          - Slope of the heat flux: Reference/api/atmos_clim_flux_slope.md
+          - Gas mass of the atmosphere shell: Reference/api/atmos_clim_gas_shell.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md
@@ -173,6 +228,9 @@ nav:
               - Layer trapping: Reference/api/outgas_layer_trapping.md
               - Lid seal: Reference/api/outgas_lid_seal.md
               - fO2 start mode: Reference/api/outgas_fo2_start.md
+              - Gas mass factor: Reference/api/outgas_mass_factor.md
+              - Oxygen from the silicate: Reference/api/outgas_melt_oxygen.md
+          - Stellar spectrum: Reference/api/star_wrapper.md
 
   - Community:
       - Contact: Community/contact.md

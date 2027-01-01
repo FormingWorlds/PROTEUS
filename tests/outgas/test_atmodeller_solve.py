@@ -477,12 +477,13 @@ def test_a_row_without_the_interior_mass_core_mass_or_radius_raises(key):
 
 
 def _valid_interior(M_int, M_core, dissolved) -> bool:
-    """A dry interior mass above a core mass of at least 0, all finite numbers."""
+    """A dry interior mass above a core mass of at least 0, all finite numbers. A melt with
+    nitride and little else has a negative dissolved mass."""
     try:
         M_int, M_core = float(M_int), float(M_core)
     except ValueError:
         return False
-    if not all(np.isfinite((M_int, M_core, dissolved))) or dissolved < 0.0:
+    if not all(np.isfinite((M_int, M_core, dissolved))):
         return False
     return 0.0 <= M_core < M_int - dissolved
 

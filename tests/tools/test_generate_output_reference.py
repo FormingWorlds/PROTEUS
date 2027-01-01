@@ -122,6 +122,8 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/escape/common.py::calc_unfract_fluxes:dynamic key e + key',
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         "src/proteus/interior_struct/common.py::warn_dry_gravity:dynamic key f'{e}_kg_{r}'",
+        # the saved core values that a resumed dummy structure must match
+        'src/proteus/interior_struct/dummy.py::rewrite_structure_profile:dynamic key key',
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
         # each orbit model lists the columns that identify its orbit snapshot
         'src/proteus/orbit/resume.py::_coordinate_error:dynamic key key',
@@ -131,6 +133,11 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
         'src/proteus/orbit/resume.py::save_orbit:dynamic key key',
         "src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key f'{el}_kg_{r}'",
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key k',
+        'src/proteus/outgas/common.py::solve_threshold:template <s>_bar',
+        # the trapping schemes carry the nitride in columns of its own beside the species
+        "src/proteus/outgas/layer_trapping.py::_check_record:dynamic key reservoir_key(sp, 'trapped')",
+        "src/proteus/outgas/layer_trapping.py::run_layer_trapping:dynamic key reservoir_key(sp, 'liquid')",
+        'src/proteus/outgas/trapping.py::released_mass:dynamic key key',
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key ecc_col',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key sma_col',

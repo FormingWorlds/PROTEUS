@@ -8,7 +8,11 @@ physics validity.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+
+_ROOT = Path(__file__).parents[2]
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -62,13 +66,14 @@ def test_calliope_is_included_h2o():
 
 @pytest.mark.unit
 def test_outgas_shared_solver_defaults():
-    """Test shared solver parameters on Outgas (T_floor, tolerances)."""
+    """Defaults of the shared solver parameters (T_floor, tolerances) and of the gas mass."""
     from proteus.config._outgas import Outgas
 
     o = Outgas(module='calliope', fO2_shift_IW=4.0)
     assert o.T_floor == pytest.approx(700.0, rel=1e-12)
     assert o.solver_rtol == pytest.approx(1e-4, rel=1e-12)
     assert o.solver_atol == pytest.approx(1e-6, rel=1e-12)
+    assert o.spherical_mass is True
 
 
 @pytest.mark.unit
@@ -147,6 +152,148 @@ def test_h2_binodal_enabled_is_rejected():
     assert o.h2_binodal is False
 
 
+_H2_LAWS = ('none', 'basalt_chaudhari25', 'basalt_gilmore26')
+
+
+@pytest.mark.parametrize('switch', ['solubility', 'include_H2'])
+@pytest.mark.parametrize('law', _H2_LAWS)
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+def test_h2_law_must_be_able_to_act_where_calliope_reads_it(module, law, switch):
+    """A law is refused without solubility or without H2 gas, but only in a CALLIOPE run:
+    another module ignores the whole block."""
+    from proteus.config._outgas import Calliope, Outgas
+
+    assert Calliope().solubility_H2 == 'none'
+    block = Calliope(solubility_H2=law, **{switch: False})
+    if module == 'calliope' and law != 'none':
+        with pytest.raises(ValueError, match=rf'{law}.*calliope\.{switch} = true'):
+            Outgas(module=module, calliope=block)
+    else:
+        assert Outgas(module=module, calliope=block).calliope.solubility_H2 == law
+    assert Outgas(module=module, calliope=Calliope(solubility_H2=law)).module == module
+
+
+def test_h2_law_refuses_every_other_name_and_type():
+    """Only the 3 names load: no other text, bool, number, NaN, infinity, list or None."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings, st = hypothesis.given, hypothesis.settings, hypothesis.strategies
+    from proteus.config._outgas import Calliope
+
+    near = st.sampled_from(
+        ['', 'None', 'NONE', ' none', 'basalt', 'basalt_gilmore26 ', 'Basalt_gilmore26', 'true']
+    )
+    other = st.one_of(
+        near,
+        st.text(),
+        st.booleans(),
+        st.integers(),
+        st.floats(),
+        st.none(),
+        st.lists(st.text()),
+    )
+
+    @given(value=other.filter(lambda v: v not in _H2_LAWS))
+    @settings(max_examples=200, deadline=None)
+    def check(value):
+        with pytest.raises(ValueError, match='solubility_H2'):
+            Calliope(solubility_H2=value)
+
+    check()
+    assert [Calliope(solubility_H2=law).solubility_H2 for law in _H2_LAWS] == list(_H2_LAWS)
+
+
+@pytest.mark.parametrize('text', ['true', '1', '0.5', 'nan', '"basalt"', '["none"]'])
+def test_h2_law_of_a_config_file_must_be_a_known_name(tmp_path, text):
+    """A TOML file with another type or name does not load; the same file with a law does."""
+    from proteus.config import read_config_object
+
+    path = tmp_path / 'case.toml'
+    body = (_ROOT / 'input' / 'dummy.toml').read_text()
+    assert '[outgas.calliope]' not in body
+    path.write_text(body + f'\n[outgas.calliope]\nsolubility_H2 = {text}\n')
+    with pytest.raises(ValueError, match='solubility_H2'):
+        read_config_object(path)
+    path.write_text(body + '\n[outgas.calliope]\nsolubility_H2 = "basalt_gilmore26"\n')
+    assert read_config_object(path).outgas.calliope.solubility_H2 == 'basalt_gilmore26'
+
+
+@pytest.mark.parametrize(
+    'law, module, struct, dry, warns',
+    [
+        ('basalt_gilmore26', 'calliope', 'zalmoxis', False, True),
+        ('basalt_chaudhari25', 'calliope', 'zalmoxis', False, True),
+        ('none', 'calliope', 'zalmoxis', False, False),
+        ('basalt_gilmore26', 'calliope', 'zalmoxis', True, False),
+        ('basalt_gilmore26', 'calliope', 'dummy', False, False),
+        ('basalt_gilmore26', 'atmodeller', 'zalmoxis', False, False),
+    ],
+)
+def test_h2_law_warns_that_the_wet_structure_has_no_h2_volume(
+    caplog, law, module, struct, dry, warns
+):
+    """1 warning where a wet Zalmoxis mantle gets H2 of a CALLIOPE law, none elsewhere."""
+    from types import SimpleNamespace
+
+    from proteus.config._config import h2_law_warnings
+    from proteus.config._outgas import Calliope
+
+    inst = SimpleNamespace(
+        outgas=SimpleNamespace(module=module, calliope=Calliope(solubility_H2=law)),
+        interior_struct=SimpleNamespace(
+            module=struct, zalmoxis=SimpleNamespace(dry_mantle=dry)
+        ),
+    )
+    with caplog.at_level('WARNING'):
+        assert h2_law_warnings(inst, None, None) is None
+    told = [m for m in caplog.messages if 'density of the silicate' in m]
+    assert [law in m for m in told] == [True] * warns
+
+
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+@pytest.mark.parametrize('law', _H2_LAWS)
+def test_h2_law_of_another_outgassing_module_warns_that_it_has_no_effect(
+    tmp_path, caplog, module, law
+):
+    """The config load names the law and the module once where the module does not read it."""
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    body = tomlkit.parse((_ROOT / 'input' / 'dummy.toml').read_text())
+    body['outgas']['module'] = module
+    body['outgas']['calliope'] = {'solubility_H2': law}
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(body))
+    with caplog.at_level('WARNING'):
+        assert read_config_object(path).outgas.module == module
+    told = [m for m in caplog.messages if 'solubility_H2' in m and 'no effect' in m]
+    assert len(told) == int(module != 'calliope' and law != 'none')
+    assert all(law in m and f'outgas.module = "{module}"' in m for m in told)
+    # atmodeller has a setting of its own to name, the dummy has none
+    assert all(
+        ('outgas.atmodeller.solubility_H2' in m) == (module == 'atmodeller') for m in told
+    )
+
+
+@pytest.mark.parametrize('dry, warns', [(False, 1), (True, 0)])
+def test_h2_law_of_a_config_file_with_a_wet_structure_warns(tmp_path, caplog, dry, warns):
+    """The config load itself gives the warning, once, and keeps the law and the wet mantle."""
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    body = tomlkit.parse((_ROOT / 'input' / 'tutorials' / 'tutorial_h2_melt.toml').read_text())
+    body['interior_struct']['zalmoxis']['dry_mantle'] = dry
+    body['outgas']['calliope']['solubility_H2'] = 'basalt_chaudhari25'
+    path = tmp_path / 'case.toml'
+    path.write_text(tomlkit.dumps(body))
+    with caplog.at_level('WARNING'):
+        config = read_config_object(path)
+    assert sum('density of the silicate' in told for told in caplog.messages) == warns
+    assert config.interior_struct.zalmoxis.dry_mantle is dry
+    assert config.outgas.calliope.solubility_H2 == 'basalt_chaudhari25'
+
+
 # Lid seal: each numeric field refuses a TOML bool, a string, NaN and the values
 # outside its range, and keeps the values inside it.
 _SEAL_BAD = [True, False, '1.0', float('nan')]
@@ -220,15 +367,18 @@ def test_lid_seal_refuses_a_derived_phi_open_at_or_above_one():
     assert _seal(phi_close=0.95, phi_open=phi_open).phi_open_value == phi_open
 
 
-def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
-    """A wet Zalmoxis mantle is refused under the Zalmoxis structure and ignored otherwise."""
+def test_lid_seal_refuses_an_h2_law_and_a_wet_zalmoxis_mantle():
+    """The leak has no H2 equilibrium; the wet mantle counts only with the Zalmoxis structure."""
     from types import SimpleNamespace
 
     from proteus.config._config import lid_seal_requirements
 
     inst = SimpleNamespace(
         outgas=SimpleNamespace(
-            lid_seal=_seal(enabled=True), vapourise=False, module='calliope'
+            lid_seal=_seal(enabled=True),
+            vapourise=False,
+            module='calliope',
+            calliope=SimpleNamespace(solubility_H2='none', melt_oxygen='none'),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(
@@ -240,6 +390,10 @@ def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
         ),
     )
     assert lid_seal_requirements(inst, None, None) is None
+    inst.outgas.calliope.solubility_H2 = 'basalt_gilmore26'
+    with pytest.raises(ValueError, match='solubility_H2 = "basalt_gilmore26": the leak'):
+        lid_seal_requirements(inst, None, None)
+    inst.outgas.calliope.solubility_H2 = 'none'
     bare = SimpleNamespace(
         outgas=SimpleNamespace(), interior_energetics=SimpleNamespace(module='spider')
     )
@@ -306,6 +460,7 @@ def test_lid_seal_cross_field_rules(tmp_path):
 
         cfg = copy.deepcopy(base)
         cfg['outgas']['lid_seal']['enabled'] = True
+        cfg['outgas']['calliope']['melt_oxygen'] = 'none'
         cfg['escape']['zephyrus']['scheme'] = 'el'
         edit(cfg)
         path = tmp_path / 'c.toml'
@@ -318,6 +473,8 @@ def test_lid_seal_cross_field_rules(tmp_path):
         load(lambda c: c['outgas'].update(trap_mode='layers'))
     with pytest.raises(ValueError, match='freeze_volatiles'):
         load(lambda c: c['params']['stop']['solid'].update(freeze_volatiles=True))
+    with pytest.raises(ValueError, match='melt_oxygen = "none", not "sulfide"'):
+        load(lambda c: c['outgas']['calliope'].update(melt_oxygen='sulfide'))
     with pytest.raises(ValueError, match='vapourise'):
         load(lambda c: c['outgas'].update(vapourise=True))
     with pytest.raises(ValueError, match='lid_seal.enabled = true requires'):

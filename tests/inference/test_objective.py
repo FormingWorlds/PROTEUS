@@ -1388,11 +1388,11 @@ def test_J_with_observables_appends_the_compared_observables(monkeypatch, tmp_pa
 
 
 def test_unscored_status_calls_errors_and_missing_statuses_failures():
-    """Errors (20 to 28), runs that never reached the main loop (0, 1) and a missing status
-    (-1) are failures, also when a study lists them in failure_codes."""
-    for status in (20, 25, 28, 0, 1, -1):
+    """Errors (20 to 28 and 30 to 32), runs that never reached the main loop (0, 1) and a
+    missing status (-1) are failures, also when a study lists them in failure_codes."""
+    for status in (20, 25, 28, 30, 31, 32, 0, 1, -1):
         assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
-    assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
+        assert objective_mod.unscored_status(status, [status]) == objective_mod.CATEGORY_FAILURE
 
 
 def test_unscored_status_excludes_listed_completions_and_scores_the_rest():

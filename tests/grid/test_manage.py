@@ -713,6 +713,7 @@ class TestWriteConfigFiles:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
                 self.planet = mock.MagicMock()
 
             def write(self, path):
@@ -750,6 +751,7 @@ class TestWriteConfigFiles:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1027,6 +1029,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1063,6 +1066,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1091,6 +1095,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1119,6 +1124,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1148,6 +1154,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1181,6 +1188,7 @@ class TestSlurmConfig:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1260,6 +1268,7 @@ class TestGridRun:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1301,6 +1310,7 @@ class TestGridRun:
         class _FakeConf:
             def __init__(self):
                 self.params = mock.MagicMock()
+                self.interior_energetics = mock.Mock(module='dummy')
 
             def write(self, path):
                 with open(path, 'w') as h:
@@ -1435,6 +1445,48 @@ def _write_grid_toml(path, **overrides):
 
 class TestGridFromConfig:
     """grid_from_config: TOML parse + Grid build + dispatch wiring."""
+
+    @pytest.mark.parametrize(
+        ('axis', 'values', 'module', 'limit'),
+        [
+            (
+                'interior_energetics.aragog.phase_boundary_max_step_yr',
+                [100, 1000],
+                'aragog',
+                100,
+            ),
+            ('interior_energetics.module', ['dummy', 'aragog'], 'dummy', 1000),
+        ],
+    )
+    def test_grid_checks_aragog_step_limit_before_output(
+        self, fake_proteus_dir, monkeypatch, axis, values, module, limit
+    ):
+        """Check the second case whether the limit comes from the grid or its base file."""
+        from aragog import __version__
+
+        dimensions = {axis: {'method': 'direct', 'values': values}}
+        path = _valid_grid(fake_proteus_dir, monkeypatch, **dimensions)
+        base = fake_proteus_dir / 'base.toml'
+        config = read_config_object(base)
+        config.interior_energetics.module = 'aragog'
+        config.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+        config.write(str(base))
+
+        output = fake_proteus_dir / 'output' / 'unit_grid'
+        with mock.patch('proteus.interior_energetics.aragog._EnergyParameters', object):
+            with pytest.raises(ValueError, match='Grid case 1') as exc:
+                grid_from_config(str(path), test_run=True, check_interval=0.0)
+            assert f'Aragog {__version__}' in str(exc.value)
+            assert 'phase_boundary_max_step_yr = 1000.0 yr' in str(exc.value)
+            assert not output.exists()
+
+            dimensions[axis]['values'] = values[:1]
+            _write_grid_toml(path, dimensions=dimensions)
+            grid_from_config(str(path), test_run=True, check_interval=0.0)
+            (case,) = (output / 'cfgs').glob('*.toml')
+            interior = read_config_object(case).interior_energetics
+            assert interior.module == module
+            assert interior.aragog.phase_boundary_max_step_yr == pytest.approx(limit)
 
     @pytest.mark.parametrize(
         ('table', 'reason'),

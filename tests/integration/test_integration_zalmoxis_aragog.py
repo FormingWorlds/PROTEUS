@@ -29,25 +29,20 @@ Integration-tier scope:
   ``{'picard', 'newton'}`` and ``core_frac_mode`` as
   ``{'radius', 'mass'}``. The documented defaults (``newton``,
   ``mass``) round-trip.
-- EOS format strings on ``Zalmoxis.core_eos`` / ``mantle_eos`` /
-  ``ice_layer_eos`` require ``<source>:<material>``. Strings
-  missing the colon are rejected by ``valid_zalmoxis``; the
-  ``none_if_none`` converter on ``ice_layer_eos`` coerces the
-  lowercase ``'none'`` sentinel to Python None.
+- EOS format strings on ``Zalmoxis.core_eos`` / ``mantle_eos``
+  require ``<source>:<material>``. Strings missing the colon are
+  rejected by ``valid_zalmoxis``. ``ice_layer_eos`` takes only the
+  lowercase ``'none'``, which becomes Python None.
 - ``mushy_zone_factor`` is constrained to ``[0.7, 1.0]`` inclusive
   at the field layer; both endpoints round-trip.
 - ``mantle_mass_fraction`` field-level ``ge(0)``/``lt(1)``: ``=0``
   round-trips (catches a ``gt(0)`` regression that would silently
   reject the 2-layer default), ``=0.999`` round-trips (catches a
   ``le(<below_unit>)`` regression), ``-1`` and ``1.0`` reject.
-- The 2-layer cross-validator: with ``ice_layer_eos = None`` AND a
-  non-T-dep mantle EOS (``PALEOS:MgSiO3``), ``mantle_mass_fraction
-  != 0`` rejects. The mirror case with a T-dep mantle EOS
-  (``WolfBower2018:MgSiO3``) round-trips ``mantle_mass_fraction =
-  0.4`` because the field then partitions mass between core and
-  mantle.
-- The 3-layer cross-validator (with ice layer): ``core_frac +
-  mantle_mass_fraction > 0.75`` rejects per Seager 2007.
+- The 2-layer cross-validator: with a non-T-dep mantle EOS
+  (``PALEOS:MgSiO3``), ``mantle_mass_fraction != 0`` rejects. A
+  T-dep mantle EOS (``WolfBower2018:MgSiO3``) round-trips
+  ``mantle_mass_fraction = 0.4``.
 - ``core_density`` and ``core_heatcap``: ``'self'`` sentinel round-
   trips with ``module='zalmoxis'``; numeric ``> 0`` round-trips;
   ``0`` and negative values reject.
@@ -256,12 +251,12 @@ def test_zalmoxis_outer_solver_and_core_frac_mode_enums_pinned_as_set():
 
 def test_zalmoxis_eos_format_rejects_missing_colon_under_aragog_pair():
     """``valid_zalmoxis`` rejects EOS strings that lack
-    ``<source>:<material>`` for ``core_eos``, ``mantle_eos``, and
-    (when non-None) ``ice_layer_eos``. The documented production
-    defaults (``PALEOS:iron``, ``PALEOS:MgSiO3``, None) round-trip.
+    ``<source>:<material>`` for ``core_eos`` and ``mantle_eos``. The
+    documented production defaults (``PALEOS:iron``, ``PALEOS:MgSiO3``,
+    no ice layer) round-trip.
 
-    Edge: each of the three fields tested separately so a regression
-    that loosened the check on one field is caught.
+    Edge: each field tested separately so a regression that loosened
+    the check on one field is caught.
     """
     from proteus.config import Config
     from proteus.config._struct import Struct, Zalmoxis
@@ -290,48 +285,23 @@ def test_zalmoxis_eos_format_rejects_missing_colon_under_aragog_pair():
             ),
             **_base_config_kwargs(),
         )
-    # ice_layer_eos: 'none' coerces to None via converter, real string
-    # missing colon rejects.
-    cfg_no_ice = Config(
-        interior_struct=Struct(
-            module='zalmoxis',
-            zalmoxis=Zalmoxis(ice_layer_eos='none'),
-        ),
-        **_base_config_kwargs(),
-    )
-    assert cfg_no_ice.interior_struct.zalmoxis.ice_layer_eos is None
-    with pytest.raises(ValueError, match=r'(?i)ice_layer_eos'):
-        Config(
-            interior_struct=Struct(
-                module='zalmoxis',
-                zalmoxis=Zalmoxis(
-                    ice_layer_eos='PALEOSH2O',
-                    mantle_mass_fraction=0.3,
-                ),
-            ),
-            **_base_config_kwargs(),
-        )
 
 
 def test_zalmoxis_ice_layer_eos_none_sentinel_case_sensitive_under_aragog_pair():
     """The ``none_if_none`` converter on ``Zalmoxis.ice_layer_eos`` is
     case-sensitive at the field layer. Lowercase ``'none'`` coerces to
-    Python ``None``; uppercase ``'None'`` / ``'NONE'`` are passed
-    through unchanged (and then rejected by ``valid_zalmoxis`` for
-    missing the format colon).
+    Python ``None``; ``'None'`` and ``'NONE'`` are passed through
+    unchanged and then refused as an ice layer.
 
     Discrimination: a regression that broadened the converter to
-    case-insensitive would let uppercase ``'None'`` reach
-    ``valid_zalmoxis`` as Python ``None`` and silently round-trip.
+    case-insensitive would let ``'None'`` load.
     """
     from proteus.config._struct import Zalmoxis
 
     assert Zalmoxis(ice_layer_eos='none').ice_layer_eos is None
-    # Uppercase passes through the converter unchanged.
-    z_upper = Zalmoxis(ice_layer_eos='None')
-    assert z_upper.ice_layer_eos == 'None'
-    z_caps = Zalmoxis(ice_layer_eos='NONE')
-    assert z_caps.ice_layer_eos == 'NONE'
+    for value in ('None', 'NONE'):
+        with pytest.raises(ValueError, match=f"ice_layer_eos = '{value}'"):
+            Zalmoxis(ice_layer_eos=value)
 
 
 # ---------------------------------------------------------------------------
@@ -390,15 +360,14 @@ def test_zalmoxis_mantle_mass_fraction_field_layer_selectivity():
 
 def test_zalmoxis_2layer_non_tdep_requires_zero_mantle_mass_fraction():
     """The 2-layer cross-validator in ``valid_zalmoxis`` rejects
-    ``mantle_mass_fraction != 0`` when ``ice_layer_eos = None`` AND
-    the mantle EOS is non-T-dependent (i.e. not WolfBower2018 or
-    RTPress100TPa). The mantle mass is then derived from the core
+    ``mantle_mass_fraction != 0`` when the mantle EOS is
+    non-T-dependent (i.e. not WolfBower2018 or RTPress100TPa). The mantle mass is then derived from the core
     fraction directly; a non-zero ``mantle_mass_fraction`` would
     over-specify the geometry.
 
     Discrimination: pin both the rejection case AND the mirror case
     with a T-dependent EOS where ``mantle_mass_fraction != 0`` is
-    accepted (and partitions mass between core and mantle).
+    accepted.
     """
     from proteus.config import Config
     from proteus.config._struct import Struct, Zalmoxis
@@ -429,48 +398,6 @@ def test_zalmoxis_2layer_non_tdep_requires_zero_mantle_mass_fraction():
         **_base_config_kwargs(),
     )
     assert cfg.interior_struct.zalmoxis.mantle_mass_fraction == pytest.approx(0.4, rel=1e-12)
-
-
-def test_zalmoxis_3layer_rejects_total_fraction_above_seager_cap():
-    """The 3-layer cross-validator (with ice layer) rejects
-    ``core_frac + mantle_mass_fraction > 0.75`` per Seager 2007's
-    upper bound on combined core + mantle for water-world geometries.
-
-    Edge: pin the boundary at 0.75 inclusive (round-trip) and
-    just-above (reject).
-    """
-    from proteus.config import Config
-    from proteus.config._struct import Struct, Zalmoxis
-
-    cfg_ok = Config(
-        interior_struct=Struct(
-            module='zalmoxis',
-            core_frac=0.325,
-            core_frac_mode='mass',
-            zalmoxis=Zalmoxis(
-                mantle_eos='PALEOS:MgSiO3',
-                ice_layer_eos='PALEOS:H2O',
-                mantle_mass_fraction=0.425,
-            ),
-        ),
-        **_base_config_kwargs(),
-    )
-    assert cfg_ok.interior_struct.zalmoxis.ice_layer_eos == 'PALEOS:H2O'
-    # Just above 0.75: rejects.
-    with pytest.raises(ValueError, match=r'(?i)75'):
-        Config(
-            interior_struct=Struct(
-                module='zalmoxis',
-                core_frac=0.325,
-                core_frac_mode='mass',
-                zalmoxis=Zalmoxis(
-                    mantle_eos='PALEOS:MgSiO3',
-                    ice_layer_eos='PALEOS:H2O',
-                    mantle_mass_fraction=0.426,
-                ),
-            ),
-            **_base_config_kwargs(),
-        )
 
 
 # ---------------------------------------------------------------------------

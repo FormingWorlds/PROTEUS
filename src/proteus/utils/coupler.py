@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import functools
 import glob
+import inspect
 import io
 import json
 import logging
@@ -25,6 +26,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.outgas.melt_oxygen import melt_silicate_oxygen
 from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
@@ -40,11 +42,14 @@ from proteus.utils.constants import (
     vol_list,
 )
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     UpdateStatusfile,
     format_subyear_time,
     get_proteus_dir,
+    netcdf_digest,
     parse_subyear_time,
     safe_rm,
+    spectrum_files,
 )
 from proteus.utils.plot import profile_sample_tmin, sample_times
 
@@ -732,7 +737,9 @@ def assert_mass_conservation(
         tightly than the solver does. The closure is therefore checked against
         ``max(atol_frac, closure_rtol)``; the main loop supplies
         ``config.outgas.solver_rtol``. ``atol_frac`` itself, and with it the
-        atmosphere-mass and species-sum invariants, is unchanged.
+        atmosphere-mass and species-sum invariants, is unchanged. For oxygen the
+        tolerance is relative to the total plus the O that the silicate melt gave
+        up (``outgas.calliope.melt_oxygen``), the scale on which the solver balances O.
     closure_atol_kg : float
         Absolute tolerance of the per-element closure and the condensed-mass bound
         [kg]: a mismatch is
@@ -868,7 +875,8 @@ def assert_mass_conservation(
         if not np.isfinite(parts):
             continue
         rel = abs(parts - total) / total
-        if abs(parts - total) > max(closure_atol_kg, closure_tol * total):
+        scale = total + (melt_silicate_oxygen(hf_row) if e == 'O' else 0.0)
+        if abs(parts - total) > max(closure_atol_kg, closure_tol * scale):
             raise RuntimeError(
                 f'Per-element reservoir closure failed for {e}: '
                 f'{e}_kg_total={total:.6e} kg but atm+liquid+solid+condensed+sealed='
@@ -1025,14 +1033,26 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
         # zero is a row with the fluxes of its own solve
         'atm_fluxes_carried',
+        # the gas mass of the shell: zero is no column yet, which reads as the factor 1
+        'atm_extended',
+        'atm_mass_factor',
+        'atm_mass_factor_used',
+        'atm_mass_passes',
+        'atm_mass_unsettled',
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
+        # zero is a row that no melt level of the lowest cell cut
+        'cmb_cut_step_end',
         'dt_hysteresis_remaining',
         'escape_dt_limit',
+        # zero is a held flux; the law 'follow' then starts with the slope of a black body
+        'F_atm_slope',
+        'F_atm_T_magma',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
+        'esc_energy_ratio',
         'esc_f_ion_exo',
         'esc_flags',
         'esc_graphite_kg',
@@ -1047,12 +1067,17 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # zero is a planet with volatiles, which the next step checks
+        'desiccated',
+        'gas_melt_exchange_ended',
         # outcomes of the solves: zero is no record
         'interior_converged',
         'outgas_converged',
         'struct_converged',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
+        # zero is a gas and a melt apart; each outgassing solve writes it
+        'H2_miscible',
         # the escape-floor ledger: zero is no mass the floor removed
         'H_kg_floor_deleted',
         'O_kg_floor_deleted',
@@ -1083,13 +1108,25 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
         'O_kg_seed',
+        'O_kg_seed_from_silicate',
         'T_O_seed',
+        # O from the silicate: a run without these columns has the setting 'none', where they are 0
+        'O_kg_from_silicate',
+        'O_kg_from_silicate_trapped',
+        'N_kg_nitride',
+        'N_kg_nitride_trapped',
+        'S_ppmw_melt',
+        'S_ppmw_limit',
+        'N_ppmw_melt',
+        'N_ppmw_limit',
+        'melt_overfull',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
         'star_spec_dist',
+        'star_spec_temp',
         'star_spec_time',
         'step_dE_impact_J',
         # structure-solve flags: zero is no core temperature table, as in a run that predates it
@@ -1142,7 +1179,8 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'cmb_cut_step_end',  # end time of the step that a melt level of the lowest mantle cell cut at this row, the time the next step aims at; 0 on a row at the end of a full step [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1215,12 +1253,14 @@ def GetHelpfileKeys():
         'lid_T_node',       # top basic node of the Aragog mesh [K]
         'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
-        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
+        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode and with surface_flux_law = 'follow' [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_slope_guard',  # slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
-        'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
+        'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at the pressure of that node in the interior step: P_cmb of the structure at the start of the step, moved by the gas since its solve with interior_struct.zalmoxis.gas_pressure = follow; on the row of a giant impact, P_cmb of the grown structure. The CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification or a solid iron layer [K]
+        'T_cmb_liquidus',   # liquidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise [K]
+        'T_cmb_solidus',    # solidus temperature at the pressure of the core-mantle boundary; Aragog only, 0 otherwise [K]
         'T_eqm',            # grey radiative equilibrium temperature [K]
         'T_skin',           # grey radiative skin temperature [K]
         'T_surface_initial',  # self-consistent T_surf from accretion mode [K]
@@ -1232,9 +1272,11 @@ def GetHelpfileKeys():
         'U_grav_undiff',    # gravitational binding energy (undifferentiated) [J]
 
         # Planet energy fluxes
-        'F_int',            # flux from top of interior [W m-2]
+        'F_int',            # flux from top of interior, the mean over the step with surface_flux_law = 'follow' [W m-2]
         'F_atm',            # flux from top of atmosphere [W m-2]
-        'F_net',            # flux difference F_int-F_atm [W m-2]
+        'F_atm_slope',      # change of F_atm per kelvin of T_magma, for surface_flux_law = 'follow'; 0 with the held flux [W m-2 K-1]
+        'F_atm_T_magma',    # T_magma of the atmosphere solve that gave F_atm and F_atm_slope; 0 with the held flux [K]
+        'F_net',            # flux difference F_int-F_atm; with surface_flux_law = 'follow' F_int is a step mean, so this also holds the change of the flux inside the step [W m-2]
         'F_olr',            # outgoing longwave radiation [W m-2]
         'F_sct',            # outgoing shortwave radiation [W m-2]
         'F_ins',            # incoming instellation flux [W m-2]
@@ -1259,12 +1301,14 @@ def GetHelpfileKeys():
         'Phi_global',       # mantle melt mass-fraction [1]
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
+        'phi_cmb',          # melt mass fraction of the lowest mantle cell; Aragog only, 0 otherwise [1]
+        'cmb_bed_thickness',  # thickness of the layer above the core in which every cell holds less melt than interior_energetics.rfront_loc; Aragog only, 0 otherwise [m]
         'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
-        'M_mantle',         # dry mass of mantle [kg]
+        'M_mantle',         # mass of mantle, with the dissolved volatiles where the structure includes them (dry_mantle = false) [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
         'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
-        'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
+        'M_dissolved_target',  # dissolved volatile and noble-gas element mass less O_kg_from_silicate inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
         'T_pot',            # characteristic mantle potential temperature [K]
@@ -1278,7 +1322,7 @@ def GetHelpfileKeys():
         'core_B_rms',           # rms field (CHR09; superadiabatic reference flux, 0 when subadiabatic); computed only with core_bc = core_module, 0 otherwise [T]
         'core_regime',          # crystallisation code: 0 fully liquid, 1 freezing from the centre outwards, 4 fully frozen; 2 (from the top) and 3 (snow) do not appear, Aragog ends the run at such a state; computed only with core_bc = core_module, 0 otherwise [1]
         'core_strat_depth',     # thermally stratified layer depth below the CMB; computed only with core_bc = core_module, 0 otherwise [m]
-        'core_T_top',           # temperature at the top of the core, the top shell cell with stratification, else T_cmb; computed only with core_bc = core_module, 0 otherwise [K]
+        'core_T_top',           # temperature at the top of the core, the top shell cell with stratification, the iron surface above a solid layer (solid_creep), else T_cmb; computed only with core_bc = core_module, 0 otherwise [K]
 
         # Energy-conservation columns: cumulative integrals of entropy-transported
         # heat against boundary-flux and source predictions with the cell masses of the solver mesh.
@@ -1295,7 +1339,7 @@ def GetHelpfileKeys():
         'step_dE_Q_radio_cons_J',  # equal to step_dE_Q_radio_J [J] (diagnostic)
         'step_dE_Q_tidal_cons_J',  # equal to step_dE_Q_tidal_J [J] (diagnostic)
         'step_solver_residual_J',  # per-call entropy-ODE LHS-RHS [J]
-        'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
+        'step_dE_compression_J',  # mantle enthalpy change [J] at fixed entropy from a structure solve or, with gas_pressure = 'follow', a change in gas pressure (diagnostic). A skipped interior step records zero with no later entry for that change, and a restart without replay can omit the enthalpy of a pending structure or gas pressure change.
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
         'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]
@@ -1320,6 +1364,7 @@ def GetHelpfileKeys():
         'star_spec_time',   # time of the last update of the stellar spectrum [yr]
         'star_spec_age',    # star age of that spectrum [yr]
         'star_spec_dist',   # flux-weighted star-planet distance that spectrum is scaled to; 0 before the first [m]
+        'star_spec_temp',   # photospheric temperature of the star at that spectrum; 0 before the first [K]
 
         # Planet observational properties
         'p_obs',            # transit pressure level [bar]
@@ -1333,23 +1378,45 @@ def GetHelpfileKeys():
         'bond_albedo',      # OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering [1]
 
         # Atmospheric composition from outgassing
-        'M_ele',            # total mass of volatile and noble elements; rock vapour excluded [kg]
+        'M_ele',            # mass of the volatile and noble elements less the O from the silicate, so it can be below 0; rock vapour excluded [kg]
         'M_atm',            # total mass of atmosphere [kg]
         'P_surf',           # total surface pressure [bar]
         'P_vap',            # rock vapour surface pressure [bar]
         'P_vol',            # volatiles surface pressure [bar]
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
+        'atm_extended',     # 1 when the gas mass of the last usable AGNI column depends on where it ends, here or at the pressures without this flag [1]
+        'atm_mass_factor',  # gas mass of the last usable AGNI column over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa; 0 while no AGNI column has converged [1]
+        'atm_mass_factor_used',  # factor c between gas mass and pressure in this row, M_atm = 4 pi R_int^2 c P_surf/gravity; 1 for a flat layer [1]
+        'atm_mass_passes',  # repeats of the outgassing and the AGNI column in this row that converged [1]
+        'atm_mass_unsettled',  # 1 when the gas mass of this row is more than 0.5 % off the shell that its column needs [1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
-        'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
+        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [dex]
+        'O_kg_seed',             # O of the volatiles at the start offset, fO2 start mode [kg]
+        'O_kg_seed_from_silicate',  # O that dissolved S and nitride N set free from the silicate at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
+
+        # O that dissolved sulfide and nitride replace in the silicate melt, and the S and N of the
+        # melt against their limits (outgas.calliope.melt_oxygen); 0 with another outgassing module.
+        # A closed planet conserves O_kg_total - O_kg_from_silicate.
+        'O_kg_from_silicate',    # O that the S and nitride N of the melt and the trapped melt set free from the silicate; above O_kg_total where the budget is below 0 [kg]
+        'O_kg_from_silicate_trapped',  # part of O_kg_from_silicate that belongs to the trapped S and nitride N [kg]
+        'N_kg_nitride',          # N of the melt that is nitride [kg]
+        'N_kg_nitride_trapped',  # N of the trapped N2 that is nitride [kg]
+        'S_ppmw_melt',           # S of the melt at the last CALLIOPE solve [ppmw]
+        'S_ppmw_limit',          # S at which that melt would form a separate sulfide [ppmw]
+        'N_ppmw_melt',           # N of the melt at the last CALLIOPE solve [ppmw]
+        'N_ppmw_limit',          # highest measured N of a melt at nitride saturation [ppmw]
+        'gas_melt_exchange_ended',  # 1 after the last ocean melt froze without a gas solution, until a layer step writes an ocean or an impact melts rock or changes the volatiles; the gas then exchanges no mass with the mantle [1]
+        'melt_overfull',         # 1 if the S or the N of the melt is above its limit, else 0 [1]
+
+        'H2_miscible',           # 1 if the CALLIOPE solve of this row dissolves H2 with 'basalt_gilmore26' and finds that H2 and melt mix in any proportion, so the gas-melt split is a convention; else 0, also without a solve. The rule leaves out rock vapour and reads the higher of T_magma and outgas.T_floor [1]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
         'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
@@ -1357,7 +1424,7 @@ def GetHelpfileKeys():
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
         'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
         'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
-        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [dex]
         'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
         'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
         'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]
@@ -1370,7 +1437,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees, and with CALLIOPE while the melt holds sulfide and nitride whose O from the silicate is above the threshold [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
@@ -1458,6 +1525,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
     keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 
@@ -1522,6 +1590,7 @@ def GetHelpfileKeys():
     keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
     keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
     keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_energy_ratio')     # power that a boil-off or Roche-lobe loss needs over the power of star and interior: above 1 the loss is too fast; 0 for other branches and without loss [1]
     keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities
@@ -2019,6 +2088,10 @@ def _describe_missing_columns(missing: list[str]) -> str:
 _DIAGNOSTIC_KEYS = (
     'dEdt_orb',
     'T_cmb_node',
+    'phi_cmb',
+    'T_cmb_liquidus',
+    'T_cmb_solidus',
+    'cmb_bed_thickness',
     'core_r_icb',
     'core_C_eff',
     'core_dynamo_margin',
@@ -2262,24 +2335,35 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
-# Lines the check child prints once netCDF4 is imported and once the file opened and closed,
+# Lines the check child prints once netCDF4 is imported and once the file opened, read and closed,
 # its exit code when netCDF4 rejects the content, and the time it may take [s].
 _PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
 _PROBE_OPENED = 'snapshot check: file opened'
 _PROBE_UNREADABLE = 3
 _PROBE_TIMEOUT = 120
 _NETCDF_PROBE = (
-    'import sys\n'
+    'import hashlib, sys\n'
+    'import numpy as np\n'
     'from netCDF4 import Dataset\n'
+    f'{inspect.getsource(netcdf_digest)}\n'
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
-    '    Dataset(sys.argv[1]).close()\n'
+    '    ds = Dataset(sys.argv[1])\n'
+    # netCDF4 raises AttributeError for an attribute that is in the file but cannot be read
+    '    try:\n'
+    f'        stored = [ds.getncattr(n) for n in ds.ncattrs() if n == {NETCDF_DIGEST!r}]\n'
+    '    except AttributeError as exc:\n'
+    '        raise ValueError(str(exc)) from exc\n'
+    '    if stored not in ([], [netcdf_digest(ds)]):\n'
+    "        raise ValueError('the values changed after the file was written')\n"
+    '    ds.close()\n'
     'except (OSError, RuntimeError, ValueError) as exc:\n'
     # a positive errno (permission, I/O; for a netCDF3 file also a damaged header), a path that
     # does not encode or a recursion error gives no answer: the resume stops
     '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
     " or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
+    "    print(f'{type(exc).__name__}: {exc}', file=sys.stderr)\n"
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
@@ -2307,17 +2391,19 @@ class SnapshotCheckError(RuntimeError):
 
 
 def _netcdf_readable(path: str) -> bool:
-    """Return True if ``path`` exists and opens as a valid netCDF file.
+    """Return True if ``path`` exists and holds a complete netCDF file.
 
-    A disk-full or killed write can leave a snapshot file truncated: it
-    exists on disk but raises when opened. This check lets the resume path
-    skip an incomplete snapshot and fall back to the last complete one.
+    A disk-full or killed write can leave a snapshot file truncated, and a fault of the file
+    system can replace a part of it by zeros. This check lets the resume path
+    skip such a snapshot and fall back to the last complete one.
 
     The file is opened in a separate Python process: on some truncated HDF5 files
     netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
-    Julia loaded, which would stop the resume that asked. The open reads the header
-    only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
-    netCDF3 classic file and a file of full length with lost data can still open. Such a
+    Julia loaded, which would stop the resume that asked. A truncated netCDF4 (HDF5) file
+    fails when it is opened. The child then reads every variable: a compressed one with lost
+    data raises, and all values must agree with the digest of the writer
+    (`netcdf_digest`). A file without a digest (an atmosphere file, a cut netCDF3 file or an
+    interior file of an earlier version) can still pass with lost uncompressed values. Such a
     file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
     time 0. For a row after t = 0 and below about 2.5 Gyr the resume then drops its row,
     deletes the readable other half and leaves the file under its name; above that the
@@ -2338,17 +2424,23 @@ def _netcdf_readable(path: str) -> bool:
 
 
 @functools.lru_cache(maxsize=1024)
+def _log_refusal(path: str, reason: str) -> None:
+    """Log why the content of a snapshot is refused; cached, so a repeated check logs it once."""
+    log.warning('Snapshot %s is damaged: %s', path, reason)
+
+
+@functools.lru_cache(maxsize=1024)
 def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int) -> bool:
-    """Open ``path`` in a child Python process; cached per file version.
+    """Read ``path`` in a child Python process; cached per file version.
 
     The version is the modification time, size, inode and status-change time, so a file
     rewritten in place or replaced is checked again. Exit 0 is readable and exit 3 (netCDF4
     rejected the content: an OSError with a negative or no errno, a RuntimeError or a
-    ValueError) unreadable. Any other exception, an OSError with a positive errno (a
+    ValueError, or its values do not match its digest) unreadable. Any other exception, an OSError with a positive errno (a
     permission or I/O error, and for a netCDF3 classic file also a damaged header), a path
     that does not encode and a RecursionError end the child with exit 1 and raise below. A
     child that crashes (`_CRASH_SIGNALS`, an HDF5 abort) is judged by the lines it printed:
-    after a clean open the file is readable, after the netCDF4 import only it is unreadable,
+    after a clean read the file is readable, after the netCDF4 import only it is unreadable,
     and before the import the check gives no answer. That case, a time-out, a child that
     does not start, a child stopped by another signal and any other exit raise
     `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
@@ -2373,18 +2465,22 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
         return True
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     if probe.returncode == _PROBE_UNREADABLE:
+        _log_refusal(path, lines[-1] if lines else 'no reason given')
         return False
     if -probe.returncode in _CRASH_SIGNALS:
         printed = probe.stdout.decode(errors='replace').splitlines()
-        if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
-            return _PROBE_OPENED in printed
+        if _PROBE_OPENED in printed:
+            return True
+        if _PROBE_IMPORTED in printed:
+            _log_refusal(path, f'reading it crashed (signal {-probe.returncode})')
+            return False
         raise SnapshotCheckError(
             f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
         )
     if probe.returncode < 0:
         raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
-    lines = probe.stderr.decode(errors='replace').strip().splitlines()
     detail = f': {lines[-1]}' if lines else ''
     raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
 
@@ -2402,17 +2498,17 @@ def _json_snapshot(path: str) -> tuple[bool, object]:
     try:
         with open(path) as fh:
             return True, json.load(fh)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        _log_refusal(path, f'{type(exc).__name__}: {exc}')
         return False, None
     except OSError as exc:
         raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
 
 
 def _snapshot_readable(path: str) -> bool:
-    """Whether a snapshot file exists and opens as a complete file.
+    """Whether a snapshot file exists and reads as a complete file.
 
-    A disk-full or killed write can leave a snapshot truncated: it exists on
-    disk but raises when opened. NetCDF halves (interior ``_int.nc``,
+    A disk-full or killed write can leave a snapshot truncated. NetCDF halves (interior ``_int.nc``,
     atmosphere ``_atm.nc``) are validated with :func:`_netcdf_readable`;
     SPIDER's interior half (``.json``) is validated by a full ``json.load``,
     which fails on a partially written file. This lets the resume path skip
@@ -2628,7 +2724,7 @@ def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=())
     A run that ends on an earlier row than its last step (status 19) keeps no such file
     that no row backs. Each moves to the first free ``.incomplete`` name; a name in
     ``kept_names``, a name without a finite time and a move that fails (logged) stay.
-    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    A whole-year name (SPIDER ``'%.0f.json'``) that a later step writes
     again is the kept row's file overwritten, so that step's state stays under it.
 
     Parameters
@@ -2667,6 +2763,24 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
     if suffix is not None:
         names = _interior_snapshot_names(kept_time, interior_module)
         set_aside_after(data_dir, kept_time, suffix, names)
+
+
+def spectrum_time(row) -> float:
+    """Time [yr] of the stellar spectrum of a helpfile row, a dict or a Series.
+
+    The helpfile of an older run does not hold it (``star_spec_dist`` 0); the time of the row
+    then stands for it, as no spectrum of the run up to that row is later.
+    """
+    return row['star_spec_time'] if row.get('star_spec_dist', 0.0) > 0 else row['Time']
+
+
+def _later_spectra(data_dir: str, row: pd.Series) -> list[str]:
+    """Paths of the ``.sflux`` files written after the stellar spectrum of a helpfile row.
+
+    No row up to ``row`` used them, and `latest_sflux_path` would take one of them.
+    """
+    last = parse_subyear_time(format_subyear_time(spectrum_time(row)))  # as in its file name
+    return [path for time, path in spectrum_files(data_dir) if time > last]
 
 
 def _incomplete_name(path: str) -> str:
@@ -2708,9 +2822,10 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares. Before an exception in the walk or the moves leaves (a check without an
-    answer, no resumable row, a failed rename, an interrupt), every moved file is put back
-    and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
+    shares, as is every stellar spectrum after that of the kept row
+    (`_later_spectra`). Before an exception in the walk or the moves leaves (a check
+    without an answer, no resumable row, a failed rename, an interrupt), every moved file
+    is put back and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
     took its name meanwhile or its rename back fails. A delete that fails raises its
     OSError after the moves and leaves the rest under their names, so the next resume drops
     the same rows and deletes them.
@@ -2900,12 +3015,11 @@ def select_resumable_snapshot(
             )
     # The helpfile is truncated below the dropped rows, so their readable files can never
     # back a resume; delete them so the final archive sweep does not pick them up.
+    claimed.update(_later_spectra(data_dir, hf_all.iloc[keep_idx]))
     for path in sorted(claimed):
         safe_rm(path)
     if claimed:
-        log.info(
-            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
-        )
+        log.info('Resume: deleted %d readable file(s) written after the kept row', len(claimed))
     kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
@@ -3395,7 +3509,6 @@ def set_directories(config: Config) -> dict[str, str]:
 
     # FWL data folder
     if os.environ.get('FWL_DATA') is None:
-        UpdateStatusfile(dirs, 20)
         raise EnvironmentError(
             'The FWL_DATA environment variable has not been set. '
             'See https://proteus-framework.org/PROTEUS/How-to/installation.html'
@@ -3408,7 +3521,6 @@ def set_directories(config: Config) -> dict[str, str]:
         # needed for atmosphere models 0 and 1
 
         if os.environ.get('RAD_DIR') is None:
-            UpdateStatusfile(dirs, 20)
             raise EnvironmentError(
                 'The RAD_DIR environment variable has not been set (required by AGNI/JANUS). '
                 'See https://proteus-framework.org/PROTEUS/How-to/installation.html'

@@ -1,7 +1,6 @@
 # Shared functions for atmospheric chemistry
 from __future__ import annotations
 
-import glob
 import logging
 import os
 
@@ -15,6 +14,7 @@ from proteus.utils.helper import (
     format_subyear_time,
     latest_at_or_before,
     snapshot_path_for_time,
+    spectrum_files,
 )
 
 log = logging.getLogger('fwl.' + __name__)
@@ -218,7 +218,7 @@ def resolve_chemistry_times(output_dir: str, hf_all: pd.DataFrame, times) -> lis
 
 
 def snapshot_star_file(output_dir: str, time: float) -> str:
-    """Stellar spectrum file (``data/<int>.sflux``) that the atmosphere snapshot at `time` used.
+    """Stellar spectrum file (``data/<time>.sflux``) that the atmosphere snapshot at `time` used.
 
     The AGNI snapshot records its spectrum as `starfile`; the file of that name in the
     run's ``data/`` folder is used, so a moved run folder still works. Without one (another
@@ -243,12 +243,11 @@ def snapshot_star_file(output_dir: str, time: float) -> str:
         if recorded.endswith('.sflux') and os.path.isfile(candidate):
             return candidate
 
-    stamps = (int(os.path.basename(f).split('.')[0]) for f in glob.glob(data_dir + '/*.sflux'))
-    written = sorted(t for t in stamps if t >= 0)
+    written = {t: path for t, path in spectrum_files(data_dir) if t >= 0}
     if not written:
         raise FileNotFoundError(f'No stellar spectrum of the evolution (.sflux) in {data_dir}')
     latest = latest_at_or_before(written, time)
-    return os.path.join(data_dir, '%d.sflux' % (written[0] if latest is None else latest))
+    return written[min(written) if latest is None else latest]
 
 
 def helpfile_row_at(hf_all: pd.DataFrame, time: float) -> dict:

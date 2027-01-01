@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import fcntl
 import functools
 import hashlib
 import importlib.util
@@ -11,6 +12,7 @@ import re
 import shutil
 import tempfile
 from collections import OrderedDict
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -32,8 +34,36 @@ from proteus.data import (
     dataset_dir,
 )
 from proteus.interior_struct.common import solvus_radius, stored_core_target
-from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS, check_core_arrays
-from proteus.outgas.trapping import remelted_fraction
+from proteus.interior_struct.core_temperature import (
+    MAX_CORE_T_EXCESS,
+    CoreTableRangeError,
+    check_core_arrays,
+)
+from proteus.interior_struct.gas_pressure import surface_pressure_line
+from proteus.interior_struct.held_volatiles import (
+    HELD_MAX_SOLVES,
+    HELD_RTOL,
+    allot,
+    booked_masses,
+    expected_melt_share,
+    held_error,
+    mass_fractions,
+    melt_share,
+    row_phases,
+    spread,
+    temperature_source,
+)
+from proteus.interior_struct.melting_curve_check import check_melting_curve
+from proteus.interior_struct.table_options import (
+    AS_IN_FILE,
+    MELT_HEAT,
+    OPTIONS,
+    check_tables,
+    generator_keywords,
+    key_parts,
+    selected_value,
+    zalmoxis_module,
+)
 from proteus.utils.constants import (
     FEI2021_LIQUIDUS_P_CALIB_PA,
     PALEOS_EOS_PREFIXES,
@@ -453,12 +483,11 @@ def save_zalmoxis_output_snapshot(outdir: str, time: float) -> None:
         )
 
 
-def build_volatile_profile(hf_row: dict, mantle_eos: str):
+def build_volatile_profile(hf_row: dict, mantle_eos: str, h2_in_density: bool = True):
     """Build a VolatileProfile from helpfile volatile masses.
 
-    Computes per-phase (liquid/solid) mass fractions for dissolved volatiles
-    that have Zalmoxis EOS tables. Returns None if no volatiles are dissolved
-    or if the mantle liquid/solid masses are unavailable.
+    The mass fractions hold the ``booked_masses`` of the row in the melt and the solid of the
+    row; the structure solve sets them again for its own phases with ``spread``.
 
     Ownership of the liquid/solid split: the coupled PROTEUS path takes
     the per-phase masses from the outgassing chemistry (CALLIOPE/Aragog
@@ -466,16 +495,6 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
     Zalmoxis's own ``partition_rule`` hook is a structure-side
     idealization for standalone Zalmoxis runs with no chemistry coupled;
     it is deliberately not used here.
-
-    In a time step the structure solve runs after the interior and before the outgassing, so
-    the masses of melt and solid belong to the melt fraction of the row before,
-    ``_Phi_global_prev``. The volatile mass of each phase is divided by ``M_mantle`` times the
-    larger of the share of that phase then and now, so a phase that shrank keeps its mass
-    fraction, and an absent phase holds nothing. Rock that melted in the step gives the melt its
-    volatiles in proportion to its mass, so a remelt (e.g. a giant impact) keeps the inventory,
-    up to the cap of 0.95 on the volatile fraction of a phase; the trapping of the step releases
-    from the burial history instead. Melt that froze gives nothing to the solid: the trapping of
-    the step does that.
 
     Parameters
     ----------
@@ -487,85 +506,35 @@ def build_volatile_profile(hf_row: dict, mantle_eos: str):
         start-up equilibration, which solves outgassing first) takes ``Phi_global`` for it.
     mantle_eos : str
         Primary mantle EOS identifier (e.g. ``'PALEOS:MgSiO3'``).
+    h2_in_density : bool
+        False leaves H2 out of the profile. Its mass then stays in the mantle mass of the
+        solve, at the density of the silicate, as for a species without a table.
 
     Returns
     -------
     VolatileProfile or None
-        Profile with per-phase fractions, or None if not applicable.
+        Profile with per-phase fractions, or None without dissolved volatiles or mantle mass.
 
     Raises
     ------
     ValueError
         If ``M_mantle`` is positive and one of the melt fractions is not finite.
+    RuntimeError
+        If the volatiles do not fit in the mantle of the row.
     """
     from zalmoxis.mixing import VolatileProfile
 
-    # CALLIOPE dissolves into M_mantle * Phi_global. The per-phase masses of Aragog use its own
-    # EOS (~7 % denser than the wet mantle), so they serve only without the structural fields.
-    M_mantle = float(hf_row.get('M_mantle', 0.0))
-    remelted = 0.0  # share of the solid of the row before that melted in this step [1]
-    if M_mantle > 0 and 'Phi_global' in hf_row:
-        phi_now = float(hf_row['Phi_global'])
-        phi_prev = float(hf_row.get('_Phi_global_prev', phi_now))
-        if not (np.isfinite(phi_now) and np.isfinite(phi_prev)):
-            raise ValueError(f'melt fraction not finite: {phi_now!r}, row before {phi_prev!r}')
-        phi_now, phi_prev = min(max(phi_now, 0.0), 1.0), min(max(phi_prev, 0.0), 1.0)
-        M_liq = max(phi_prev, phi_now) * M_mantle if phi_now > 0 else 0.0
-        M_sol = (1.0 - min(phi_prev, phi_now)) * M_mantle if phi_now < 1 else 0.0
-        remelted = remelted_fraction(phi_prev, phi_now)
-    else:
-        M_liq = float(hf_row.get('M_mantle_liquid', 0.0))
-        M_sol = float(hf_row.get('M_mantle_solid', 0.0))
-
-    # Need mantle mass data to compute fractions
-    if M_liq + M_sol <= 0:
+    booked = booked_masses(hf_row, h2_in_density)
+    mantle, share = row_phases(hf_row)
+    if not booked or mantle <= 0.0:
         return None
-
-    w_liquid = {}
-    w_solid = {}
-    has_nonzero = False
-
-    for species, eos_name in VOLATILE_EOS_MAP.items():
-        kg_liq = float(hf_row.get(f'{species}_kg_liquid', 0.0))
-        kg_sol = float(hf_row.get(f'{species}_kg_solid', 0.0))
-
-        # Only include species with meaningful dissolved mass
-        if kg_liq + kg_sol <= 0:
-            continue
-
-        # Mass fraction in liquid phase
-        w_l = (kg_liq + remelted * kg_sol) / M_liq if M_liq > 0 else 0.0
-        # Mass fraction in solid phase
-        w_s = kg_sol / M_sol if M_sol > 0 else 0.0
-
-        w_liquid[eos_name] = w_l
-        w_solid[eos_name] = w_s
-        has_nonzero = True
-
-    if not has_nonzero:
-        return None
-
-    # Normalize: total volatile fraction in each phase must not exceed 0.95
-    # (at least 5% silicate). Clamp proportionally if sum exceeds the limit.
-    for w_dict in (w_liquid, w_solid):
-        total = sum(w_dict.values())
-        max_volatile_frac = 0.95
-        if total > max_volatile_frac:
-            scale = max_volatile_frac / total
-            for k in w_dict:
-                w_dict[k] *= scale
-
+    w_liquid, w_solid = mass_fractions(allot(booked, mantle, share), mantle, share)
     log.info(
         'Built VolatileProfile: liquid=%s, solid=%s',
         {k: f'{v:.4f}' for k, v in w_liquid.items()},
         {k: f'{v:.4f}' for k, v in w_solid.items()},
     )
-
-    return VolatileProfile(
-        w_liquid=w_liquid,
-        w_solid=w_solid,
-        primary_component=mantle_eos,
-    )
+    return VolatileProfile(w_liquid=w_liquid, w_solid=w_solid, primary_component=mantle_eos)
 
 
 def extend_mantle_eos_with_volatiles(mantle_eos: str, volatile_profile) -> str:
@@ -809,10 +778,11 @@ def _anchor_failure_deferred(config: Config) -> bool:
 
 
 def _superliq_anchor_for(config: Config) -> tuple:
-    """The (delta_T_super, mantle_eos) an anchor was solved for."""
+    """The delta_T_super, mantle_eos and table options an anchor was solved for."""
     return (
         round(float(config.planet.delta_T_super), 3),
         str(getattr(config.interior_struct.zalmoxis, 'mantle_eos', None)),
+        *map(selected_value, OPTIONS),
     )
 
 
@@ -936,18 +906,19 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         within the table (the hottest valid adiabat still sits below the
         liquidus). A reachable but insufficient ``delta_T_super`` does not
         raise: the solve clamps to the largest achievable superheat, reports
-        it in ``achieved_superheat`` and emits a warning.
+        it in ``achieved_superheat`` and emits a warning. With another
+        ``melt_heat`` than ``'paleos'`` it raises.
     """
-    from proteus.interior_energetics.common import InitialConditionError
+    from proteus.interior_energetics.common import InitialConditionError, unreachable_superheat
 
     try:
         from zalmoxis.eos_export import compute_entropy_adiabat
-        from zalmoxis.melting_curves import paleos_liquidus
+        from zalmoxis.melting_curves import get_melting_curve_function
     except (ImportError, ModuleNotFoundError) as e:
         raise InitialConditionError(
             'liquidus_super mode requires Zalmoxis '
             '(zalmoxis.eos_export.compute_entropy_adiabat and '
-            'zalmoxis.melting_curves.paleos_liquidus); import failed: '
+            'zalmoxis.melting_curves.get_melting_curve_function); import failed: '
             f'{e}'
         )
 
@@ -984,10 +955,10 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
     if melt_funcs is not None:
         sol_func, liq_func = melt_funcs
     else:
-        liq_func = paleos_liquidus
+        liq_func = get_melting_curve_function('PALEOS-liquidus')
 
         def sol_func(P):
-            return _SUPERLIQ_DEFAULT_MUSHY * np.asarray(paleos_liquidus(P))
+            return _SUPERLIQ_DEFAULT_MUSHY * np.asarray(liq_func(P))
 
     def _probe(T_surf: float) -> dict:
         """Adiabat from this surface T: minimum superheat over depth + validity.
@@ -1202,6 +1173,9 @@ def _solve_superliquidus_adiabat(config: Config, hf_row: dict | None) -> dict:
         )
 
     clamped = not reached_delta
+    if clamped and selected_value(MELT_HEAT) != AS_IN_FILE:
+        table = None if window_limited else liquid_eos
+        raise unreachable_superheat(delta, d_best['superheat'], P_cmb, T_best, table)
     if clamped:
         T_solved = T_best
         if window_limited:
@@ -1324,7 +1298,10 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
     held fO2, rock vapour) is not kept, so the core base keeps it while the structure target
     leaves out its volatile part. The dissolved mass is ``<e>_kg_total -
     <e>_kg_atm`` over the elements that ``update_planet_mass`` sums into ``M_ele``, not
-    below 0, and 0 with ``dry_mantle``. Element columns absent from the row count as 0.
+    below 0, less the O that S and N of the melt freed from the silicate
+    (``O_kg_from_silicate``), so nitride alone makes it negative; it is 0 with ``dry_mantle``.
+    A dry structure is the rock with that O, which is taken off the volatiles instead.
+    Element columns absent from the row count as 0.
     """
     from proteus.interior_struct.common import volatile_mass_change
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
@@ -1347,8 +1324,12 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
             M_kept += mass
         if not dry_mantle and e in summed:
             M_dissolved += total - atm
+    given = float(hf_row.get('O_kg_from_silicate', 0.0))
+    if dry_mantle:
+        kept_given = given if 'O' in kept else 0.0
+        return total_planet_mass, M_volatiles - given, M_kept - kept_given, 0.0
     # With no melt left, the outgassing solve can put an atmosphere a round-off above its total.
-    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0)
+    return total_planet_mass, M_volatiles, M_kept, max(M_dissolved, 0.0) - given
 
 
 def restore_dissolved_target(config: Config, hf_all) -> None:
@@ -1363,10 +1344,10 @@ def restore_dissolved_target(config: Config, hf_all) -> None:
     if struct.module != 'zalmoxis' or struct.zalmoxis.dry_mantle or len(hf_all) == 0:
         return
     row = hf_all.iloc[-1].to_dict()
-    if float(row.get('M_dissolved_target') or 0.0) > 0.0:
+    if float(row.get('M_dissolved_target') or 0.0) != 0.0:
         return
     dissolved = _structure_target_masses(config, row)[3]
-    if dissolved <= 0.0:
+    if dissolved == 0.0:
         return
     hf_all.loc[hf_all.index[-1], 'M_dissolved_target'] = dissolved
     log.warning(
@@ -1434,12 +1415,10 @@ def load_zalmoxis_configuration(
     )
 
     log.debug(
-        'Total target planet mass (dry mass + volatiles): %s kg '
-        'with EOS: core=%s, mantle=%s, ice=%s',
+        'Total target planet mass (dry mass + volatiles): %s kg with EOS: core=%s, mantle=%s',
         total_planet_mass,
         config.interior_struct.zalmoxis.core_eos,
         config.interior_struct.zalmoxis.mantle_eos,
-        config.interior_struct.zalmoxis.ice_layer_eos or 'none',
     )
 
     log.debug(f'Volatile mass: {M_volatiles} kg')
@@ -1485,19 +1464,12 @@ def load_zalmoxis_configuration(
     else:
         core_mass_fraction = core_frac * (core_base / planet_mass)
     zc = config.interior_struct.zalmoxis
-    if zc.ice_layer_eos is not None and core_mass_fraction + zc.mantle_mass_fraction >= 1:
-        raise ValueError(
-            f'The structure target leaves no ice layer: the core is {core_mass_fraction:.4f} of '
-            f'it and zalmoxis.mantle_mass_fraction is {zc.mantle_mass_fraction:.4f}.'
-        )
 
     # Build per-layer EOS config dict from PROTEUS config fields
     layer_eos_config = {
         'core': config.interior_struct.zalmoxis.core_eos,
         'mantle': config.interior_struct.zalmoxis.mantle_eos,
     }
-    if config.interior_struct.zalmoxis.ice_layer_eos is not None:
-        layer_eos_config['ice_layer'] = config.interior_struct.zalmoxis.ice_layer_eos
 
     # This dict only sees the dry layer_eos_config here; zalmoxis_solver
     # rebuilds it after extend_mantle_eos_with_volatiles adds a
@@ -1619,9 +1591,8 @@ def _zalmoxis_jax_structure_viable(mat_dicts: dict, core_eos: str, mantle_eos: s
     before the JAX dispatch checks it.
 
     When a precondition fails, the Zalmoxis dispatch raises inside
-    the JAX wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    the JAX wrapper and falls back to the numpy ODE. The caller keeps
+    the temperature callable in play for it.
 
     Parameters
     ----------
@@ -1681,9 +1652,8 @@ def _volatile_profile_jax_viable(
     place).
 
     When any check fails, the Zalmoxis dispatch raises inside the JAX
-    wrapper and falls back to the numpy ODE, which consumes
-    ``temperature_function`` rather than ``temperature_arrays``; the
-    caller must therefore keep the temperature callable in play.
+    wrapper and falls back to the numpy ODE. The caller keeps the
+    temperature callable in play for it.
 
     Parameters
     ----------
@@ -1934,6 +1904,32 @@ def load_zalmoxis_material_dictionaries():
 _UNIFIED_PALEOS_MATERIALS = _PALEOS_UNIFIED_NAMES
 
 
+def _wet_mantle_density(config_params, mat_dicts, melting_curves, volatile_profile):
+    """Density [kg/m^3] of the mantle mixture from arrays of pressure [Pa] and temperature [K].
+
+    It is the density of the structure solve, with the mass fractions that ``volatile_profile``
+    has at the time of the call.
+    """
+    from zalmoxis.mixing import calculate_mixed_density_batch, parse_layer_components
+
+    mixture = parse_layer_components(config_params['layer_eos_config']['mantle'])
+    curves, cache = melting_curves or (None, None), {}
+
+    def density(pressure, temperature):
+        return calculate_mixed_density_batch(
+            pressure,
+            temperature,
+            mixture,
+            mat_dicts,
+            *curves,
+            cache,
+            mushy_zone_factors=config_params.get('mushy_zone_factors'),
+            volatile_profile=volatile_profile,
+        )
+
+    return density
+
+
 def _build_mushy_zone_factors(layer_eos_config: dict, mzf: float) -> dict:
     """Build the per-material mushy zone factor dict for the unified PALEOS tables.
 
@@ -2130,8 +2126,8 @@ def energetics_entry(mantle_eos: str, mat_dicts: dict) -> tuple[str | None, dict
 def require_paleos_tables(config: Config, outdir: str) -> None:
     """Stop the run before any solve when a table of its EOS set is missing.
 
-    Requires every table file of the core, mantle and ice-layer EOS and,
-    for a mantle with a PALEOS component, the MgSiO3 2-phase pair; a resumed
+    Requires every table file of the core and mantle EOS and, for a mantle
+    with a PALEOS component, the MgSiO3 2-phase pair; a resumed
     SPIDER run that keeps its P-S tables is held only to its layer tables. The
     liquidus_super initial adiabat requires the pair for any mantle. With
     ``dry_mantle = false`` the dissolved-volatile tables are also required. A
@@ -2152,8 +2148,6 @@ def require_paleos_tables(config: Config, outdir: str) -> None:
     """
     zc = config.interior_struct.zalmoxis
     layers = {'core': zc.core_eos, 'mantle': zc.mantle_eos}
-    if zc.ice_layer_eos is not None:
-        layers['ice_layer'] = zc.ice_layer_eos
     if not zc.dry_mantle:
         # Dissolved volatiles join the mantle EOS during the run.
         layers['volatiles'] = '+'.join(VOLATILE_EOS_MAP.values())
@@ -2298,8 +2292,8 @@ def load_zalmoxis_solidus_liquidus_functions(mantle_eos: str, config: Config):
     The curves follow the energetics key of the mantle EOS
     (:func:`proteus.utils.helper.energetics_eos_key`), the same key as the
     energetics. For WolfBower2018/RTPress100TPa, loads SPIDER-format P-T files from FWL_DATA.
-    For PALEOS unified and PALEOS-2phase, the liquidus comes from the analytic
-    Belonoshko+2005 / Fei+2021 curve (Zalmoxis ``'PALEOS-liquidus'``) which is
+    For PALEOS unified and PALEOS-2phase, the liquidus is the analytic curve that
+    ``mantle_melting_curve`` selects (Zalmoxis ``'PALEOS-liquidus'``) which is
     the basis Zalmoxis uses for MgSiO3 phase separation, and the solidus is
     derived as T_sol = T_liq * mushy_zone_factor. This keeps the curves used
     for phi-blending and 2-phase nabla_ad consistent with the unified PALEOS
@@ -2322,8 +2316,8 @@ def load_zalmoxis_solidus_liquidus_functions(mantle_eos: str, config: Config):
     if key.startswith(TDEP_EOS_PREFIXES):
         return get_zalmoxis_melting_curves(config)
 
-    # PALEOS unified and 2-phase share the analytic PALEOS-liquidus (Belonoshko+2005 /
-    # Fei+2021), with solidus = mushy_zone_factor x liquidus. The 2-phase nabla_ad needs
+    # PALEOS unified and 2-phase share the analytic PALEOS-liquidus (the curve of
+    # mantle_melting_curve), with solidus = mushy_zone_factor x liquidus. The 2-phase nabla_ad needs
     # both curves, and without them the unified path falls back to phi = 0.5.
     if key.startswith(PALEOS_EOS_PREFIXES):
         try:
@@ -2463,8 +2457,8 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     """Record a shared PS-cache table location for resume.
 
     Writes the absolute `cache_dir` into ``<outdir>/data`` under
-    :data:`PS_CACHE_POINTER_NAME`. Silent on I/O error: the pointer is a
-    resume convenience, not a correctness requirement for the current run.
+    :data:`PS_CACHE_POINTER_NAME`, whole or not at all. The current run does not
+    need the pointer, so an I/O error only gives a warning.
 
     Parameters
     ----------
@@ -2477,10 +2471,11 @@ def _write_ps_cache_pointer(outdir: str, cache_dir: str) -> None:
     pointer = os.path.join(outdir, 'data', PS_CACHE_POINTER_NAME)
     try:
         os.makedirs(os.path.dirname(pointer), exist_ok=True)
-        with open(pointer, 'w') as f:
+        with open(pointer + '.tmp', 'w') as f:
             f.write(os.path.abspath(cache_dir))
-    except OSError:
-        pass
+        os.replace(pointer + '.tmp', pointer)
+    except OSError as exc:
+        log.warning('Cannot record the P-S table folder %s for a resume: %s', cache_dir, exc)
 
 
 def read_ps_cache_pointer(outdir: str) -> str | None:
@@ -2508,9 +2503,49 @@ def read_ps_cache_pointer(outdir: str) -> str | None:
     try:
         with open(pointer) as f:
             cache_dir = f.read().strip()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         return None
     return cache_dir or None
+
+
+def holds_ps_tables(eos_dir: str) -> bool:
+    """Whether ``eos_dir`` has both phase boundaries and all property tables. Static tables have
+    no validity masks."""
+    from proteus.interior_energetics.common import EOS_MASK_FILES
+
+    return set(missing_ps_tables(eos_dir)) <= set(EOS_MASK_FILES)
+
+
+def _recorded_ps_folders(outdir: str) -> list[str]:
+    """Table folders of the run in ``outdir``, its own before the shared one of its pointer.
+
+    A build that a signal ended between its 2 moves left the own tables in ``spider_eos.old``;
+    they go back to ``spider_eos``. The shared folder is in the list also when it is gone.
+    """
+    local = os.path.join(outdir, 'data', 'spider_eos')
+    if os.path.isdir(local + '.old') and not os.path.isdir(local):
+        os.rename(local + '.old', local)
+    pointed = read_ps_cache_pointer(outdir)
+    return ([local] if os.path.isdir(local) else []) + ([pointed] if pointed else [])
+
+
+def restored_ps_tables(outdir: str) -> str | None:
+    """First folder of :func:`_recorded_ps_folders` that :func:`holds_ps_tables`, or None."""
+    return next(filter(holds_ps_tables, _recorded_ps_folders(outdir)), None)
+
+
+def require_ps_tables(outdir: str) -> None:
+    """Raise RuntimeError when the run in ``outdir`` recorded P-S tables and no folder has every
+    file, with the missing files of each. PROTEUS cannot build static tables again."""
+    folders = _recorded_ps_folders(outdir)
+    if folders and not restored_ps_tables(outdir):
+        missing = {
+            f: missing_ps_tables(f) if os.path.isdir(f) else 'no such folder' for f in folders
+        }
+        raise RuntimeError(
+            f'No complete P-S table set to resume on, missing files by folder: {missing}. '
+            'Restore the tables or start a new run'
+        )
 
 
 # Kept-table directories already reported in this process.
@@ -2526,14 +2561,69 @@ def _ps_p_max(config: Config) -> float:
     return min(1.0e13, 150e9 * float(config.planet.mass_tot or 1.0) + 200e9)
 
 
+def missing_ps_tables(eos_dir: str) -> list[str]:
+    """List the files that a PALEOS P-S table set lacks: 2 phase boundaries, 10 property
+    tables and 2 validity masks."""
+    from proteus.interior_energetics import common
+
+    names = (
+        common._SPIDER_EOS_MELTING_CURVES
+        + common._SPIDER_EOS_PHASE_FILES
+        + common.EOS_MASK_FILES
+    )
+    return [name for name in names if not os.path.isfile(os.path.join(eos_dir, name))]
+
+
+def _stored_ps_key(eos_dir: str) -> str | None:
+    """Return the key in the marker of a P-S table folder, or None without a readable one."""
+    try:
+        return (Path(eos_dir) / '.cache_info.txt').read_text().strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _key_p_max(key: str) -> float:
+    """``P_max`` in the key of a P-S table set [Pa]; 0 for a key without it."""
+    built = re.search(r'P_max=([^_]+)', key)
+    return float(built.group(1)) if built else 0.0
+
+
+def checked_ps_key(eos_dir: str) -> tuple[str | None, str]:
+    """Return the key of a complete P-S table set.
+
+    A writer removes the marker before it replaces the first file, so a marker that reads the
+    same before and after the look at the files covers all of them.
+
+    Parameters
+    ----------
+    eos_dir : str
+        Folder of the table set.
+
+    Returns
+    -------
+    key : str or None
+        Key in the marker, or None when the set is incomplete.
+    reason : str
+        What the set lacks; empty for a complete set.
+    """
+    key = _stored_ps_key(eos_dir)
+    if key is None:
+        return None, 'no readable .cache_info.txt'
+    if missing := missing_ps_tables(eos_dir):
+        return None, 'no ' + ', '.join(missing)
+    if _stored_ps_key(eos_dir) != key:
+        return None, 'a .cache_info.txt that another run changes'
+    return key, ''
+
+
 def _resumed_ps_tables(
-    outdir: str, current_key, p_max: float | None = None, dropped: list | None = None
+    outdir: str, current_key, p_max: float | None = None, faults: dict | None = None
 ) -> dict | None:
     """Return the P-S tables a resumed run already uses, unless the planet mass changed.
 
     Looks in the per-run ``data/spider_eos`` directory, then in the shared
-    cache directory recorded by :func:`_write_ps_cache_pointer`, for a marker
-    with both phase-boundary files. A resumed run continues on these tables
+    cache directory recorded by :func:`_write_ps_cache_pointer`, for a set that
+    :func:`checked_ps_key` accepts. A resumed run continues on these tables
     even when its settings or the table generator changed, so it does not
     switch tables part way through its evolution. Tables built for another
     ``P_max``, that is another planet mass (an impact, or a resume before
@@ -2550,54 +2640,52 @@ def _resumed_ps_tables(
     current_key : callable or None
         No-argument callable returning the key the current code would build
         (from :func:`_ps_cache_key`); it raises when that key cannot be built.
-        None skips the report.
+        None skips the check of the table options and the report.
     p_max : float, optional
         ``P_max`` of the current planet mass [Pa]; None keeps tables of any mass.
-    dropped : list, optional
-        Receives each directory not kept because of its ``P_max``.
+    faults : dict, optional
+        Receives each refused directory with what it lacks, or with an empty text when only
+        its ``P_max`` differs.
 
     Returns
     -------
     dict or None
         The same keys as :func:`generate_spider_tables`, or None when neither
-        location holds a marker with both phase-boundary files.
+        location holds a complete set for this planet mass.
+
+    Raises
+    ------
+    RuntimeError
+        When ``current_key`` is given and the set found holds another table option than the run.
     """
 
-    candidates = [os.path.join(outdir, 'data', 'spider_eos')]
-    pointed = read_ps_cache_pointer(outdir)
-    if pointed:
-        candidates.append(pointed)
-    for eos_dir in candidates:
-        marker = os.path.join(eos_dir, '.cache_info.txt')
-        solidus_path = os.path.join(eos_dir, 'solidus_P-S.dat')
-        liquidus_path = os.path.join(eos_dir, 'liquidus_P-S.dat')
-        if not all(os.path.isfile(f) for f in (marker, solidus_path, liquidus_path)):
+    faults = {} if faults is None else faults
+    for eos_dir in _recorded_ps_folders(outdir):
+        stored, reason = checked_ps_key(eos_dir)
+        if stored is None:
+            faults[eos_dir] = reason
             continue
-        try:
-            with open(marker) as f:
-                stored = f.read().strip()
-        except OSError:
-            continue
-        built = re.search(r'P_max=([^_]+)', stored)
+        built = _key_p_max(stored)
         # 1e-6 covers the 7-digit key and the mass rounding of an 11-digit helpfile.
-        if p_max is not None and built and abs(float(built.group(1)) / p_max - 1) > 1e-6:
+        if p_max is not None and built and abs(built / p_max - 1) > 1e-6:
             log.info(
-                'Planet mass changed since the P-S tables in %s were built (P_max %s Pa, '
+                'Planet mass changed since the P-S tables in %s were built (P_max %.6e Pa, '
                 'now %.6e Pa); they are not kept',
                 eos_dir,
-                built.group(1),
+                built,
                 p_max,
             )
-            if dropped is not None:
-                dropped.append(eos_dir)
+            faults[eos_dir] = ''
             continue
-        if current_key is not None and eos_dir not in _PS_RESUME_REPORTED:
-            _PS_RESUME_REPORTED.add(eos_dir)
-            _report_kept_ps_tables(eos_dir, stored, current_key)
+        if current_key is not None:
+            check_tables(eos_dir)
+            if eos_dir not in _PS_RESUME_REPORTED:
+                _PS_RESUME_REPORTED.add(eos_dir)
+                _report_kept_ps_tables(eos_dir, stored, current_key)
         return {
             'eos_dir': eos_dir,
-            'solidus_path': solidus_path,
-            'liquidus_path': liquidus_path,
+            'solidus_path': os.path.join(eos_dir, 'solidus_P-S.dat'),
+            'liquidus_path': os.path.join(eos_dir, 'liquidus_P-S.dat'),
         }
     return None
 
@@ -2619,7 +2707,10 @@ def _report_kept_ps_tables(eos_dir: str, stored: str, current_key) -> None:
         return
     want_base, _, want_gen = cache_key.partition('_gen=')
     base, has_gen, gen = stored.partition('_gen=')
-    if base == want_base:
+    # An older key does not name the entropy; check_tables compares that part.
+    if re.sub(r'_brg=[^_]+', '', base) == re.sub(r'_brg=[^_]+', '', want_base):
+        if gen == want_gen:
+            return
         change = 'the new table generator (generator %s, current %s)' % (
             gen if has_gen else 'unknown',
             want_gen,
@@ -2643,9 +2734,8 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
     Each entry is relocated with :func:`os.replace`, an atomic rename within
     one filesystem, so a concurrent reader of `dest_dir` sees each table
     either absent or complete, never half-written. Entries are published in
-    sorted order for deterministic behaviour; the caller writes the cache
-    marker only after this returns so the marker's presence implies every
-    table is in place.
+    sorted order for deterministic behaviour, the cache marker last, so the
+    marker's presence implies every table is in place.
 
     Parameters
     ----------
@@ -2655,36 +2745,71 @@ def _publish_ps_tables(src_dir: str, dest_dir: str) -> None:
         Shared cache directory to publish into; must exist.
     """
 
-    for name in sorted(os.listdir(src_dir)):
+    for name in sorted(os.listdir(src_dir), key=lambda n: (n == '.cache_info.txt', n)):
         os.replace(os.path.join(src_dir, name), os.path.join(dest_dir, name))
 
 
-def _atomic_write_text(path: str, text: str) -> None:
-    """Write `text` to `path` so readers never observe a partial file.
+def _publish_shared_ps_tables(new: str, eos_dir: str, cache_key: str) -> None:
+    """Publish the set in ``new`` in the shared folder ``eos_dir``, with other writers locked out.
 
-    The content is written to a uniquely named temporary file in the same
-    directory and then moved into place with :func:`os.replace`, an atomic
-    rename within one filesystem. Concurrent runs sharing the destination
-    therefore either see the previous file or a complete new one, never a
-    truncated write.
-
-    Parameters
-    ----------
-    path : str
-        Destination file path.
-    text : str
-        Content to write.
+    A complete set that another run published under ``cache_key`` in the meantime stays. The key
+    of an incomplete set goes first, so no reader takes a mixture of 2 sets for a complete one.
     """
+    with open(os.path.join(eos_dir, '.publish.lock'), 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError as exc:
+            log.warning(
+                'Cannot lock %s (%s). Publishing P-S tables without a lock.', eos_dir, exc
+            )
+        if checked_ps_key(eos_dir)[0] == cache_key:
+            return
+        Path(eos_dir, '.cache_info.txt').unlink(missing_ok=True)
+        _publish_ps_tables(new, eos_dir)
 
-    dest_dir = os.path.dirname(path)
-    fd, tmp = tempfile.mkstemp(prefix='.tmp-', dir=dest_dir)
-    try:
-        with os.fdopen(fd, 'w') as f:
-            f.write(text)
-        os.replace(tmp, path)
-    finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
+
+@contextmanager
+def _staged_ps_tables(eos_dir: str, cache_key: str, shared: bool, check):
+    """Yield an empty folder for a table build beside ``eos_dir``, then publish the set there.
+
+    Without all files and both phase masks, RuntimeError, after an error of ``check(folder)``, or
+    without ``cache_key`` in ``.cache_info.txt``, the set in ``eos_dir`` stays. In a ``shared`` folder the files are
+    replaced one by one under a lock, the key last, so no reader finds the folder absent. The
+    folder of 1 run is replaced as a whole: the earlier set waits in ``<eos_dir>.old``, where a
+    resume finds it when a signal ends the job in between.
+    """
+    parent = os.path.dirname(eos_dir)
+    os.makedirs(eos_dir if shared else parent, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix='.gen-', dir=parent, ignore_cleanup_errors=True
+    ) as tmp:
+        new, old = os.path.join(tmp, 'new'), eos_dir + '.old'
+        os.mkdir(new)
+        yield new
+        if missing := missing_ps_tables(new):
+            raise RuntimeError(
+                f'P-S table build without {", ".join(missing)} for the key {cache_key}: Zalmoxis '
+                'writes no phase boundary when the PALEOS tables give the entropy of a phase at '
+                'too few pressures, and a release before the phase masks writes no mask'
+            )
+        check(new)
+        with open(os.path.join(new, '.cache_info.txt'), 'w') as f:
+            f.write(cache_key)
+        if shared:
+            _publish_shared_ps_tables(new, eos_dir, cache_key)
+            return
+        if os.path.isdir(eos_dir):
+            if os.path.isdir(old):  # a signal ended the job before it deleted this set
+                os.rename(old, os.path.join(tmp, 'older'))
+            os.rename(eos_dir, old)
+        os.rename(new, eos_dir)
+        if os.path.isdir(old):
+            os.rename(old, os.path.join(tmp, 'old'))  # deleted with the build folder
+
+
+def _key_part(text) -> str:
+    """``text`` with each run of characters other than letters and digits as one '-'."""
+    return re.sub(r'[^A-Za-z0-9]+', '-', str(text)).strip('-')
 
 
 def _ps_cache_key(
@@ -2699,6 +2824,7 @@ def _ps_cache_key(
     solid_eos: str | None,
     liquid_eos: str | None,
     generator: str | None = None,
+    options: str = '',
 ) -> str:
     """Build the identity string for a generated P-S EOS table set.
 
@@ -2730,6 +2856,8 @@ def _ps_cache_key(
         Identity of the Zalmoxis table generator; defaults to
         :func:`_ps_generator_identity`, so tables built by a different
         Zalmoxis release or source land on a distinct key.
+    options : str
+        The options of the tables, from :func:`proteus.interior_struct.table_options.key_parts`.
 
     Returns
     -------
@@ -2738,13 +2866,11 @@ def _ps_cache_key(
     """
     eos_identity = '|'.join(str(p) for p in (mantle_eos, eos_file, solid_eos, liquid_eos))
     eos_digest = hashlib.sha1(eos_identity.encode()).hexdigest()[:12]
-    eos_name = re.sub(r'[^A-Za-z0-9]+', '-', str(mantle_eos)).strip('-')
     if generator is None:
         generator = _ps_generator_identity()
-    gen_name = re.sub(r'[^A-Za-z0-9]+', '-', str(generator)).strip('-')
     return (
         f'P_max={P_max:.6e}_nP={nP}_nS={nS}_mzf={mzf}'
-        f'_layout={layout}_eos={eos_name}-{eos_digest}_gen={gen_name}'
+        f'_layout={layout}_eos={_key_part(mantle_eos)}-{eos_digest}{options}_gen={_key_part(generator)}'
     )
 
 
@@ -2753,10 +2879,10 @@ def _ps_generator_identity() -> str:
     """Identity of the Zalmoxis code that generates the P-S tables.
 
     The installed Zalmoxis version plus a digest of the table generator
-    (``zalmoxis.eos_export``), the melting curves it reads (``zalmoxis.melting_curves``) and
-    the corrections of the PALEOS tables (``zalmoxis.eos.paleos_overlay`` and
-    ``zalmoxis.eos.melt_overlay``). The digest covers editable installs, whose
-    version metadata is fixed at install time while the source moves on.
+    (``zalmoxis.eos_export``), the melting curves it reads
+    (``zalmoxis.melting_curves``) and the modules of the table options
+    (:data:`proteus.interior_struct.table_options.OPTIONS`, where installed). The digest covers
+    editable installs, whose version metadata is fixed at install time while the source moves on.
 
     Returns
     -------
@@ -2767,17 +2893,12 @@ def _ps_generator_identity() -> str:
     import zalmoxis
     import zalmoxis.eos_export
     import zalmoxis.melting_curves
-    from zalmoxis.eos import melt_overlay, paleos_overlay
 
     version = str(getattr(zalmoxis, '__version__', 'unknown'))
     h = hashlib.sha1()
+    modules = [zalmoxis.eos_export, zalmoxis.melting_curves, *map(zalmoxis_module, OPTIONS)]
     try:
-        for mod in (
-            zalmoxis.eos_export,
-            zalmoxis.melting_curves,
-            paleos_overlay,
-            melt_overlay,
-        ):
+        for mod in filter(None, modules):
             h.update(Path(mod.__file__).read_bytes())
     except (OSError, TypeError):
         return version
@@ -2898,6 +3019,7 @@ def _ps_table_inputs(config: Config, mantle_eos: str, eos_entry: dict, mat_dicts
         eos_file=eos_file,
         solid_eos=solid_eos,
         liquid_eos=liquid_eos,
+        options=key_parts(),
     )
 
     return eos_file, solid_eos, liquid_eos, is_twophase, P_max, cache_key
@@ -2934,7 +3056,7 @@ def generate_spider_tables(config: Config, outdir: str):
        discontinuity. The solidus is derived from ``mushy_zone_factor *
        liquidus`` (default 0.8, the constant Stixrude 2014 solidus/liquidus
        ratio applied to the PALEOS liquidus); the liquidus is the analytic
-       PALEOS Belonoshko+2005 / Fei+2021 curve.
+       curve that ``mantle_melting_curve`` selects.
     2. ``PALEOS-2phase:<solid>`` (e.g. ``PALEOS-2phase:MgSiO3``): separate
        solid + liquid PALEOS tables. The solidus is derived exactly as in the
        unified layout, ``mushy_zone_factor * liquidus`` (default 0.8); the
@@ -2966,6 +3088,11 @@ def generate_spider_tables(config: Config, outdir: str):
     ------
     ZalmoxisMissingEOSFilesError
         When a table of a PALEOS mantle or its MgSiO3 2-phase pair is missing.
+    RuntimeError
+        When the kept tables of a resumed run hold another table option than the run, when a
+        module or the tables do not follow the equilibrium melting curve of the run, when
+        the installed Zalmoxis does not have the liquidus of the run, or when it does not
+        write each file of the table set.
     """
     from zalmoxis.eos_export import generate_spider_eos_tables, generate_spider_phase_boundaries
     from zalmoxis.melting_curves import (
@@ -2980,15 +3107,16 @@ def generate_spider_tables(config: Config, outdir: str):
     key, eos_entry = energetics_entry(mantle_eos, mat_dicts)
 
     # A resumed run stays on the tables it started with; the key only feeds the warning.
+    faults: dict[str, str] = {}
     if config.params.resume:
-        dropped = []
         resumed = _resumed_ps_tables(
             outdir,
             lambda: _ps_resume_key(config, key, eos_entry, mat_dicts),
             _ps_p_max(config),
-            dropped,
+            faults,
         )
         if resumed is not None:
+            check_melting_curve(config, resumed['eos_dir'])
             return resumed
 
     if not eos_entry or key not in PALEOS_REGISTRY_KEYS:
@@ -3009,21 +3137,30 @@ def generate_spider_tables(config: Config, outdir: str):
         log.info('Using PALEOS-2phase tables for entropy-IC table generation')
     nP = config.interior_struct.zalmoxis.lookup_nP
     nS = config.interior_struct.zalmoxis.lookup_nS
-    # Tables dropped for a mass change were reported by _resumed_ps_tables.
-    if config.params.resume and not dropped:
+    # _resumed_ps_tables reports a changed planet mass itself.
+    reasons = [f'{folder} has {reason}' for folder, reason in faults.items() if reason]
+    if config.params.resume and (reasons or not faults):
         log.warning(
-            'Resumed run has no kept P-S entropy tables in %s or at its shared-cache '
-            'pointer; it continues on the tables of the current key %s, built now if absent',
-            os.path.join(outdir, 'data', 'spider_eos'),
+            'Resumed run has no kept P-S entropy tables (%s). It continues on the tables of the '
+            'current key %s, built now if absent; other tables can change the entropy to '
+            'temperature relation.',
+            '; '.join(reasons) or f'no folder in {outdir}/data or at its shared-cache pointer',
             cache_key,
         )
+    if earlier := [k for k in map(_stored_ps_key, faults) if k]:
+        # The mass grows at an impact, so the last tables of the run have the highest P_max.
+        old, new = (k.partition('_gen=')[2] for k in (max(earlier, key=_key_p_max), cache_key))
+        if old != new:
+            log.warning(
+                'The new P-S tables of this run come from another table generator '
+                '(%s, before %s): the solidus and the table values can change at this step',
+                new,
+                old or 'unknown',
+            )
 
     mzf = config.interior_struct.zalmoxis.mushy_zone_factor
-    # Phase boundaries: PALEOS-liquidus is the analytic Belonoshko+2005 /
-    # Fei+2021 Simon-Glatzel curve. The derived solidus is
-    # T_solidus = T_liquidus * mushy_zone_factor for both layouts. A two-phase
-    # table adds the latent-heat gap between liquid_table.s(P, T_liq) and
-    # solid_table.s(P, T_sol) with T_sol = mushy_zone_factor * T_liq.
+    # PALEOS-liquidus is the curve that mantle_melting_curve selects, and the solidus is
+    # mushy_zone_factor times it. 2-phase tables add the entropy gap of the latent heat.
     _, liquidus_func = get_solidus_liquidus_functions(
         solidus_id='Stixrude14-solidus',  # unused, but API requires it
         liquidus_id='PALEOS-liquidus',
@@ -3051,58 +3188,41 @@ def generate_spider_tables(config: Config, outdir: str):
     if _ps_cache_root:
         _safe_key = cache_key.replace('.', 'p').replace('=', '-').replace('+', '')
         spider_eos_dir = os.path.join(_ps_cache_root, _safe_key)
-        os.makedirs(spider_eos_dir, exist_ok=True)
-        # The shared-cache tables live outside the run directory, so a resumed
-        # run cannot find them via the per-run output/<run>/data/spider_eos
-        # path. Leave a pointer so resume can follow the tables to the cache.
-        _write_ps_cache_pointer(outdir, spider_eos_dir)
     else:
         spider_eos_dir = os.path.join(outdir, 'data', 'spider_eos')
 
-    # Cache check: skip regeneration if tables exist and pressure range unchanged.
-    # The pressure range depends on planet mass, which doesn't change during evolution.
-    cache_marker = os.path.join(spider_eos_dir, '.cache_info.txt')
-    if os.path.isfile(cache_marker):
-        with open(cache_marker) as f:
-            existing_key = f.read().strip()
-        if existing_key == cache_key:
-            # Tables are up to date. File names must match the writer in
-            # zalmoxis.eos_export.generate_spider_phase_boundaries, which
-            # emits solidus_P-S.dat / liquidus_P-S.dat.
-            solidus_path = os.path.join(spider_eos_dir, 'solidus_P-S.dat')
-            liquidus_path = os.path.join(spider_eos_dir, 'liquidus_P-S.dat')
-            if os.path.isfile(solidus_path) and os.path.isfile(liquidus_path):
-                log.info(
-                    'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
-                    P_max,
-                    nP,
-                    nS,
-                )
-                return {
-                    'eos_dir': spider_eos_dir,
-                    'solidus_path': solidus_path,
-                    'liquidus_path': liquidus_path,
-                }
-        else:
-            log.info(
-                'Regenerating P-S entropy tables in %s: cache key %s does not match %s',
-                spider_eos_dir,
-                existing_key,
-                cache_key,
-            )
+    grid = {
+        'eos_dir': spider_eos_dir,
+        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
+        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
+    }
 
-    # Choose where to generate. For a shared PROTEUS_PS_CACHE_DIR the tables are
-    # written into a private staging directory on the same filesystem and then
-    # published into spider_eos_dir with per-file atomic renames, so two cluster
-    # runs that miss the cache marker at the same moment cannot interleave
-    # partial writes into the shared table directory. For a per-run directory
-    # there is no sharing, so tables are generated in place as before.
-    if _ps_cache_root:
-        gen_dir = tempfile.mkdtemp(prefix='.gen-', dir=os.path.dirname(spider_eos_dir))
-    else:
-        gen_dir = spider_eos_dir
+    def grid_in_use():
+        """Check a grid, record a shared one for a resume, and return it."""
+        check_melting_curve(config, spider_eos_dir)
+        if _ps_cache_root:
+            _write_ps_cache_pointer(outdir, spider_eos_dir)
+        return grid
 
-    try:
+    existing_key, reason = checked_ps_key(spider_eos_dir)
+    if existing_key == cache_key:
+        log.info(
+            'Reusing cached PALEOS-derived P-S entropy tables (P_max=%.2e, %dx%d)',
+            P_max,
+            nP,
+            nS,
+        )
+        return grid_in_use()
+    if os.path.isdir(spider_eos_dir) and spider_eos_dir not in faults:
+        log.info(
+            'Regenerating P-S entropy tables in %s: %s',
+            spider_eos_dir,
+            f'cache key {existing_key} does not match {cache_key}' if existing_key else reason,
+        )
+
+    liquidus = generator_keywords()
+    check = functools.partial(check_melting_curve, config)
+    with _staged_ps_tables(spider_eos_dir, cache_key, bool(_ps_cache_root), check) as gen_dir:
         # Generate phase boundaries
         log.info(
             'Generating PALEOS-derived P-S phase boundaries (%d P points)...',
@@ -3117,6 +3237,7 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **liquidus,
         )
 
         # Generate full EOS tables
@@ -3135,29 +3256,10 @@ def generate_spider_tables(config: Config, outdir: str):
             output_dir=gen_dir,
             solid_eos_file=solid_eos,
             liquid_eos_file=liquid_eos,
+            **liquidus,
         )
 
-        # Publish staged tables into the shared cache with atomic renames.
-        if gen_dir != spider_eos_dir:
-            _publish_ps_tables(gen_dir, spider_eos_dir)
-    finally:
-        if gen_dir != spider_eos_dir:
-            shutil.rmtree(gen_dir, ignore_errors=True)
-
-    # Write the cache marker last, atomically, so a concurrent reader only
-    # trusts the directory once every table file is already in place.
-    try:
-        _atomic_write_text(cache_marker, cache_key)
-    except OSError:
-        pass
-
-    # File names match the writer in zalmoxis.eos_export, which emits
-    # solidus_P-S.dat / liquidus_P-S.dat; use the published locations.
-    return {
-        'eos_dir': spider_eos_dir,
-        'solidus_path': os.path.join(spider_eos_dir, 'solidus_P-S.dat'),
-        'liquidus_path': os.path.join(spider_eos_dir, 'liquidus_P-S.dat'),
-    }
+    return grid_in_use()
 
 
 def dissolved_h2_mass(hf_row: dict) -> float:
@@ -3247,8 +3349,10 @@ def _core_table_excess(model_results, table):
     ------
     RuntimeError
         When a solve given a core temperature ``table`` has no ``core_T_used`` or
-        ``core_T_max_excess`` in its result, or when the core nodes lie beyond the table by more
-        than ``MAX_CORE_T_EXCESS`` of its pressure range, or by NaN.
+        ``core_T_max_excess`` in its result.
+    CoreTableRangeError
+        When the core nodes lie beyond the table by more than ``MAX_CORE_T_EXCESS`` of its
+        pressure range, or by NaN.
     """
     if table is not None:
         for key in ('core_T_used', 'core_T_max_excess'):
@@ -3258,9 +3362,10 @@ def _core_table_excess(model_results, table):
                 )
     excess = float(model_results.get('core_T_max_excess', 0.0))
     if not excess <= MAX_CORE_T_EXCESS:  # NaN refused too
-        raise RuntimeError(
+        raise CoreTableRangeError(
             f'Zalmoxis: core nodes lie {excess:.3g} of the core temperature table range '
-            f'beyond it (limit {MAX_CORE_T_EXCESS})'
+            f'beyond it (limit {MAX_CORE_T_EXCESS})',
+            model_results,
         )
     return excess
 
@@ -3275,6 +3380,8 @@ def zalmoxis_solver(
     temperature_arrays=None,
     seed_boundary_temperatures: bool = True,
     core_temperature_arrays=None,
+    found_phases: tuple[float, float] | None = None,
+    n_held_solve: int = 0,
 ):
     """Run the Zalmoxis solver to compute the interior structure of a planet.
 
@@ -3305,8 +3412,8 @@ def zalmoxis_solver(
         external callable is withheld so the inner Picard converges on
         Zalmoxis' internal linear-T profile while the JAX RHS integrates
         against the arrays. For any other configuration the solve
-        runs on the numpy path, which consumes ``temperature_function``,
-        and the callable is therefore passed through. See Zalmoxis'
+        runs on the numpy path and the callable is passed through; with
+        ``use_jax`` Zalmoxis still takes the arrays there. See Zalmoxis'
         ``solve_structure_via_jax`` docstring for why both kwargs can be
         passed together.
     temperature_mode_override : str or None, optional
@@ -3327,6 +3434,12 @@ def zalmoxis_solver(
         ``struct_core_T_excess``; a core node beyond the table by more than
         ``MAX_CORE_T_EXCESS`` of its pressure range raises RuntimeError. None leaves the core
         temperature to ``temperature_function`` and ``temperature_arrays``.
+    found_phases : tuple of float or None, optional
+        Mantle mass [kg] and its melt share [1] that an earlier solve of the same structure
+        found. The function calls itself with them when the held volatile mass misses the
+        booked mass.
+    n_held_solve : int, optional
+        Number of these earlier solves.
 
     Returns
     -------
@@ -3335,7 +3448,16 @@ def zalmoxis_solver(
         the last radius of the core arrays of the Zalmoxis result.
     spider_mesh_file : str or None
         Path to the SPIDER mesh file, or None if ``num_spider_nodes == 0``.
+
+    Raises
+    ------
+    MissingMeltingCurveError
+        The mantle EOS reads melting curves and ``interior_struct.melting_dir`` is not set.
     """
+
+    from proteus.interior_energetics.melting_guard import structure_reads_files
+
+    structure_reads_files(config)  # stops a run without the melting curves of its mantle
 
     # An external temperature source drives this structure solve, so 'liquidus_super'
     # reuses the last solved CMB and surface pair instead of solving the anchor again.
@@ -3354,6 +3476,9 @@ def zalmoxis_solver(
     # Skipped when dry_mantle=True: the structure solver then uses only
     # the canonical mantle EOS tables.
     mantle_eos = config.interior_struct.zalmoxis.mantle_eos
+    # Zalmoxis removes part of the dissolved H2 with a miscibility rule of its own, so the
+    # H2 of the CALLIOPE laws stays out of the density.
+    h2_in_density = config.outgas.module != 'calliope'
     if config.interior_struct.zalmoxis.dry_mantle:
         volatile_profile = None
         log.debug(
@@ -3362,7 +3487,7 @@ def zalmoxis_solver(
             mantle_eos,
         )
     else:
-        volatile_profile = build_volatile_profile(hf_row, mantle_eos)
+        volatile_profile = build_volatile_profile(hf_row, mantle_eos, h2_in_density)
 
     # Configure global miscibility if enabled. The config gate rejects
     # global_miscibility at load time until the Zalmoxis pin supports
@@ -3427,23 +3552,9 @@ def zalmoxis_solver(
     melt_funcs = load_zalmoxis_solidus_liquidus_functions(mantle_eos, config)
     input_data_dir = os.path.join(outdir, 'data')
 
-    # Temperature-source dispatch for this call. temperature_arrays can be
-    # consumed only by the Zalmoxis JAX inner path, which requires a
-    # JAX-capable EOS layout (a unified or 2-phase PALEOS mantle plus a
-    # unified PALEOS core) and, on wet solves, a VolatileProfile inside
-    # the Zalmoxis JAX wet envelope (exactly one paleos_unified volatile
-    # blended into the mantle; see _volatile_profile_jax_viable). Only in
-    # that case is the external callable withheld: the JAX RHS integrates
-    # against the arrays while the numpy Picard helper converges quickly
-    # on Zalmoxis' internal linear-T profile (passing the callable there
-    # lands Picard near PALEOS phase-boundary clamps and costs roughly
-    # two orders of magnitude more wall time at the same JAX arrays). For
-    # every other EOS configuration, and for wet solves whose profile
-    # falls outside the envelope, the JAX dispatch declines and the numpy
-    # ODE runs; that path consumes only the callable, so it must pass
-    # through for the solve to follow the evolved T(r) instead of
-    # rebuilding the internal temperature_mode profile from the hot
-    # initial anchor.
+    # The JAX path takes the arrays, and the callable is withheld: with it the numpy Picard
+    # helper is about 100 times slower. Else the callable passes through, and the numpy path
+    # takes the arrays with use_jax and the callable without.
     _use_jax_active = bool(config_params.get('use_jax'))
     _jax_viable = _zalmoxis_jax_structure_viable(
         mat_dicts, config.interior_struct.zalmoxis.core_eos, mantle_eos
@@ -3457,7 +3568,7 @@ def zalmoxis_solver(
     if _use_jax_active and _jax_viable and volatile_profile is not None and not _wet_jax_viable:
         log.debug(
             'VolatileProfile falls outside the Zalmoxis JAX wet envelope; '
-            'the structure solve stays on the numpy path with the callable.'
+            'the structure solve stays on the numpy path.'
         )
     _drop_callable = (
         _use_jax_active and temperature_arrays is not None and _jax_viable and _wet_jax_viable
@@ -3470,14 +3581,33 @@ def zalmoxis_solver(
         )
     elif temperature_function is not None:
         log.debug(
-            'Structure-solve T source: external temperature_function '
-            '(consumed by the numpy path).'
+            'Structure-solve T source: %s on the numpy path.',
+            'temperature_arrays'
+            if _use_jax_active and temperature_arrays is not None
+            else 'temperature_function',
         )
     else:
         log.debug(
             'Structure-solve T source: internal %r mode dispatch.',
             config_params.get('temperature_mode'),
         )
+
+    # The mass fractions of the volatiles follow from the phase masses of this structure
+    booked = None
+    if volatile_profile is not None and not config.interior_struct.zalmoxis.global_miscibility:
+        booked = booked_masses(hf_row, h2_in_density)
+        T_source = temperature_source(temperature_function, temperature_arrays, _use_jax_active)
+        wet_density = _wet_mantle_density(
+            config_params, mat_dicts, melt_funcs, volatile_profile
+        )
+        P_surf = config_params['target_surface_pressure']
+        if found_phases is None:
+            mantle = config_params['planet_mass'] - config_params['core_mass_target']
+            share = expected_melt_share(
+                outdir, hf_row, melt_funcs, *T_source, wet_density, P_surf
+            )
+            found_phases = (mantle, share)
+        spread(volatile_profile, booked, *found_phases)
 
     if config.interior_struct.zalmoxis.global_miscibility:
         from zalmoxis.solver import solve_miscible_interior
@@ -3562,7 +3692,6 @@ def zalmoxis_solver(
     temperature = model_results['temperature']
     mass_enclosed = model_results['mass_enclosed']
     cmb_mass = model_results['cmb_mass']
-    core_mantle_mass = model_results['core_mantle_mass']
     converged = model_results['converged']
     converged_pressure = model_results['converged_pressure']
     converged_density = model_results['converged_density']
@@ -3630,6 +3759,7 @@ def zalmoxis_solver(
             temperature_arrays=temperature_arrays,
             core_temperature_arrays=core_temperature_arrays,
         )
+        _core_table_excess(model_results, core_temperature_arrays)
 
         radii = model_results['radii']
         density = model_results['density']
@@ -3638,7 +3768,6 @@ def zalmoxis_solver(
         temperature = model_results['temperature']
         mass_enclosed = model_results['mass_enclosed']
         cmb_mass = model_results['cmb_mass']
-        core_mantle_mass = model_results['core_mantle_mass']
         converged = model_results['converged']
         converged_pressure = model_results['converged_pressure']
         converged_density = model_results['converged_density']
@@ -3846,6 +3975,59 @@ def zalmoxis_solver(
             float(temperature[-1]),
         )
 
+    # Mantle arrays from the CMB point; its density and temperature are the mantle side: those of
+    # the first mantle node within the mesh tolerance, else linear in r from the first 2 nodes
+    on_node = radii[cmb_index] - cmb_radius <= cmb_tol
+    first = cmb_index + on_node
+    w = (cmb_radius - radii[cmb_index]) / (radii[cmb_index + 1] - radii[cmb_index])
+
+    def _from_cmb(a, at_cmb=None):
+        a = np.asarray(a, dtype=float)
+        side = a[cmb_index] + (0.0 if on_node else w * (a[cmb_index + 1] - a[cmb_index]))
+        return np.r_[side if at_cmb is None else at_cmb, a[first:]]
+
+    if booked is not None:
+        # A padded node past the surface stop has P = 0
+        levels = (
+            _from_cmb(radii, cmb_radius),
+            _from_cmb(mass_enclosed, cmb_mass),
+            np.maximum(_from_cmb(pressure, cmb_pressure), P_surf),
+            _from_cmb(density),
+        )
+        solved_T = (levels[0], _from_cmb(temperature))
+        if not np.all(np.isfinite(solved_T[1])):
+            raise RuntimeError('a mantle temperature of the structure is not finite')
+        source = T_source if T_source[0] else temperature_source(None, solved_T, use_jax=True)
+        share = melt_share(levels, melt_funcs, *source, wet_density)
+        phases = (mass_enclosed[-1] - cmb_mass, share)
+        miss = held_error(volatile_profile, booked, *phases)
+        log.info(
+            'Dissolved volatiles in the structure: %.2g off the booked mass at a melt share of '
+            '%.4f (%.4f expected)',
+            miss,
+            phases[1],
+            found_phases[1],
+        )
+        if miss > HELD_RTOL:
+            if n_held_solve >= HELD_MAX_SOLVES:
+                raise RuntimeError(
+                    f'Zalmoxis: the structure holds {miss:.2g} more or less than the booked '
+                    f'volatile mass after {n_held_solve + 1} solves (limit {HELD_RTOL})'
+                )
+            return zalmoxis_solver(
+                config,
+                outdir,
+                hf_row,
+                num_spider_nodes=num_spider_nodes,
+                temperature_function=temperature_function,
+                temperature_mode_override=temperature_mode_override,
+                temperature_arrays=temperature_arrays,
+                seed_boundary_temperatures=seed_boundary_temperatures,
+                core_temperature_arrays=core_temperature_arrays,
+                found_phases=phases,
+                n_held_solve=n_held_solve + 1,
+            )
+
     # Calculate the average density of the planet using the calculated mass and radius
     average_density = mass_enclosed[-1] / (4 / 3 * np.pi * radii[-1] ** 3)
 
@@ -3898,9 +4080,6 @@ def zalmoxis_solver(
     log.debug(f'Core-mantle boundary mass fraction: {cmb_mass / mass_enclosed[-1]:.3f}')
     log.debug(f'Core radius fraction: {cmb_radius / planet_radius:.4f}')
     log.debug(
-        f'Inner mantle radius fraction: {radii[np.argmax(mass_enclosed >= core_mantle_mass)] / planet_radius:.4f}'
-    )
-    log.debug(
         f'Overall Convergence Status: {converged} with Pressure: {converged_pressure}, Density: {converged_density}, Mass: {converged_mass}'
     )
 
@@ -3929,8 +4108,8 @@ def zalmoxis_solver(
             try:
                 import math
 
-                from scipy.interpolate import LinearNDInterpolator
-                from zalmoxis.eos.interpolation import load_paleos_unified_table
+                from scipy.interpolate import LinearNDInterpolator, RegularGridInterpolator
+                from zalmoxis.eos_export import load_paleos_all_properties
 
                 # Get EOS file paths from the material dictionaries
                 mat_dicts = load_zalmoxis_material_dictionaries()
@@ -3940,20 +4119,19 @@ def zalmoxis_solver(
                 # Build nabla_ad(P, T) from PALEOS MgSiO3 unified table
                 mantle_file = mantle_mat.get('eos_file', '')
                 if mantle_file and os.path.isfile(mantle_file):
-                    _cache = load_paleos_unified_table(mantle_file)
+                    _table = load_paleos_all_properties(mantle_file)
+                    _axes = _table['unique_log_p'], _table['unique_log_t']
+                    _nabla = RegularGridInterpolator(_axes, _table['nabla_ad'])
 
-                    def _paleos_nabla_ad(P_Pa, T_K, _c=_cache):
+                    def _paleos_nabla_ad(P_Pa, T_K):
                         if P_Pa <= 0 or T_K <= 0:
                             return 0.3
-                        lp = max(_c['logp_min'], min(math.log10(P_Pa), _c['logp_max']))
-                        lt = max(_c['logt_min'], min(math.log10(T_K), _c['logt_max']))
-                        try:
-                            v = float(_c['nabla_ad_interp']([[lp, lt]])[0])
-                            if np.isfinite(v) and v > 0:
-                                return v
-                        except Exception:
-                            pass
-                        return 0.3
+                        point = [
+                            max(axis[0], min(math.log10(x), axis[-1]))
+                            for axis, x in zip(_axes, (P_Pa, T_K))
+                        ]
+                        v = float(_nabla(point)[0])
+                        return v if np.isfinite(v) and v > 0 else 0.3
 
                     nabla_ad_func = _paleos_nabla_ad
                     log.info('Using PALEOS nabla_ad(P,T) for initial thermal state adiabat')
@@ -3964,14 +4142,13 @@ def zalmoxis_solver(
                     """Build a C_p(P, T) interpolator from a PALEOS table."""
                     if not eos_file or not os.path.isfile(eos_file):
                         return None
-                    _data = np.genfromtxt(eos_file, usecols=range(9), comments='#')
-                    _P, _T, _cp = _data[:, 0], _data[:, 1], _data[:, 5]
-                    _valid = (_P > 0) & np.isfinite(_cp) & (_cp > 0) & (_cp < 5000)
-                    if np.sum(_valid) < 10:
+                    table = load_paleos_all_properties(eos_file)
+                    _cp = table['cp']
+                    i, j = np.nonzero(np.isfinite(_cp) & (_cp > 0) & (_cp < 5000))
+                    if i.size < 10:
                         return None
-                    _lp = np.log10(_P[_valid])
-                    _lt = np.log10(_T[_valid])
-                    _interp = LinearNDInterpolator(list(zip(_lp, _lt)), _cp[_valid])
+                    _nodes = table['unique_log_p'][i], table['unique_log_t'][j]
+                    _interp = LinearNDInterpolator(_nodes, _cp[i, j])
 
                     def _cp_func(P_Pa, T_K, _i=_interp, _fb=fallback_cp):
                         if P_Pa <= 0 or T_K <= 0:
@@ -4069,17 +4246,6 @@ def zalmoxis_solver(
 
     log.debug(f'Saving Zalmoxis output to {output_zalmoxis}')
 
-    # Mantle arrays from the CMB point; its density and temperature are the mantle side: those of
-    # the first mantle node within the mesh tolerance, else linear in r from the first 2 nodes
-    on_node = radii[cmb_index] - cmb_radius <= cmb_tol
-    first = cmb_index + on_node
-    w = (cmb_radius - radii[cmb_index]) / (radii[cmb_index + 1] - radii[cmb_index])
-
-    def _from_cmb(a, at_cmb=None):
-        a = np.asarray(a, dtype=float)
-        side = a[cmb_index] + (0.0 if on_node else w * (a[cmb_index + 1] - a[cmb_index]))
-        return np.r_[side if at_cmb is None else at_cmb, a[first:]]
-
     mantle_radii = _from_cmb(radii, cmb_radius)
     mantle_pressure = _from_cmb(pressure, cmb_pressure)
     mantle_density = _from_cmb(density)
@@ -4140,6 +4306,7 @@ def zalmoxis_solver(
             f.write(
                 f'{mantle_radii[i]:.17e} {mantle_pressure[i]:.17e} {mantle_density[i]:.17e} {mantle_gravity_out[i]:.17e} {mantle_temperature[i]:.17e}\n'
             )
+        f.write(surface_pressure_line(config_params['target_surface_pressure']))
 
     # Schema check at the Zalmoxis -> Aragog file handover (a violation restores .prev and raises);
     # the mantle reference comes from the arrays of the M_int and M_core writes, so part (b)

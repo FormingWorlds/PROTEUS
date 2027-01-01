@@ -5,8 +5,9 @@ Both checks read the helpfile after a row is appended and change nothing.
 - With ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'``, CALLIOPE and
   atmodeller derive the oxygen inventory from the fO2, and the Zalmoxis structure target
   does not keep it (``_structure_target_masses``): oxygen outside the structure leaves the
-  mantle mass of the next structure solve. A rise of ``O_kg_total`` since the first finite row above
-  ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns once per crossing, when the
+  mantle mass of the next structure solve. A rise of ``O_kg_total`` less ``O_kg_from_silicate``
+  since the first finite row above ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns
+  once per crossing, when the
   structure is solved again during the run (``zalmoxis.update_interval > 0``, or an impact),
   with ``zalmoxis.dry_mantle = true`` only. The baseline structure solve of a start other than
   ``liquidus_super`` runs at the first evolution step and takes the rise since the first row
@@ -16,8 +17,7 @@ Both checks read the helpfile after a row is appended and change nothing.
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
-  (``DEFAULT_FO2_MODEL``), the fit at every temperature. The outgassing solves use ``IW_BUFFER``
+  74, Sect. 5) fits it over 1000-3000 K. The outgassing solves use ``IW_BUFFER``
   (sastre27), which equals that fit at 1 bar, except the atmodeller solve under
   ``user_constant`` below 1000 K, which uses atmodeller's own buffer, built on the Fe-"FeO"
   data of O'Neill & Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833
@@ -35,11 +35,12 @@ written, or in a helpfile without ``outgas_called`` (read as no call), can repea
 from __future__ import annotations
 
 import logging
-from functools import cache
 from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
+
+from proteus.escape.common import mass_threshold
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -48,7 +49,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Fraction of the mantle mass; the oxygen rise of an 8.6 M_E IW+2 case stays within 6e-5.
 O_RISE_WARN_FRAC = 1e-3
-# Temperature range [K] of the IW buffer of each outgassing module.
+# Temperature range [K] of IW_BUFFER (proteus.interior_chem.redox), per outgassing module.
 BUFFER_T_RANGE_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (1000.0, 3000.0)}
 
 
@@ -71,10 +72,11 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         return
     if not (struct.zalmoxis.update_interval > 0 or config.accretion.module):
         return
-    o, mantle = (
-        _column(hf_all.get('O_kg_total'), len(hf_all)),
-        _column(hf_all.get('M_mantle'), len(hf_all)),
-    )
+    n = len(hf_all)
+    o, mantle = _column(hf_all.get('O_kg_total'), n), _column(hf_all.get('M_mantle'), n)
+    # The rock mass still holds the O that the silicate gave up
+    if 'O_kg_from_silicate' in hf_all:
+        o -= _column(hf_all['O_kg_from_silicate'], n)
     base = np.isfinite(o).argmax()
     with np.errstate(all='ignore'):
         rise = (o - o[base]) / (mantle[base] if mantle[base] > 0 else np.nan)
@@ -101,26 +103,11 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     )
 
 
-@cache
-def _calliope_default_buffer() -> str | None:
-    """CALLIOPE's default IW buffer, or None (logged once) for a version that does not name it."""
-    import calliope.oxygen_fugacity as fo2
-
-    model = getattr(fo2, 'DEFAULT_FO2_MODEL', None)
-    if model is None:
-        log.warning(
-            'calliope.oxygen_fugacity names no DEFAULT_FO2_MODEL; no IW buffer range check.'
-        )
-    return model
-
-
 def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     """Warn on the first outgassed row below and the first above the buffer's temperature range,
     and on the first row whose O seed was made outside the data of its buffer."""
     module = config.outgas.module
     if module not in BUFFER_T_RANGE_K:
-        return
-    if module == 'calliope' and _calliope_default_buffer() != 'hirschmann':  # Fischer: no range
         return
     lo, hi = BUFFER_T_RANGE_K[module]
     seed = _column(hf_all.get('T_O_seed'), len(hf_all))  # 0 without a seed
@@ -167,11 +154,12 @@ def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     """Warn once at the end of a run whose O budget fell to a trace constraint.
 
     Under :func:`proteus.outgas.common.o_is_trace_constraint` a row with an outgassing
-    solve and ``O_kg_total`` at or below ``outgas.mass_thresh`` has its fO2 set by the
-    volatile O alone. The warning gives the time of the first such row, their number
-    and the lowest ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on
-    trace O. It reads the whole ``O_kg_total``; with trapped or held condensed O the
-    solve sees less, and its trace rows start earlier than the warning says.
+    solve and ``O_kg_total`` at or below the mass threshold of that solve
+    (:func:`proteus.escape.common.mass_threshold` with the ``M_atm`` of the row before) has its
+    fO2 set by the volatile O alone. The warning gives the time of the first such row, their
+    number and the lowest ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on
+    trace O. It reads the whole ``O_kg_total``; with trapped or held condensed O the solve sees
+    less, and its trace rows start earlier than the warning says.
     """
     from proteus.outgas.common import o_is_trace_constraint
 
@@ -179,13 +167,16 @@ def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         return
     n = len(hf_all)
     o = _column(hf_all.get('O_kg_total'), n)
-    trace = (o <= config.outgas.mass_thresh) & (_column(hf_all.get('outgas_called'), n) > 0)
+    planet = hf_all.reindex(columns=['R_int', 'gravity', 'M_atm'])
+    planet['M_atm'] = planet['M_atm'].shift(fill_value=0.0)  # the gas a solve starts from
+    limit = np.array([mass_threshold(config, row) for row in planet.to_dict('records')])
+    trace = (o <= limit) & (_column(hf_all.get('outgas_called'), n) > 0)
     if not trace.any():
         return
     diw = _column(hf_all.get('fO2_shift_IW_derived'), n)[trace]
     lowest = '%+.2f' % np.nanmin(diw) if np.isfinite(diw).any() else 'unknown'
     log.warning(
-        'O_kg_total was at or below outgas.mass_thresh on %d solved rows from t = %.6e yr: '
+        'O_kg_total was at or below the mass threshold on %d solved rows from t = %.6e yr: '
         'fO2 there follows the volatile O alone, down to IW%s.',
         int(trace.sum()),
         float(_column(hf_all.get('Time'), n)[trace][0]),

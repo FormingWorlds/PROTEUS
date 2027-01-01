@@ -261,7 +261,7 @@
       "sub_dispatches": [
         {
           "switch": "`star.mors.tracks`",
-          "entry": "src/proteus/star/wrapper.py:get_new_spectrum",
+          "entry": "src/proteus/star/wrapper.py:init_star",
           "doc": "selects the Spada or Baraffe evolution tracks within MORS"
         }
       ]

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import os
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -26,7 +27,9 @@ import pytest
 
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t, LevelsSource
+from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.constants import AU, const_R, const_sigma
+from proteus.utils.helper import ReadStatus
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -67,6 +70,23 @@ def test_update_wtg_surf_closed_form_at_unit_inputs():
     # dropped the sqrt would yield ~3e7; one that kept R_int^2 would
     # be ~1e-14.
     assert 1e-3 < hf_row['wtg_surf'] < 10.0
+
+
+@pytest.mark.physics_invariant
+def test_update_wtg_surf_is_0_without_gas_and_grows_with_a_lighter_gas():
+    """Without gas (mean molar mass 0) there is no pressure wave to spread heat, so the
+    parameter is 0 and the run goes on. With gas it follows the inverse square root of the
+    molar mass, and a NaN molar mass stays visible."""
+    row = {'axial_period': 86400.0, 'T_surf': 300.0, 'R_int': 6.371e6}
+
+    def wtg(mmw):
+        hf_row = row | {'atm_kg_per_mol': mmw}
+        atmos_wrapper.update_wtg_surf(hf_row)
+        return hf_row['wtg_surf']
+
+    assert wtg(0.0) == 0.0
+    assert wtg(0.002) == pytest.approx(4.0 * wtg(0.032), rel=1e-12) and wtg(0.032) > 0.0
+    assert math.isnan(wtg(float('nan')))
 
 
 @pytest.mark.physics_invariant
@@ -440,6 +460,7 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
       the object JANUS expects rather than from a resampled column.
     - The struct starts out carrying nothing, so the attribute is genuinely
       written by the call rather than pre-set by the fixture.
+    - The gas mass factor of an earlier AGNI column does not stay in the row.
     """
     from proteus.atmos_clim.common import Atmos_t
 
@@ -478,6 +499,8 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
         'semimajorax': 1.5e11,
         'eccentricity': 0.0,
         'lid_F_open': -1.0,  # stale value; the call writes the open-surface flux
+        'atm_mass_factor': 1.7,  # from a run on AGNI that this one resumes
+        'atm_extended': 1.0,
     }
     atm_output = {'albedo': 0.2, 'F_atm': 100.0}
 
@@ -502,6 +525,8 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
     assert run_janus.call_args.args[0] is seed
     assert atmos_o._atm is seed
     assert atmos_o._atm_janus_last is solved
+    # Only an AGNI column gives a gas mass factor
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.0, 0.0)
     # Without a lid the open-surface flux the interior takes is F_atm, with no residual part.
     assert hf_row['lid_F_open'] == pytest.approx(100.0, rel=1e-15)
     assert hf_row.get('lid_F_resid') == 0.0
@@ -720,7 +745,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     reached the update, so a cache entry for it would never be read.
 
     Every build takes the spectrum of the last update in its row (t = 1200.7 yr,
-    file 1200.sflux), not the newest file, which a row that a resume dropped may
+    file 1200p700.sflux), not the newest file, which a row that a resume dropped may
     have written. Each build gets the times of the helpfile rows, to find its seed profile.
     Only the first build of a run that does not resume sets T_surf to T_magma; a resumed
     run keeps the T_surf of its restored row.
@@ -742,12 +767,13 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row = {'Time': 1500.0, 'star_spec_time': 1200.7, 'P_surf': p_surf}
+    hf_row.update(T_magma=1800.0, T_surf=0.0)
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
     (tmp_path / 'data').mkdir()
-    for name in ('1200.sflux', '1500.sflux'):
+    for name in ('1200p700.sflux', '1500p000.sflux'):
         (tmp_path / 'data' / name).write_text('sflux', encoding='utf-8')
 
     hf_all = pd.DataFrame({'Time': [1000.0, 1200.7]})
@@ -789,7 +815,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         'T_surf': 1800.0 if first_build and not resume else 0.0,
         'P_surf': p_surf,
         'use_cache': use_cache,
-        'star_file': '1200.sflux',
+        'star_file': '1200p700.sflux',
     }
     # A rebuild frees the struct it replaces; the first build has none to free.
     assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])
@@ -1066,7 +1092,7 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
         ),
-        interior_energetics=SimpleNamespace(module='aragog'),
+        interior_energetics=SimpleNamespace(module='aragog', surface_flux_law='held'),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -1084,6 +1110,8 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
         'separation': 1.5e11,
         'semimajorax': 1.5e11,
         'eccentricity': 0.0,
+        'atm_mass_factor': 0.0,  # row of zeros, before any column gave a mass factor
+        'atm_extended': 0.0,
         **{key: 0.0 for key in _levels(1.0, 1.0)},
     }
 
@@ -1116,11 +1144,19 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
                 hf_row,
             )
 
+    # A column that fails gives no mass factor, not even that of a flat layer
+    _call(_levels(r_obs=2.0e7, r_xuv=2.4e7, h2o_vmr=0.4), converged=False)
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (0.0, 0.0)
+    hf_row['atm_extended'] = 1.0
+
     _call(_levels(r_obs=2.0e7, r_xuv=2.4e7, h2o_vmr=0.4), converged=True)
     assert hf_row['R_xuv'] == pytest.approx(2.4e7, rel=1e-12)
     # A converged row is marked as such, with no stale streak.
     assert hf_row['atm_converged'] == pytest.approx(1.0, rel=1e-12)
     assert hf_row['atm_levels_stale'] == pytest.approx(0.0, abs=1e-12)
+    # A converged column without a mass factor leaves the gas mass of a flat layer
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.0, 0.0)
+    hf_row['atm_mass_factor'], hf_row['atm_extended'] = 1.7, 1.0  # of a later column
 
     _call(_levels(r_obs=2.4e8, r_xuv=2.88e8, h2o_vmr=0.9), converged=False)
 
@@ -1143,6 +1179,8 @@ def test_run_atmosphere_carries_levels_into_the_row_escape_reads():
     # carried row is identifiable from the output alone.
     assert hf_row['atm_converged'] == pytest.approx(-1.0, rel=1e-12)
     assert hf_row['atm_levels_stale'] == pytest.approx(1.0, rel=1e-12)
+    # The mass factor and its flag stay those of the last column that gave them.
+    assert (hf_row['atm_mass_factor'], hf_row['atm_extended']) == (1.7, 1.0)
     # The carried temperature at the XUV level came back with the radius.
     assert hf_row['T_xuv'] == pytest.approx(400.0, rel=1e-12)
 
@@ -1780,3 +1818,103 @@ def test_run_atmosphere_fixes_the_surface_until_a_saturation_skin_forms(thicknes
 
     assert seen['T_surf'] == pytest.approx(T_surf_seen, rel=1e-12)
     assert 0.0 < seen['T_surf'] <= hf_row['T_magma']
+
+
+def _solve_with(config, tmp_path, **output):
+    """Run one iteration whose atmosphere module returns ``output``; return the row."""
+    F_atm = 1.0e5  # W m-2
+    atmos_o = Atmos_t()
+    atmos_o._atm = object()
+    hf_row = {
+        'T_magma': 2500.0,
+        'T_surf': 2400.0,
+        'boundary_layer_thickness': 5.0e-3,
+        'boundary_layer_conductivity': 2.0,
+        'M_planet': 6.0e24,
+        'R_obs': 6.4e6,
+        'F_int': F_atm,
+        'F_atm': F_atm,
+        'axial_period': 86400.0,
+        'atm_kg_per_mol': 0.018,
+        'R_int': 6.371e6,
+        'R_star': 6.96e8,
+        'F_olr': F_atm,
+        'F_sct': 0.0,
+        'F_ins': 1361.0,
+        'separation': AU,
+        'semimajorax': AU,
+        'eccentricity': 0.0,
+    }
+    output = {'F_atm': F_atm, 'F_olr': F_atm, 'F_sct': 0.0, 'albedo': 0.0, **output}
+    with (
+        patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_: a),
+        patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, output)),
+        patch('proteus.atmos_clim.janus.RunJANUS', return_value=(None, output)),
+        patch('proteus.atmos_clim.dummy.RunDummyAtm', return_value=output),
+    ):
+        args = ({'output': str(tmp_path)}, {'total': 5}, [1.0], [1.0], False, None, hf_row)
+        atmos_wrapper.run_atmosphere(atmos_o, config, *args)
+    assert 'skin_balance' not in hf_row
+    return hf_row
+
+
+def _skin_config(prevent_warming=False, **atmos):
+    """Config of an iteration with AGNI and a skin from convection, unless ``atmos`` differs."""
+    return SimpleNamespace(
+        atmos_clim=AtmosClim(**{'surface_d': 'convection', 'rayleigh': False, **atmos}),
+        interior_energetics=SimpleNamespace(module='aragog'),
+        planet=SimpleNamespace(prevent_warming=prevent_warming),
+    )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['agni', 'dummy'])
+def test_run_atmosphere_checks_the_flux_through_a_convection_skin(module, tmp_path):
+    """The skin of 5 mm and 2 W m-1 K-1 conducts 1e5 W m-2 from 2500 K to 2250 K. A converged
+    solve must return this flux to within its own limit: 0.5 K too hot is 200 W m-2, which
+    passes at a limit of 300 and fails at 100 W m-2. A solve without a balance fails too."""
+    solve = partial(_solve_with, _skin_config(module=module), tmp_path)
+    for T_surf, limit in ((2250.0, 1.0), (2250.5, 300.0)):
+        row = solve(T_surf=T_surf, skin_balance=(1.0e5, limit))
+        assert row['T_surf'] == pytest.approx(T_surf, rel=1e-12)
+    assert ReadStatus(tmp_path) != 22
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2250.5, skin_balance=(1.0e5, 100.0))
+    assert ReadStatus(tmp_path) == 22
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2250.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['agni', 'dummy'])
+def test_run_atmosphere_checks_the_solved_flux_of_a_heated_planet(module, tmp_path):
+    """prevent_warming raises F_atm of a heated planet to 1e-8 W m-2. The skin must carry the
+    flux from before, here 4e4 W m-2 downward, which makes the surface 100 K hotter than the
+    magma; a surface 0.01 K hotter than the magma, which carries 4 W m-2, stops the run."""
+    config = _skin_config(prevent_warming=True, module=module)
+    solve = partial(_solve_with, config, tmp_path, F_atm=1e-8, skin_balance=(-4.0e4, 1.0))
+    assert solve(T_surf=2600.0)['F_atm'] == pytest.approx(1e-8, rel=1e-12)
+    with pytest.raises(RuntimeError, match='does not carry'):
+        solve(T_surf=2500.01)
+    assert ReadStatus(tmp_path) == 22
+
+
+@pytest.mark.parametrize(
+    ('atmos', 'output'),
+    [
+        ({'surface_d': 0.01}, {'skin_balance': (1.0e5, 1.0)}),
+        (
+            {'surface_d': 'saturation', 'surface_k': 'saturation'},
+            {'skin_balance': (1.0e5, 1.0)},
+        ),
+        ({}, {'skin_balance': (1.0e5, 1.0), 'agni_converged': False}),
+        ({'module': 'janus'}, {}),
+    ],
+    ids=['numeric-skin', 'saturation-skin', 'rejected-solve', 'janus'],
+)
+def test_run_atmosphere_leaves_other_solves_to_the_module(atmos, output, tmp_path):
+    """A numeric skin, a skin from saturation, a solve that AGNI rejected and JANUS, which
+    returns no limit, keep a surface 200 K hotter than the skin allows."""
+    row = _solve_with(_skin_config(**atmos), tmp_path, T_surf=2450.0, **output)
+    assert row['T_surf'] == pytest.approx(2450.0, rel=1e-12)
+    assert row['atm_converged'] == (1.0 if 'agni_converged' not in output else -1.0)

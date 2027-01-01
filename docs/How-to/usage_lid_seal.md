@@ -11,6 +11,9 @@ The default ZEPHYRUS dispatcher uses the `"pxuv"` reservoir, which the seal reje
 [interior_energetics]
 module = "aragog"
 
+[outgas.calliope]
+melt_oxygen = "none"
+
 [escape.zephyrus]
 scheme = "el"
 
@@ -27,10 +30,11 @@ The seal also requires the following settings.
   If your file sets `escape.reservoir = "pxuv"`, remove that line or change the value to `"outgas"` or `"bulk"`.
   The default for `"el"` is `"outgas"`, so elements escape in proportion to their mass in the atmosphere.
 - With the Zalmoxis structure, `interior_struct.zalmoxis.dry_mantle = true` (the default).
+- `outgas.calliope.melt_oxygen = "none"`, because the seal takes sulfur and nitrogen out of the melt without [the oxygen that belongs to them](../Explanations/melt_oxygen.md). The default is `"sulfide_nitride"`, so set this value yourself.
 
 It cannot be combined with `params.stop.solid.freeze_volatiles = true`, which also freezes the melt inventory, with `outgas.vapourise = true`, or with layer trapping (`outgas.trap_mode = "layers"`).
 
-With the defaults `tau_leak = inf` and `crust_rate = 0`, no held mass leaves while the seal holds. The desiccation check counts the held mass. While the seal holds, a planet is therefore not desiccated if the held mass of any volatile element or noble gas is above `outgas.mass_thresh`. A planet is desiccated when it has lost its volatiles ([definition](../Explanations/outgas.md#terms-used-on-this-page)). Set a finite `tau_leak` or a positive `crust_rate` to let the held volatiles reach the atmosphere.
+With the defaults `tau_leak = inf` and `crust_rate = 0`, no held mass leaves while the seal holds. The desiccation check counts the held mass. While the seal holds, a planet is therefore not desiccated if the held mass of any volatile element or noble gas is above the [mass threshold](../Explanations/outgas.md#terms-used-on-this-page). A planet is desiccated when it has lost its volatiles ([definition](../Explanations/outgas.md#terms-used-on-this-page)). Set a finite `tau_leak` or a positive `crust_rate` to let the held volatiles reach the atmosphere.
 
 ## Read the output
 

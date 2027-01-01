@@ -921,7 +921,12 @@ def test_read_config_object_omitted_step_cap_resolves_to_schema_default():
 
 
 def _run_start_and_read_written_config(
-    cfg, tmp_path, config_path=PROTEUS_ROOT / 'input' / 'minimal.toml', none_warning=''
+    cfg,
+    tmp_path,
+    config_path=PROTEUS_ROOT / 'input' / 'minimal.toml',
+    none_warning='',
+    *,
+    resume=False,
 ):
     """Run the real Proteus.start init-time step-cap write against a config, return the result.
 
@@ -966,7 +971,7 @@ def _run_start_and_read_written_config(
         stack.enter_context(patch('proteus.proteus.PrintHalfSeparator'))
 
         with pytest.raises(_StoppedAfterWrite):
-            proteus.start(resume=False, offline=True)
+            proteus.start(resume=resume, offline=True)
 
     written = outdir / 'init_coupler.toml'
     assert written.is_file()
@@ -1071,6 +1076,34 @@ def test_start_records_not_applied_marker_when_aragog_lacks_step_caps(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('resume', [False, True])
+def test_start_rejects_unsupported_phase_boundary_max_step_yr_before_output(tmp_path, resume):
+    """An old Aragog must stop before a new or resumed run changes existing output."""
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+    out = tmp_path / 'output'
+    out.mkdir()
+    cfg.write(str(out / 'init_coupler.toml'))
+    (out / 'runtime_helpfile.csv').write_text('Time\n1000\n')
+    (out / 'status').write_text('10\n')
+    files = {p.name: p.read_bytes() for p in out.iterdir()}
+
+    def old_energy(phase_boundary_cap=None):
+        """Represent an installation with only the mode selector."""
+        raise NotImplementedError
+
+    with (
+        patch('proteus.interior_energetics.aragog._EnergyParameters', old_energy),
+        pytest.raises(
+            ValueError, match=r'Aragog.*phase_boundary_max_step_yr = 1000(?:\.0)? yr'
+        ),
+    ):
+        _run_start_and_read_written_config(cfg, tmp_path, resume=resume)
+    assert len(files) == 3
+    assert {p.name: p.read_bytes() for p in out.iterdir() if p.is_file()} == files
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(('old_aragog', 'expected'), [(True, 'fixed'), (False, 'rate')])
 def test_start_records_the_requested_cap_unless_aragog_drops_it(tmp_path, old_aragog, expected):
     """The snapshot records the requested 'rate' when Aragog accepts the field and 'fixed' when
@@ -1093,15 +1126,40 @@ def test_start_records_the_requested_cap_unless_aragog_drops_it(tmp_path, old_ar
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('levels_field', 'expected'), [(True, 32), (False, 0)])
+def test_start_records_the_default_melt_levels_unless_aragog_drops_them(
+    tmp_path, levels_field, expected
+):
+    """A config that does not name the melt levels runs with 32 of them, and the record says so;
+    with an Aragog that has no such field the record says 0."""
+    path = PROTEUS_ROOT / 'input' / 'minimal.toml'
+    assert 'cmb_transition_levels' not in path.read_text(encoding='utf-8')
+
+    def _with_levels(cmb_transition_levels=0, **rest):
+        raise NotImplementedError
+
+    def _without_levels(conduction=None, convection=None, phi_step_cap=None):
+        raise NotImplementedError
+
+    stub = _with_levels if levels_field else _without_levels
+    with patch('proteus.interior_energetics.aragog._EnergyParameters', stub):
+        written = _run_start_and_read_written_config(read_config_object(path), tmp_path)
+    assert written.interior_energetics.aragog.cmb_transition_levels == expected
+
+
+@pytest.mark.unit
 def test_start_leaves_step_caps_raw_when_energetics_module_is_not_aragog(tmp_path):
     """The aragog guard must not fire, and must not rewrite caps, for a non-aragog module."""
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
     cfg.interior_energetics.module = 'dummy'
     assert cfg.interior_struct.module == 'zalmoxis'
 
-    written = _run_start_and_read_written_config(cfg, tmp_path)
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = 1000
+    with patch('proteus.interior_energetics.aragog._EnergyParameters', object):
+        written = _run_start_and_read_written_config(cfg, tmp_path)
 
     aragog = written.interior_energetics.aragog
+    assert aragog.phase_boundary_max_step_yr == pytest.approx(1000)
     assert aragog.phi_step_cap == 0.0
     assert aragog.temperature_step_cap == 0.0
     assert aragog.entropy_step_cap == 0.0
@@ -2187,6 +2245,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=0.2,  # Greater than psurf_thresh,
@@ -2195,6 +2254,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
             psurf_thresh=0.1,  # Less than p_top - INVALID
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2222,6 +2282,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=2.0,  # Greater than p_obs,
@@ -2230,6 +2291,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
             psurf_thresh=5.0,  # Valid: > p_top
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2255,6 +2317,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2263,6 +2326,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
             psurf_thresh=0.1,
             solve_energy=False,  # INVALID for skin surf_state
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
         ),
@@ -2289,11 +2353,13 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
         p_obs=0.02,
         agni=SimpleNamespace(
+            helium_table=False,
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=True,  # Requires rainout=True
@@ -2324,6 +2390,7 @@ def test_atmos_clim_agni_spectral_group_required():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group=None,
         spectral_bands='16',
         p_top=1e-5,
@@ -2332,6 +2399,7 @@ def test_atmos_clim_agni_spectral_group_required():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,
@@ -2357,6 +2425,7 @@ def test_atmos_clim_agni_spectral_bands_required():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands=None,
         p_top=1e-5,
@@ -2365,6 +2434,7 @@ def test_atmos_clim_agni_spectral_bands_required():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,
@@ -2389,6 +2459,7 @@ def test_atmos_clim_agni_valid_complete_config():
     instance = SimpleNamespace(
         module='agni',
         num_levels=50,
+        surf_level_density=1.0,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2397,6 +2468,7 @@ def test_atmos_clim_agni_valid_complete_config():
             psurf_thresh=0.1,
             solve_energy=True,
             latent_heat=False,
+            helium_table=False,
             rainout=True,
             chemistry='none',
             spectral_file=None,
@@ -2662,67 +2734,15 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
         zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0.2,  # INVALID (must be 0)
         ),
     )
     with pytest.raises(ValueError, match='mantle_mass_fraction.*must be 0'):
         valid_zalmoxis(instance, SimpleNamespace(), None)
 
-    # Discrimination: dropping mantle_mass_fraction to 0 takes the 2-layer
-    # path to the silent-accept branch. A regression that always raised on
-    # ice_layer_eos=None + Seager mantle (ignoring the actual fraction)
-    # would fail this second invocation.
+    # The same mantle with a fraction of 0 loads, so the fraction causes the refusal.
     instance.zalmoxis.mantle_mass_fraction = 0
     assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
-def test_struct_zalmoxis_three_layer_mass_constraint():
-    """Test valid_zalmoxis enforces core+mantle mass <= 75% for 3-layer model."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        core_frac=0.5,
-        core_frac_mode='mass',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos='Seager2007:H2O',
-            mantle_mass_fraction=0.3,  # 50%+30%=80% > 75% INVALID
-        ),
-    )
-    with pytest.raises(ValueError, match='must add up to <= 75%'):
-        valid_zalmoxis(instance, SimpleNamespace(), None)
-
-    # Discrimination: dropping mantle_mass_fraction to 0.2 (50%+20%=70%, just
-    # under the 75% cap) takes the 3-layer path to the silent-accept branch.
-    # A regression that swapped the inequality direction would fail this
-    # second invocation but pass the invalid configuration above silently.
-    instance.zalmoxis.mantle_mass_fraction = 0.2
-    assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
-def test_struct_zalmoxis_valid_configuration():
-    """Test valid_zalmoxis accepts valid Zalmoxis configuration."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
-            mantle_mass_fraction=0,
-        ),
-    )
-    result = valid_zalmoxis(instance, SimpleNamespace(), None)
-    assert result is None  # contract: validator returns None silently on the pass path
-    # Discriminating check: ice_layer_eos=None selects the 2-layer branch where
-    # mantle_mass_fraction=0 is the only valid combination.
-    assert instance.zalmoxis.mantle_mass_fraction == 0
 
 
 @pytest.mark.unit
@@ -2735,7 +2755,6 @@ def test_struct_zalmoxis_eos_format_missing_colon():
         zalmoxis=Zalmoxis(
             core_eos='iron_no_source',
             mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0,
         ),
     )
@@ -2752,30 +2771,6 @@ def test_struct_zalmoxis_eos_format_missing_colon():
 
 
 @pytest.mark.unit
-def test_struct_zalmoxis_ice_eos_format_missing_colon():
-    """Test valid_zalmoxis rejects ice_layer_eos with non-empty invalid format."""
-    from proteus.config._struct import valid_zalmoxis
-
-    instance = SimpleNamespace(
-        module='zalmoxis',
-        zalmoxis=Zalmoxis(
-            core_eos='Seager2007:iron',
-            mantle_eos='Seager2007:MgSiO3',
-            ice_layer_eos='H2O_bad_format',
-            mantle_mass_fraction=0,
-        ),
-    )
-    with pytest.raises(ValueError, match='ice_layer_eos'):
-        valid_zalmoxis(instance, SimpleNamespace(), None)
-
-    # Discrimination: ice_layer_eos=None must be accepted (the 2-layer model).
-    # A regression that required the colon format unconditionally (rather
-    # than only when the field is non-None) would fail this second call.
-    instance.zalmoxis.ice_layer_eos = None
-    assert valid_zalmoxis(instance, SimpleNamespace(), None) is None
-
-
-@pytest.mark.unit
 def test_struct_zalmoxis_tdep_allows_mantle_fraction():
     """WolfBower2018 T-dep EOS should allow mantle_mass_fraction > 0."""
     from proteus.config._struct import valid_zalmoxis
@@ -2785,7 +2780,6 @@ def test_struct_zalmoxis_tdep_allows_mantle_fraction():
         zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='WolfBower2018:MgSiO3',
-            ice_layer_eos=None,
             mantle_mass_fraction=0.675,
         ),
     )

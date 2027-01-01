@@ -8,11 +8,13 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+from aragog.solver.entropy_solver import EntropySolver
 from scipy import constants
 from scipy.integrate import cumulative_trapezoid, trapezoid
 
 from proteus.interior_energetics.aragog_core_impact import (
     core_call_heat,
+    lift_core_again,
     refit_core_at_reset,
     remelt_core_module,
 )
@@ -44,6 +46,9 @@ class _Budget:
 
 class _Solver(SimpleNamespace):
     """Solver stand-in: _cache_bc_constants rebuilds the budget from the params."""
+
+    structure_pressure_cmb = EntropySolver.structure_pressure_cmb
+    _solved_pressure_cmb = None
 
     def _cache_bc_constants(self):
         self.rebuilds += 1
@@ -115,6 +120,47 @@ def test_a_chain_of_remelts_keeps_the_first_start_and_the_last_lift():
     assert (pending['t_pre'], pending['t_new']) == (5091.0, pytest.approx(t2))
     assert t2 == pytest.approx(6300.0)
     assert pending['budget'] is first_budget
+
+
+@pytest.mark.physics_invariant
+def test_a_repeated_lift_starts_from_the_core_before_the_last_impact():
+    """The lift at the CMB pressure of a later structure solve replaces the first one: a core
+    that a too high pressure had lifted to 6300 K goes back to the 6089 K of the bottom cell at
+    the new one, never below its 5091 K before the impact. The solver starts from this value."""
+    solver, _, seen = _solver(6300.0)
+    calls = []
+    solver.set_initial_core_temperature = lambda t: calls.append(('T_core', t))
+    solver.set_initial_entropy = lambda s: calls.append(('S', s))
+    entropy = np.array([3123.4, 3200.0])
+    interior_o = SimpleNamespace(aragog_solver=solver, _last_entropy=entropy)
+    remelt_core_module(dict(STRUCT), interior_o, solver, 5091.0, 3123.4)
+    budget = interior_o._core_refit_pending['budget']
+    for t_basal, t_core in ((6089.0, 6089.0), (4900.0, 5091.0)):
+        solver.entropy_eos.temperature = lambda p, s, t=t_basal: (
+            seen.append((p, s)) or np.array([t])
+        )
+        lift_core_again(dict(STRUCT, P_cmb=1.2e11), interior_o)
+        assert calls == [('T_core', t_core), ('S', entropy)]
+        assert seen[-1] == (1.2e11, 3123.4)
+        pending = interior_o._core_refit_pending
+        assert (pending['t_pre'], pending['t_new']) == (5091.0, t_core)
+        assert pending['budget'] is budget
+        calls.clear()
+    # The core of a second impact is not colder after it than the 6100 K it had before it
+    remelt_core_module(dict(STRUCT), interior_o, solver, 6100.0, 3123.4)
+    lift_core_again(dict(STRUCT, P_cmb=1.2e11), interior_o)
+    assert calls == [('T_core', 6100.0), ('S', entropy)]
+    pending = interior_o._core_refit_pending
+    assert (pending['t_pre'], pending['t_new']) == (5091.0, 6100.0)
+
+
+def test_no_lift_is_repeated_without_a_pending_refit():
+    """A core without its own temperature, or one that is refitted already, stays as it is."""
+    interior_o = SimpleNamespace(aragog_solver=None, _core_refit_pending=None)
+    row = dict(STRUCT)
+    lift_core_again(row, interior_o)
+    assert vars(interior_o) == {'aragog_solver': None, '_core_refit_pending': None}
+    assert row == STRUCT
 
 
 @pytest.mark.parametrize('bad', ['core', 'basal'])
@@ -284,6 +330,9 @@ class _RealSolver(SimpleNamespace):
     """Solver stand-in that builds its budget as Aragog does: from the live params with
     the solver-only keys taken out, on its own CMB radius and pressure."""
 
+    structure_pressure_cmb = EntropySolver.structure_pressure_cmb
+    _solved_pressure_cmb = None
+
     def _cache_bc_constants(self):
         from aragog.core import build_core_module_budget
 
@@ -293,7 +342,7 @@ class _RealSolver(SimpleNamespace):
         self._core_module_budget = build_core_module_budget(
             params,
             r_cmb=float(self._r_basic_flat[0]),
-            p_cmb_fallback=float(self._P_basic_flat[0]),
+            p_cmb_fallback=self.structure_pressure_cmb,
         )
 
 
@@ -314,7 +363,7 @@ def _secular_capacity(rho_cen, length, r_cmb, linear=False, alpha=1.35e-5, c_p=8
 
 
 @pytest.mark.physics_invariant
-def test_a_real_refit_books_the_lift_the_next_call_measures():
+def test_a_real_refit_books_the_lift_the_next_call_measures(caplog):
     """With the real profile fit and budget, the full config parameter set and the
     pre- and post-impact structure of a 0.05 M_E giant impact: the reset refit books a lift
     and a refit term, and the next call measures their sum again as the jump of the heat
@@ -347,10 +396,16 @@ def test_a_real_refit_books_the_lift_the_next_call_measures():
     interior_o = SimpleNamespace(_core_t_end=5940.16)
     remelt_core_module(dict(STRUCT, P_cmb=1.057153e11), interior_o, solver, 5940.16, 3100.0)
     solver._r_basic_flat = np.array([3.508037e6, 3.6e6])
-    solver._P_basic_flat = np.array([1.057153e11, 1.0e11])
+    solver._solved_pressure_cmb = 1.057153e11  # only the mantle gains 1,000 bar
+    solver._P_basic_flat = np.array([solver._solved_pressure_cmb + 1.0e8, 1.0e11])  # Pa
     solver._cache_bc_constants()
     hf_row = dict(M_core=2.055439e24, P_center=3.608753e11)
-    refit_core_at_reset(hf_row, interior_o, solver)
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.aragog_core_impact'):
+        refit_core_at_reset(hf_row, interior_o, solver)
+    assert 'P_cmb 1.057153e+11 Pa' in caplog.text
+    profiles = solver._core_module_budget.profiles
+    assert profiles.p_cmb == pytest.approx(1.057153e11, rel=1e-15)
+    assert profiles.pressure(0.0) == pytest.approx(3.608753e11, rel=1e-6)
     lift, refit = interior_o._core_impact_booked
     solver._S0, solver._n_stag = np.array([3100.0, 0.0, 6124.36]), 1
     out = SimpleNamespace(step_dE_core_J=0.0, T_core=6100.0, dt_actual=0.0)

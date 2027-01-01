@@ -59,6 +59,10 @@ _DROP_PREFIXES = (
 # appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Moist convection of AGNI. Inert on a migrated config: convection_moist defaults
+        # to false, and convection_kstop is read only when it is true.
+        'atmos_clim.agni.convection_moist',
+        'atmos_clim.agni.convection_kstop',
         # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
         # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
         'interior_energetics.rheology_elastic_prf',
@@ -141,6 +145,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.aerosol_sigma_g',
         'atmos_clim.agni.grey_opacity_lw',
         'atmos_clim.agni.grey_opacity_sw',
+        'atmos_clim.agni.helium_table',
         'atmos_clim.agni.hydrograv_constg',
         'atmos_clim.agni.hydrograv_hilldr',
         'atmos_clim.agni.hydrograv_maxdr',
@@ -152,6 +157,10 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.load_all_opacities',
         # Not neutral for the fluxes: a migrated config runs with the gas continuum on.
         'atmos_clim.continua',
+        # The default 1.0 spaces the levels evenly, as 2.0 did.
+        'atmos_clim.surf_level_density',
+        # Read only with surface_d = 'convection', which no v2 config names.
+        'atmos_clim.surface_convection_coefficient',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
@@ -227,6 +236,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.core_module.adiabat_exponent',
         'interior_energetics.aragog.core_module.adiabat_mode',
         'interior_energetics.aragog.core_module.adiabat_pressure_shift',
+        # On by default: rows while the lowest mantle cell freezes; 0 switches them off.
+        'interior_energetics.aragog.cmb_transition_levels',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',
@@ -243,6 +254,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.core_module.melting_curve',
         'interior_energetics.aragog.core_module.q_radio',
         'interior_energetics.aragog.core_module.ra_crit_cmb',
+        'interior_energetics.aragog.core_module.solid_creep',
+        'interior_energetics.aragog.core_module.solid_viscosity',
         'interior_energetics.aragog.core_module.stratification',
         'interior_energetics.aragog.core_module.t_m0',
         'interior_energetics.aragog.core_module.t_m1',
@@ -254,13 +267,27 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.lid_delta_on',
         'interior_energetics.aragog.phase_boundary_entropy_margin',
         'interior_energetics.aragog.phase_boundary_cap',
+        'interior_energetics.aragog.phase_boundary_max_step_yr',
         'interior_energetics.aragog.phase_smoothing',
         'interior_energetics.aragog.phi_step_cap',
         'interior_energetics.aragog.scalar_gravity_override',
         'interior_energetics.aragog.separation_buoyancy',
+        # Off by default, so a migrated config keeps the flux from the cell means.
+        'interior_energetics.aragog.separation_subcell',
+        # 2.0 used latent_heat_of_fusion (4 MJ/kg) at every melt fraction. The default 'phase'
+        # comes nearer to it (4.2 to 5.3 MJ/kg with PALEOS) than 'interval' (6.2 to 6.8 MJ/kg).
+        'interior_energetics.aragog.separation_heat',
         'interior_energetics.aragog.rheology.enabled',
         # Read only with the rheology on, which a migrated config keeps off.
+        'interior_energetics.aragog.rheology.activation_energy',
+        'interior_energetics.aragog.rheology.activation_volume',
+        'interior_energetics.aragog.rheology.activation_volume_decay_pressure',
+        'interior_energetics.aragog.rheology.c_theta',
         'interior_energetics.aragog.rheology.mlt_bottom_slope',
+        'interior_energetics.aragog.rheology.g_homologous',
+        'interior_energetics.aragog.rheology.t_sol_0',
+        'interior_energetics.aragog.rheology.arrhenius_t_ref',
+        'interior_energetics.aragog.rheology.s_top_inf',
         'interior_energetics.aragog.separation_viscosity',
         'interior_energetics.aragog.solver_method',
         'interior_energetics.aragog.temperature_step_cap',
@@ -310,6 +337,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.latent_heat_of_fusion',
         'interior_energetics.melt_cond',
         'interior_energetics.melt_log10visc',
+        'interior_energetics.melt_viscosity',
         'interior_energetics.num_tolerance',
         'interior_energetics.param_utbl',
         'interior_energetics.param_utbl_const',
@@ -328,14 +356,24 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.spider.tolerance_rel',
         'interior_energetics.spider.tolerance_struct',
         'interior_energetics.surface_bc_mode',
+        # Default 'held' takes the flux of the last solve over the whole step, as 2.0 does.
+        'interior_energetics.surface_flux_law',
         'interior_energetics.write_flux_diagnostics',
+        # Entropy of bridgmanite and melt of the PALEOS tables: 2.0 reads no PALEOS table, so
+        # a migrated config has no earlier value to keep.
+        'interior_struct.zalmoxis.brg_entropy',
         'interior_struct.zalmoxis.dry_mantle',
         'interior_struct.zalmoxis.equilibrate_init',
         'interior_struct.zalmoxis.equilibrate_max_iter',
         'interior_struct.zalmoxis.equilibrate_tol',
+        # The default 'last_solve' keeps the mantle pressures of the last solve, as 2.0 did.
+        'interior_struct.zalmoxis.gas_pressure',
         'interior_struct.zalmoxis.global_miscibility',
+        'interior_struct.zalmoxis.liquidus_curve',
         'interior_struct.zalmoxis.lookup_nP',
         'interior_struct.zalmoxis.lookup_nS',
+        'interior_struct.zalmoxis.mantle_melting_curve',
+        'interior_struct.zalmoxis.melt_heat',
         'interior_struct.zalmoxis.miscibility_max_iter',
         'interior_struct.zalmoxis.miscibility_tol',
         'interior_struct.zalmoxis.mushy_zone_factor',
@@ -476,9 +514,11 @@ _REVIEWED_NEUTRAL = frozenset(
         'outgas.calliope.include_Kr',
         'outgas.calliope.include_Ne',
         'outgas.calliope.include_Xe',
+        'outgas.calliope.melt_oxygen',
         'outgas.calliope.nguess',
         'outgas.calliope.nsolve',
         'outgas.calliope.p_guess_max',
+        'outgas.calliope.solubility_H2',
         'outgas.h2_binodal',
         'outgas.lavatmos.P_melt',
         'outgas.lavatmos.T_min',
@@ -672,6 +712,7 @@ def test_new_field_classified():
         f'new (unclassified): {sorted((pm - overridden) - _REVIEWED_NEUTRAL)}; '
         f'stale allowlist entries: {sorted(_REVIEWED_NEUTRAL - (pm - overridden))}'
     )
+    assert v3_defaults['atmos_clim.agni.helium_table'] is False
     # The known behaviour-changing new fields are pinned, not neutral.
     assert 'interior_energetics.kappah_floor' in overridden
     assert 'params.dt.maximum_rel' in overridden
@@ -1355,6 +1396,15 @@ def test_agni_solver_keeps_its_2_0_jacobian_and_linesearch_when_migrated():
     v2['atmos_clim']['agni'] = {**v2['atmos_clim'].get('agni', {}), 'ls_default': 1}
     flat_explicit, _ = _translate(v2)
     assert flat_explicit['atmos_clim.agni.ls_default'] == 1
+
+
+def test_a_migrated_config_keeps_the_gas_mass_of_a_flat_layer():
+    """2.0 took a flat layer for the gas mass above the ground. The 3.4 default takes the
+    shell of the AGNI column, so a migrated config pins it off."""
+    v3_defaults, _ = _v3()
+    assert v3_defaults['outgas.spherical_mass'] is True
+    flat, _ = _translate(_minimal_spider_v2())
+    assert flat['outgas.spherical_mass'] is False
 
 
 def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():

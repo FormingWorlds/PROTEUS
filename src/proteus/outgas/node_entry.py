@@ -176,7 +176,7 @@ def _drain_piece(out, active, piece, stores, mesh, phase_start, params):
             params.grain_size,
             delta_rho[index],
             mesh.gravity[index],
-            params.melt_visc,
+            params.melt_visc[index],
             buoyancy=params.buoyancy,
         )
 

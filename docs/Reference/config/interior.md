@@ -26,15 +26,15 @@ with an equation of state (EOS).
 | `module` | str or none | `"zalmoxis"` | Module for solving the planet's interior structure. Choices: `none`, `"dummy"`, `"spider"`, `"zalmoxis"`. |
 | `core_density` | float or str | `"self"` | Density of the planet's core \[kg m-3\]. Set to 'self' for a value derived by the structure module (not available with module = 'spider'). With module = 'dummy' the core density follows from M_core and R_core, a numeric value is not applied, and the Aragog solver takes the same value. |
 | `core_heatcap` | float or str | `"self"` | Specific heat capacity of the planet's core \[J kg-1 K-1\]. 'self' takes 450 J kg-1 K-1 (not available with module = 'spider'). |
-| `melting_dir` | str or none | `none` | Melting curve name in FWL_DATA. Required for the SPIDER structure module and for any run without a PALEOS table set; not read with module = 'zalmoxis' and a single PALEOS mantle EOS. With module = 'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set. |
+| `melting_dir` | str or none | `none` | Melting curve name in FWL_DATA. Required for the SPIDER structure module and for any run without a PALEOS table set; not read with module = 'zalmoxis' and a single PALEOS mantle EOS. With module = 'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set. A run stops with MeltingCurveRangeError when the mantle reaches a pressure outside the valid range of the set (Reference, Melting curves). |
 | `eos_dir` | str or none | `none` | EOS folder name in FWL_DATA, for the SPIDER structure module. |
 <!-- END GENERATED: config-table [interior_struct] -->
 
 ### Zalmoxis `[interior_struct.zalmoxis]`
 
 Zalmoxis solves the full hydrostatic structure with tabulated EOS (PALEOS,
-Chabrier, or Seager et al. (2007)[^cite-seager2007]). It supports 2-layer (core + mantle) and 3-layer
-(core + mantle + ice/water) models. The `newton_*` parameters apply when
+Chabrier, or Seager et al. (2007)[^cite-seager2007]). The planet has 2 layers, a core and a mantle:
+a configuration with an ice layer (`ice_layer_eos` other than `"none"`) does not load. The `newton_*` parameters apply when
 `outer_solver = "newton"`; the `update_*` and `mesh_*` parameters control
 the structure update triggers (Zalmoxis structure updates are expensive and
 decoupled from the main coupling loop); the `miscibility_*` parameters
@@ -47,11 +47,15 @@ belong to the experimental binodal-aware mode.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `core_eos` | str | `"PALEOS:iron"` | EOS for the core layer. Format: "<source>:<material>". Tabulated: "PALEOS:iron" (default), "Seager2007:iron". Analytic: "Analytic:iron", "Analytic:MgFeSiO3", etc. |
-| `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. |
-| `ice_layer_eos` | str or none | `none` | EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O". |
+| `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. With module = "zalmoxis" and dry_mantle = false it must be 1 component of MgSiO3: PROTEUS dissolves the volatiles in no other silicate, and a mixture keeps its own fractions, so the structure would not hold the volatiles. |
+| `ice_layer_eos` | str or none | `none` | Must be 'none': PROTEUS has no model for an ice or water layer. A run normally starts with a molten planet, and the energetics and the outgassing would treat the ice as rock. |
 | `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
-| `mantle_mass_fraction` | float | `0` | Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers. Must be >= 0 and < 1. |
-| `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. |
+| `brg_entropy` | str | `"debye893"` | Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which agrees with the measured entropy and with the Clausius-Clapeyron heat of melting at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'`` for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at 12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy it was started with, and logs a warning when this field differs. A run that needs ``'debye893'`` stops when the installed Zalmoxis has no ``zalmoxis.eos.paleos_overlay``. Choices: `"debye893"`, `"paleos"`. |
+| `melt_heat` | str | `"paleos"` | Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to 4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there), and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super`` above the end of the melt table stops the run; with ``'paleos'`` the start takes the largest possible superheat. A resumed run keeps the melt it was started with, as for ``brg_entropy``. The elastic moduli for the tides come from the PALEOS melt with both values. Choices: `"paleos"`, `"twostate"`. |
+| `liquidus_curve` | str | `"flat"` | Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit that does not fall with pressure, although the entropy of the melt falls above about 145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1 Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step when the mantle starts to freeze. A resumed run keeps the form it was started with, and logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has this option, and a run stops without it. Choices: `"flat"`, `"exact"`. |
+| `mantle_melting_curve` | str | `"paleos"` | Liquidus temperature of the MgSiO3 mantle; the solidus is ``mushy_zone_factor`` times it. ``'paleos'`` is the published liquidus of Belonoshko et al. (2005) below 2.55 GPa and Fei et al. (2021) above. ``'equilibrium'`` has equal Gibbs energies of the solid and the melt of the tables from 21.6 GPa up to the published liquidus at 150 GPa, is a fit to measured melting points below, lies up to 942 K lower and equals ``'paleos'`` above 150 GPa. It needs ``interior_struct.module = 'zalmoxis'``, ``melt_heat = 'twostate'``, ``mantle_eos = 'PALEOS-2phase:MgSiO3'``, ``brg_entropy = 'debye893'`` and ``liquidus_curve = 'exact'``; the start stops without them. A resume stops when this field differs from the curve of the run. Choices: `"paleos"`, `"equilibrium"`. |
+| `mantle_mass_fraction` | float | `0` | Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where a value above 0 loads but changes nothing: the mantle is always the rest of the interior mass above the core (core_frac). Must be >= 0 and < 1. |
+| `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. A wet mantle needs a mantle_eos of 1 component, MgSiO3. |
 
 **Grid and solver**
 
@@ -81,12 +85,13 @@ belong to the experimental binodal-aware mode.
 |---|---|---|---|
 | `update_dphi_abs` | float | `0.05` | Re-solve the structure when the global melt fraction changes by this absolute amount since the last solve. Must be > 0 and < 1. |
 | `update_dtmagma_frac` | float | `0.05` | Re-solve the structure when T_magma changes by this fraction. Must be > 0 and < 1. |
-| `update_dw_comp_abs` | float | `0.05` | Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount. A species counts only when its mass fraction at the last update was above 1e-6. Must be > 0 and < 1. |
+| `update_dw_comp_abs` | float | `0.05` | Re-solve when the relative dissolved-volatile (H2O or H2) mantle mass fraction changes by this amount. A species counts only when its mass fraction at the last update was above 1e-6. H2 does not count with outgas.module = 'calliope' and dry_mantle = true, where the structure does not depend on it. Must be > 0 and < 1. |
 | `update_interval` | float | `1000000000.0` | Maximum time between structure updates \[yr\]. 0 switches off every routine update, including those that a change of melt fraction, temperature or composition triggers. Must be >= 0. |
 | `update_min_interval` | float | `0` | Minimum time between structure updates \[yr\]; prevents thrashing. Every trigger waits for it, the recovery of `update_stale_ceiling` included. Only mesh convergence skips it: the extra re-solves, spaced by `mesh_convergence_interval`, that follow an update whose mesh shift was limited to `mesh_max_shift`. Must be >= 0. |
 | `update_stale_ceiling` | float | `25000.0` | Recovery after a failed re-solve \[yr\]: if no other trigger fires, a new re-solve starts once this time has passed since the last attempt. The other triggers can start one sooner, after `update_min_interval`. On resume the last attempt before the stop counts, as the helpfile row stores it. Has an effect only if smaller than `update_interval`, and only while the last re-solve has failed; 0 disables. Must be >= 0. |
 | `mesh_max_shift` | float | `0.05` | Maximum fractional radius shift per structure update. Must be > 0 and < 1. |
 | `mesh_convergence_interval` | float | `10.0` | Convergence relaxation time after a mesh update \[yr\]. Must be > 0. |
+| `gas_pressure` | str | `"last_solve"` | Pressure of the mantle between two structure solves, with Aragog. With ``'last_solve'`` the mantle keeps the pressures of the last solve, so a surface pressure that changes acts on it at the next solve. With ``'follow'`` each mantle pressure changes with the surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the masses, the radii and a ``core_module`` core keep the values of the solve. ``'follow'`` needs ``interior_struct.module = 'zalmoxis'``, ``interior_energetics.module = 'aragog'`` and ``interior_energetics.const_properties = false``. A resume that changes the recorded value is refused unless ``interior_energetics.aragog.allow_resume_law_change`` is true. Choices: `"last_solve"`, `"follow"`. |
 
 **Initialisation**
 
@@ -100,8 +105,8 @@ belong to the experimental binodal-aware mode.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `lookup_nP` | int | `1350` | Number of pressure points in SPIDER P-S tables generated from PALEOS. Must be >= 100. |
-| `lookup_nS` | int | `280` | Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table these points cover temperatures from 300 K up. Below them it has as many more points, at the same entropy step, as fit above the lowest temperature of the PALEOS solid table: 100 K in the PALEOS file, 300 K (no more points) with a PALEOS-API mantle. Must be >= 50. |
+| `lookup_nP` | int | `1350` | Number of pressure points in the pressure-entropy (P-S) tables that Zalmoxis builds from PALEOS for Aragog and SPIDER. Must be >= 100. |
+| `lookup_nS` | int | `280` | Number of entropy points in the pressure-entropy (P-S) tables that Zalmoxis builds from PALEOS for Aragog and SPIDER. In the solid table they cover the states from 300 K up. Zalmoxis adds points of the same entropy step for the colder states of the PALEOS solid table (v2 starts at 100 K), so that table has more entropy points than this number. Must be >= 50. |
 
 **Miscibility** (experimental, not production-ready)
 
@@ -122,7 +127,6 @@ With `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, CALLIOPE an
 Each structure solve at `Time = 0` computes the core mass from the inventories of its row, and the core mass is set when the init stage ends, from the inventories of that row.
 From then on the core mass is kept, and the mantle is the rest of the target: mass that escapes, that an impact strips, that desiccation removes or that leaves the mantle moves nothing across the core-mantle boundary.
 A giant impact adds `core_frac` of the impactor rock to the core mass: the impactor is taken to have the core fraction `core_frac`, and its core to merge with the core of the planet in full.
-With an ice layer the mantle is `zalmoxis.mantle_mass_fraction` of the target and the ice layer is the rest; the run stops with an error when the core and mantle fractions leave no ice layer.
 
 The helpfile column `M_core_target` holds this mass.
 The structure takes a changed core mass at its next solve, so a run with no structure update after the init stage keeps the core of its last solve.
@@ -134,13 +138,14 @@ This core mass depends on the oxygen inventory of that row, so it differs with t
 
 With `dry_mantle = false` the structure target holds the dissolved inventory, which `M_ele` also counts.
 The helpfile column `M_dissolved_target` is the dissolved mass inside the target of the last accepted solve, and 0 with `dry_mantle = true`.
+It is less the oxygen that the silicate gave up for dissolved sulfur and nitrogen (`O_kg_from_silicate`), so it can be below 0 in a melt that holds nitride and little else.
 `M_planet` is `M_int - M_dissolved_target + M_ele`, so the dissolved inventory counts once.
 Between solves `M_int` is the interior module's integral of the last solved structure, so the value of that solve is taken off even while outgassing moves volatiles between the melt and the atmosphere.
 A run that resumes from a helpfile without `M_dissolved_target`, or with 0 in it, sets it from the inventories of its last row and logs a warning.
 
 **The core mass that Zalmoxis returns**
 
-Zalmoxis writes 2 core masses, and each accepted solve sets both to the same value:
+Zalmoxis writes 2 core masses:
 
 - `M_core_solve`: the core mass of the last accepted solve. A helpfile without it resumes with this column at 0.
 - `M_core`: the mass inside `R_core`.
@@ -149,14 +154,19 @@ An accepted solve gives an `M_core_solve` equal to `M_core_target` to round-off,
 The end of the init stage sets `M_core_target` from the kept inventories of that row, so from there to the next accepted re-solve `M_core_solve` and `M_core_target` differ by `core_frac` times the change of those inventories since the last solve.
 A rejected re-solve keeps `M_core_solve` and `M_core` of the last accepted solve and leaves `M_core_target` unchanged.
 
-In the Zalmoxis output, the core-mantle boundary (`R_core`, `P_cmb`) is at the radius where the enclosed mass reaches the core mass.
-This radius can lie between 2 nodes of the radial grid.
-The silicate between it and the next node above counts in the mantle, so `M_core` holds no silicate.
-`core_density` is `M_core` divided by the volume inside `R_core`.
+Zalmoxis puts the core-mantle boundary of its output (`R_core`, `P_cmb`) at the first grid node at or above `M_core_solve`.
+So `M_core` is larger than `M_core_solve` by at most the mass of the shell below that node.
+For a planet of 1 Earth mass with `core_frac = 0.325` and the default `zalmoxis.num_levels = 150`, that shell holds about 1.6 % of the core mass.
+The measured range of `M_core` in runs of that planet is 0.1 to 1.5 % above `M_core_target`.
 
-With `interior_energetics.aragog.core_bc = "core_module"`, the core module keeps the `M_core` of its first setup and fits its core profile to that mass after each routine structure update.
-A re-solve with another `M_core_target` then gives an `M_core` that differs from the mass of the core module.
-After a giant impact, the core module takes the new `M_core` and fits its profile to it.
+`core_density` is `M_core` divided by the volume inside `R_core`.
+The silicate in that shell, between the mass `M_core_solve` and the radius `R_core`, counts in `M_core` and not in the mantle.
+At a high core fraction it is a large part of the mantle.
+When it is more than 5 % of the mantle mass above `R_core`, the solve logs a warning with that share.
+In the PROTEUS grid case with `core_frac = 0.95`, 0.7 Earth masses and 150 levels, solved at a mass tolerance of $10^{-6}$ (the stored reference `tests/data/grid_start_up_reference.json` of Zalmoxis), it is 0.36 % of the core mass but 7.4 % of the mantle mass above `R_core` in the first solve, and 0.31 % and 6.4 % in the re-solve.
+
+With `interior_energetics.aragog.core_bc = "core_module"`, the core module keeps the `M_core` of its first setup and fits its core profile to that mass after each structure update.
+A re-solve that moves the boundary node then gives an `M_core` that differs from the mass of the core module.
 The default `core_bc = "energy_balance"` does not use this mass.
 
 **How the PALEOS mantle EOS is applied**
@@ -171,7 +181,7 @@ The derived solidus is therefore a constant depression of the PALEOS liquidus, n
 The melt fraction then follows from the lever rule between this solidus and liquidus.
 
 With `mantle_eos = "PALEOS-2phase:MgSiO3"`, the SPIDER/Aragog entropy tables use the separate solid and liquid PALEOS tables, which supply the latent-heat entropy gap across the melting curve directly rather than through a single interpolated unified table.
-Their phase boundaries follow the same construction as the unified case: the liquidus is the analytic PALEOS curve, and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor`.
+Their phase boundaries follow the same construction as the unified case: the liquidus is the curve that `mantle_melting_curve` selects, by default the analytic PALEOS curve, and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor`.
 
 A run with a PALEOS EOS requires the table of each PALEOS layer, with the MgSiO$_3$ unified table only when a layer is `PALEOS:MgSiO3`. A mantle with a PALEOS component also requires the MgSiO$_3$ two-phase solid and liquid pair: the high-resolution pair for `PALEOS-2phase:MgSiO3-highres`, and the PALEOS-API cache for the PALEOS-API family.
 When one is missing, the run stops before the first solve with an error that names each missing file and the command that fetches them, `proteus get interiordata --config-path <config.toml>`; it does not fall back to another table set.
@@ -179,6 +189,7 @@ With `dry_mantle = false` it also requires the tables of the dissolved volatiles
 A resumed SPIDER run that keeps its pressure-entropy tables needs only the tables of its layers. With `temperature_mode = "liquidus_super"` it also needs the two-phase pair that its anchor reads. An Aragog resume always needs the two-phase pair, which it reads when the mesh changes.
 A mixture mantle (a `+` in `mantle_eos`) takes its melting curves, in the structure and in the energetics, and its SPIDER or Aragog tables from its MgSiO$_3$ component: with `PALEOS:MgSiO3` it gets exactly the curves and tables of a `PALEOS:MgSiO3` mantle, and with `WolfBower2018:MgSiO3` the `eos_dir` P-S tables (by default those of Wolf & Bower (2018)[^cite-wolf2018]) and the `melting_dir` curves. The other components enter only the structure density.
 A PALEOS mantle with no MgSiO$_3$ component (for example `mantle_eos = "PALEOS:H2O"`, `"PALEOS:iron"`, or a mixture of the two) uses the density of its own material in the structure, while the PALEOS MgSiO$_3$ melting curves and the two-phase MgSiO$_3$ tables of its PALEOS family stand in for the energetics.
+Such a mantle must be dry: with the Zalmoxis structure and `dry_mantle = false`, a configuration loads only when each component of `mantle_eos` is MgSiO$_3$. The volatiles dissolve in molten silicate, and PROTEUS supports a wet mantle for no other silicate.
 With SPIDER or Aragog, the energetics must follow a PALEOS, `WolfBower2018` or `RTPress100TPa` EOS; a mantle whose energetics would follow a Seager2007, Chabrier or analytic EOS is rejected when the configuration loads.
 `temperature_mode = "liquidus_super"` solves the initial adiabat on the MgSiO$_3$ two-phase tables for every mantle, so those tables are required at the start of the run.
 The run logs one warning that names the cases that apply at the start of each run segment, so a resumed run logs it again.
@@ -193,7 +204,11 @@ The run logs one warning that names the cases that apply at the start of each ru
     They are generated from the same PALEOS EOS but on different grids, so for exact reproducibility record which set a run used (the shipped tables resolve through the Zalmoxis material registry; the fetched tables land under `FWL_DATA`).
 
 !!! note "The wet mantle carries dissolved water only"
-    With `dry_mantle = false` and the production outgassing module (CALLIOPE), the only species blended into the mantle density is H2O. This is the intersection of the two sides of the coupling, not an arbitrary restriction: a species needs both a dissolved mass from the outgassing chemistry and an EOS table in the structure solver, and under CALLIOPE H2O is the only species with both. CALLIOPE also dissolves CO2, CO, CH4, N2, and S2, but these have no structure-side EOS mapping. Their dissolved mass stays inside the interior mass target, and because the silicate blend fraction is defined as the remainder `1 - w_H2O`, those kilograms are packed at silicate density: the mass budget stays exact while the compressibility of these species is misrepresented. The radius error scales as the species' dissolved mass fraction times its density contrast against silicate, negligible at typical inventories. If a composition ever pushes an unmapped species to percent-level dissolved mass fractions, the fix is an EOS mapping for it, not a bookkeeping change. H2 has an EOS mapping (`Chabrier:H`) but no solubility law in CALLIOPE; a dissolved H2 mass can arise from the atmodeller outgassing module (its H2 solubility law), from the H2-silicate binodal partitioning (`outgas.h2_binodal`), or from the radial miscibility solve (`interior_struct.zalmoxis.global_miscibility`). The last two are rejected at config load until that physics is production ready, and the atmodeller wet combination has not been through the wet-path conservation verification. Every verified configuration therefore exercises the wet path with water alone, which is exactly the case covered by the dissolved-water conservation verification. Whoever lifts either gate or runs atmodeller wet must extend the wet-path verification to H2 first: the per-shell binodal suppression removes dissolved H2 from the structure without returning it to the atmosphere, so water-grade mass closure does not carry over.
+    With `dry_mantle = false` and the production outgassing module (CALLIOPE), the only species blended into the mantle density is H2O. This is the intersection of the two sides of the coupling, not an arbitrary restriction: a species needs both a dissolved mass from the outgassing chemistry and an EOS table in the structure solver, and under CALLIOPE with its default laws H2O is the only species with both. CALLIOPE also dissolves CO2, CO, CH4, N2, and S2, but these have no structure-side EOS mapping. Their dissolved mass stays inside the interior mass target, and because the silicate blend fraction is defined as the remainder `1 - w_H2O`, those kilograms are packed at silicate density: the mass budget stays exact while the compressibility of these species is misrepresented. The radius error scales as the species' dissolved mass fraction times its density contrast against silicate, negligible at typical inventories. If a composition ever pushes an unmapped species to percent-level dissolved mass fractions, the fix is an EOS mapping for it, not a bookkeeping change.
+
+    **H2 with CALLIOPE.** The laws of [`outgas.calliope.solubility_H2`](escape_outgas.md#calliope-outgascalliope) dissolve H2, and H2 has an EOS mapping (`Chabrier:H`). It still stays out of the density: the mixing rule of Zalmoxis removes part of the dissolved H2 with a second miscibility model and does not return it to the atmosphere. The H2 counts at silicate density, so the radius is too small by about 1 % for 0.3 wt% of H2 in the melt of an Earth-mass planet, and the config logs a warning.
+
+    **Other paths.** The H2 that atmodeller dissolves does go into the density with that mixing rule; the mass conservation of this combination is not verified. Two further paths to dissolved H2, the binodal partitioning (`outgas.h2_binodal`) and the radial miscibility solve (`interior_struct.zalmoxis.global_miscibility`), are rejected at config load.
 
 **P-S entropy lookup tables**
 
@@ -204,30 +219,36 @@ under its output `data/` directory. Set the `PROTEUS_PS_CACHE_DIR`
 environment variable to an absolute path to instead share one derived copy
 across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
-and the Zalmoxis table generator, so a run reuses the cache only when every one
-of those matches and different equations of state never collide. The generator
-identity is the Zalmoxis version plus a digest of four source files,
+the bridgmanite entropy (`brg_entropy`), the melt (`melt_heat`, named only when it is not
+`"paleos"`), the exact liquidus where it is chosen (`liquidus_curve`), the melting curve
+(`mantle_melting_curve`, named only when it is not `"paleos"`) and the Zalmoxis
+table generator, so a
+run reuses the cache only when every one of those matches, and tables of
+different equations of state, entropies, melts, liquidus forms or melting curves never share a folder. The generator
+identity is the Zalmoxis version plus a digest of the source files
 `zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
-`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new
-version or an edit to one of these files starts a new subdirectory. The digest
-does not cover other Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
+`zalmoxis/eos/paleos_overlay.py`, `zalmoxis/eos/melt_overlay.py` and
+`zalmoxis/eos/mantle_melting_curve.py`, as far as the installed Zalmoxis has them; a new version or an
+edit to one of these files starts a new subdirectory. The digest does not cover other
+Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A
-resumed run (`proteus start -r -c <config.toml>`) keeps the energetics P-S tables it already
+resumed run (`proteus start -r`) keeps the energetics P-S tables it already
 uses, in its own `data/` directory or in the shared cache, whatever differs from
 the current settings, including a changed mantle EOS or a new table generator,
 unless they were built for another planet mass (another `P_max`, after an impact
-or on a walk-back past one); those are replaced by the tables of the current mass.
-PROTEUS compares the kept tables with the current settings at 2 places: at the
-start of a resume with an accretion module, and after a structure solve that a
-change of the dissolved water or hydrogen started. The first comparison logs one
-warning that names the difference, or the reason the current key is not checked
-(for example a PALEOS-API mantle EOS, which is not resolved on resume, or a
-mantle EOS that is no longer PALEOS). A resume that reaches neither place logs no
-warning. The structure solve uses the current melting curves. If the table folder
-is incomplete (no completion marker with both phase-boundary files), PROTEUS logs
-a warning at the same 2 places and continues on the tables of the current key,
-which it builds if they are absent. A resumed Aragog run that finds no table
-folder, neither its own nor the shared one, stops in its first interior step. Sharing tables is the mitigation for the
+or on a walk-back past one); those are replaced by the tables of the current mass. With the equilibrium melting curve a
+resume also [stops](../../How-to/usage_running.md#entropy-tables-on-resume) when the configuration
+names another curve or the tables do not follow it.
+The first time a process reads them, it logs one warning that names the
+difference, or the reason the current key is not checked (for example a
+PALEOS-API mantle EOS, which is not resolved on resume, or a mantle EOS that is
+no longer PALEOS). The structure solve uses the current melting curves. A
+resumed run keeps only a complete set: a readable `.cache_info.txt`, both phase
+boundaries, the 10 property tables and both validity masks. Without one it logs
+a warning with the reason and continues on the tables of the current key, which
+it builds if they are absent (see [Entropy tables on resume](../../How-to/usage_running.md#entropy-tables-on-resume)).
+On a file system without file locks, let 1 job build the shared tables before
+other jobs with the same key start. Sharing tables is the mitigation for the
 per-run disk duplication that a grid or batch of same-EOS runs would
 otherwise incur, since all such runs then read one shared copy. The cache
 directory is not size-limited or auto-pruned; it grows with the number of
@@ -257,7 +278,8 @@ controlled parity tests.
 | `num_tolerance` | float or int | `-1.0` | Deprecated alias for rtol; emits a DeprecationWarning when set. |
 | `atol` | float | `1e-10` | Absolute numerical tolerance for the interior ODE solver. SPIDER: -ts_sundials_atol (scaled by atol_sf at runtime). Aragog uses \[interior_energetics.aragog\].atol_temperature_equivalent instead because its state variable is entropy, not temperature, and a direct entropy-scale atol would be unintuitive to tune. Must be > 0. |
 | `flux_guess` | float | `-1` | Initial heat flux guess \[W m-2\]. When < 0 (default), computed automatically as sigma * T_magma^4. Set to a positive value to prescribe a specific initial flux. Set to 0 for zero initial flux. |
-| `surface_bc_mode` | str | `"flux"` | Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true. Choices: `"flux"`, `"grey_body"`. |
+| `surface_bc_mode` | str | `"flux"` | Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d = 'convection'. Choices: `"flux"`, `"grey_body"`. |
+| `surface_flux_law` | str | `"held"` | Heat loss at the top of the mantle inside an Aragog step. 'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope * (T - F_atm_T_magma) \[W m-2\], with T the magma temperature at each moment of the step, F_atm_slope \[W m-2 K-1\] the slope of the converged AGNI column and F_atm_T_magma \[K\] the T_magma it was solved for. A step ends after a change of 100 K, or of less where the line reaches zero within 333 K; a change of 5 K is always free. 'follow' needs module = 'aragog' with surface_bc_mode = 'flux', const_properties = false, aragog.solver_method = 'cvode', aragog.core_bc = 'quasi_steady', 'energy_balance' or 'core_module' and aragog.lid_mush_base = false; atmos_clim.module = 'agni' with surf_state = 'skin' and surface_d other than 'saturation'; planet.prevent_warming = false. See docs/Explanations/surface_heat_loss.md. Choices: `"held"`, `"follow"`. |
 
 **Transport physics**
 
@@ -310,8 +332,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `param_utbl` | bool | `false` | Enable the ultra-thin boundary layer parameterisation. |
-| `param_utbl_const` | float | `1e-07` | Ultra-thin boundary layer scaling constant \[K-1\]. Must be > 0. |
+| `param_utbl` | bool | `false` | Take the drop over the ultra-thin boundary layer inside the interior model: T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both. |
+| `param_utbl_const` | float | `1e-07` | Coefficient of T_surf^3 \[K\] in the drop over the ultra-thin boundary layer \[K-2\]. Must be > 0. |
 
 **Hydrostatic EOS (Adams-Williamson)**
 
@@ -325,7 +347,8 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `melt_log10visc` | float | `2.0` | log10 viscosity of molten silicate \[Pa s\]. Matches SPIDER -melt_log10visc (2.0 = 1e2 Pa s). |
+| `melt_viscosity` | str | `"constant"` | Viscosity of molten silicate: 'constant' takes melt_log10visc everywhere, 'mgsio3' a law in temperature and pressure for liquid MgSiO3. The law acts in the mantle, in the boundary layer above the core (aragog.core_bc = 'core_module'), in the surface layer (atmos_clim.surface_d = 'convection', at the magma temperature), in the drainage of the trapped volatiles and in the tides. With the dummy interior it acts in the surface layer only. SPIDER, the boundary interior and Aragog with const_properties = true refuse it. Choices: `"constant"`, `"mgsio3"`. |
+| `melt_log10visc` | float | `2.0` | log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s), used with melt_viscosity = 'constant'. Matches SPIDER -melt_log10visc. Sets the skin thickness as well with atmos_clim.surface_d = 'convection'. Must be >= -6 and <= 30. |
 | `solid_log10visc` | float | `22.0` | log10 viscosity of solid silicate \[Pa s\]. Matches SPIDER -solid_log10visc (22.0 = 1e22 Pa s). Shared by SPIDER and Aragog so both apply the same solid-phase rheology; a mis-set value diverges both solvers' solid-phase rheology by the same factor. |
 | `melt_cond` | float | `4.0` | Thermal conductivity of molten silicate \[W/m/K\]. Matches SPIDER -melt_cond. Must be > 0. |
 | `solid_cond` | float | `4.0` | Thermal conductivity of solid silicate \[W/m/K\]. Matches SPIDER -solid_cond. Must be > 0. |
@@ -382,8 +405,10 @@ Jacobians for robust convergence.
 | `core_bc` | str | `"energy_balance"` | Core-mantle boundary condition mode. Default 'energy_balance'. Valid values: - 'quasi_steady': alpha-factor heat-flux partition; gives about -19% T_core offset vs SPIDER. - 'energy_balance': SPIDER bit-parity BC with dSdr_cmb as a new state variable (mirrors SPIDER bc.c:76-131). - 'gradient': gradient-based state with two boundary entropies as state variables. - 'bower2018': experimental, do not use for production. - 'core_module': full core evolution module with nucleation, crystallisation regimes, and dynamo energetics (aragog.core), coupled through a boundary-layer CMB flux in the core-mantle temperature contrast. Choices: `"quasi_steady"`, `"energy_balance"`, `"gradient"`, `"bower2018"`, `"core_module"`. |
 | `phase_smoothing` | str | `"tanh"` | Phase-boundary smoothing for Jgrav and Jmix: 'tanh' (SPIDER parity) or 'cubic_hermite'. Choices: `"tanh"`, `"cubic_hermite"`. |
 | `separation_viscosity` | str | `"mixture"` | Drag viscosity for the gravitational-separation velocity v_rel = \|dRho\| g F(phi) / eta. 'melt' (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below the rheological transition in coupled caps-off runs, which collapses the CMB temperature; 'mixture' (rheological-transition-blended bulk viscosity) ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction instead, which is why the default here is 'mixture' while Aragog's own default stays 'melt' for SPIDER parity. The regime boundaries are the porosities where adjacent permeability laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers') takes the melt viscosity whatever this setting. Choices: `"melt"`, `"mixture"`. |
-| `separation_buoyancy` | str | `"mixture"` | Buoyancy of the gravitational-separation velocity. 'mixture' takes it against the mixture, (1 - phi) (rho_s - rho_l) g (McKenzie (1984)[^cite-mckenzie1984], Eq. 3.7), on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so 'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers') takes the same buoyancy. Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5; from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2. Choices: `"mixture"`, `"solid"`. |
-| `allow_resume_law_change` | bool | `false` | Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled, lid_mush_base, interior_energetics.mixing_length or the core temperature law (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the values in the run's init_coupler.toml, with one warning per switched law in the log. False stops such a resume, because the changed law would act from the resume row on. A resume compares the core temperature law with interior_struct.module = 'zalmoxis', for every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other laws for Aragog. A separation law or a mixing length the record does not hold must be set in the config file either way; a record that names the Aragog module and lacks separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base counts as off. A record that names any interior module or holds an Aragog table, and lacks the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length and the core temperature law, a record that names no module the mixing length and the laws of its Aragog table; from a record of another interior module a resume reads only the core temperature law. A missing record, or one that names no module and holds no Aragog table, leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml records false. |
+| `separation_buoyancy` | str | `"mixture"` | Buoyancy of the gravitational-separation velocity. 'mixture' takes it against the mixture, (1 - phi) (rho_s - rho_l) g (McKenzie (1984)[^cite-mckenzie1984], Eq. 3.7), on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so 'solid' with separation_viscosity 'melt' and separation_heat 'interval' is the SPIDER setting. The melt drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers') takes the same buoyancy. Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5; from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2. Choices: `"mixture"`, `"solid"`. |
+| `separation_subcell` | bool | `false` | Melt fractions that set the separation flux at a cell face. False takes the means of the 2 cells, so the error of the flux is proportional to the cell size. True takes the profile inside the cells, with the height of a freezing front in its cell. It needs an Aragog with this setting; the run stops at setup without it. |
+| `separation_heat` | str | `"phase"` | Heat \[J/kg\] that 1 kg of melt carries as it moves against crystals in the gravitational separation (trans_grav_sep). 'phase' takes the heat of the phase change alone, T(x) (S_l - S_s) - (T_l - T_s) \[x c_l + (1 - x) c_s\]. Here x is the melt mass fraction that sets the flux between 2 cells, T \[K\], S \[J/kg/K\] and c \[J/kg/K\] are the temperature, the specific entropy and the specific heat capacity at the solidus (s) and at the liquidus (l) at the pressure between the cells, and T(x) = T_s + x (T_l - T_s). 'interval' takes the heat that brings the rock from the solidus to the liquidus, (S_l - S_s) (T_s + T_l) / 2, so it also counts the warming of crystals and melt. SPIDER does this: take 'interval' to compare with SPIDER or to repeat a run made with it. Eddy mixing (trans_mixing) takes the heat of the whole interval with either value. Choices: `"phase"`, `"interval"`. |
+| `allow_resume_law_change` | bool | `false` | Allow a change of a recorded law on resume and log each change. False stops the resume if a law differs. The comparison covers melt_viscosity and interior_struct.zalmoxis.gas_pressure for all interiors, mixing_length for Aragog and SPIDER, and separation_viscosity, separation_buoyancy, separation_subcell, separation_heat (if trans_grav_sep is on in either run), rheology.enabled and lid_mush_base for Aragog. It covers the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb, solid_creep and solid_viscosity with core_bc = 'core_module' in both, k_core with a solid_creep law in both. With Zalmoxis it also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty interior table without melt_viscosity means 'constant', an Aragog table without separation_subcell means false. A record for Aragog without separation_heat means 'interval'. An absent or empty table leaves these laws unchecked. An unreadable or malformed init_coupler.toml stops the resume. The run records false in init_coupler.toml. |
 | `solver_method` | str | `"cvode"` | ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy). Choices: `"cvode"`, `"radau"`, `"bdf"`. |
 | `scalar_gravity_override` | bool | `false` | Scalar-gravity comparison setting. When True, the external mesh file that Zalmoxis writes has its gravity column overwritten with a uniform scalar (the surface value from ``hf_row['gravity']``) before Aragog reads it, so Aragog's per-node gravity path interpolates to that scalar everywhere. False by default; set True only when running a paired scalar-gravity comparison. |
 | `phi_step_cap` | float | `0.0` | Per-call melt-fraction step cap. When > 0 and any staggered cell is in or near the two-phase window at solve() entry, a CVODE root function (and the equivalent scipy event) returns control at the exact time the larger of the global mass-weighted \|ΔΦ\| and the maximum single-cell \|Δφ\| reaches this cap. Off by default: the schema default 0.0 resolves to no cap, because on a benign freezing-front crossing the root function slices the coupled step into many small ones and drives the reported CMB heat flux briefly negative where the uncapped run stays positive, so the cap is a debugging control, not a production setting. Set a positive value to enable it; -1.0 is the explicit off spelling. An explicit 0.0 is rejected at load, since it cannot be told apart from the unset default; any other negative, NaN, or infinity is rejected too. |
@@ -391,25 +416,81 @@ Jacobians for robust convergence.
 | `lid_delta_on` | float or none | `none` | Onset thickness \[m\] of the sub-grid lid. None takes solid_cond surface_d / surface_k, at which a linear lid conducts like the skin (0.02 m for the default skin). A finite value above 0 is used as given, with a warning beyond 10 % of the skin value. |
 | `temperature_step_cap` | float | `0.0` | Per-call per-cell temperature step cap \[K\]. Shares the same root function as phi_step_cap and fires on the maximum single-cell \|ΔT\| since solve() entry. When enabled it bounds the per-cell temperature change on the solid adiabat just below the solidus, where the melt-fraction cap cannot act because a fully solid cell's melt fraction no longer moves. Off by default (schema default 0.0 resolves to no cap); on a benign freezing-front crossing the caps slice the coupled step into many small ones and drive the reported CMB heat flux briefly negative, so they are a debugging control, not a production setting. Set a positive value to enable it; -1.0 is the explicit off spelling. An explicit 0.0 is rejected at load, since it cannot be told apart from the unset default; any other negative, NaN, or infinity is rejected too. |
 | `entropy_step_cap` | float | `0.0` | Per-call per-cell entropy step cap \[J/kg/K\], in the native solver variable; same role as temperature_step_cap without an EOS lookup in the root function. Off by default (schema default 0.0 resolves to no cap); on a benign freezing-front crossing the caps slice the coupled step into many small ones and drive the reported CMB heat flux briefly negative, so they are a debugging control, not a production setting. Set a positive value to enable it; -1.0 is the explicit off spelling. An explicit 0.0 is rejected at load, since it cannot be told apart from the unset default; any other negative, NaN, or infinity is rejected too. |
-| `phase_boundary_entropy_margin` | float | `200.0` | Phase-boundary proximity band \[J/kg/K\] within which a staggered cell counts as near a solidus or liquidus crossing, tightening the integrator max_step so CVODE resolves the stiff two-phase RHS across the boundary. This is a solver-accuracy control, not a cosmetic step-size setting: at the default it reproduces the fixed band and the converged trajectory is unchanged, but lowering it below the default can under-resolve a real phase crossing and shift the converged state, because CVODE's local error control can accept an over-large step across the near-discontinuous RHS. Keeping the default reproduces current behaviour, and modestly widening the band does not move a converged result because tighter steps only refine an adaptive integrator; but a value orders of magnitude above the default makes every cell count as near a boundary at all times, so every call runs under the phase-boundary step control: with phase_boundary_cap = 'fixed' that clamps the integrator to 1 yr steps (versus 100 yr otherwise) and stalls the run, and with 'rate' every call runs as CVODE segments with max_step between 1 and 100 yr. Keep the band of order a few hundred J/kg/K. Default 200.0, matching Aragog's own default; a positive value is required (0 or negative is not a valid disabled state for a proximity band). Must be > 0. |
-| `phase_boundary_cap` | str | `"rate"` | Phase-boundary step-size policy: 'fixed' tightens max_step to 1 yr whenever any cell is near or inside the two-phase band; 'rate' (default) uses event-driven CVODE segments with max_step scaled by approach time to the nearest phase boundary, clipped to \[1, 100\] yr. 'rate' needs the CVODE solver and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above 1e-7. Choices: `"fixed"`, `"rate"`. |
+| `phase_boundary_entropy_margin` | float | `200.0` | Entropy distance \[J/kg/K\] within which a cell counts as near the solidus or liquidus. The default is 200 J/kg/K. If the band is too narrow, CVODE can step over a phase change. If it is too wide, the solver can apply the phase boundary policy on every call, even far from a transition. Must be > 0. |
+| `phase_boundary_cap` | str | `"rate"` | Step policy near or inside the two-phase band. With 'fixed', the limit is 1 yr. With 'rate' (default), Aragog estimates the time to a phase boundary at the start of each CVODE segment. The limit is 10% of that time, with a minimum of 1 yr. If any cell is above its solidus, phase_boundary_max_step_yr also bounds the estimate from above. Without CVODE, or with core_bc = 'gradient', Aragog logs the fallback to 1 yr. The accuracy tests use rtol 1e-8 and the default upper bound. Aragog warns once per solver for rtol above 1e-7. Choices: `"fixed"`, `"rate"`. |
+| `phase_boundary_max_step_yr` | float | `100.0` | Upper bound \[yr\] for the CVODE phase-boundary rate policy with melt present. It also limits increases between events, which require an initial limit below 90 yr. A fully solid column can start a segment above this bound. Calls outside the rate policy keep their own limits, including 1 yr for the fixed policy. Only the default of 100 yr works with Aragog versions that lack this option. The accuracy tests for the rate policy use the default. Must be >= 100 and <= 10000. |
+| `cmb_transition_levels` | float or int | `32` | Number of equal melt intervals between the liquidus and the solidus of the lowest mantle cell, a whole number from 2 to 200, or 0 for none. An Aragog call ends when the falling melt fraction of this cell reaches the next level, 1/32 of the melting interval apart by default. PROTEUS writes a row and its snapshot files there, whatever `params.out.write_mod` says, and the next step takes the rest of the step that was cut. After 2 (n + 1) such rows without a giant impact between them the levels are off until the next impact. They have no effect with core_bc = 'gradient' and in the other interior modules. |
 | `tolerance_struct` | float | `100.0` | Absolute tolerance \[m\] on the change between successive radius estimates in the secant search. The relative tolerance is interior_energetics.rtol. Only interior_struct.module = 'spider' uses this search, and a positive planet.R_int_override bypasses it. Must be > 0. |
 | `top_cell_dt_limit` | bool | `false` | Limit the step to the top-cell drain time tau_drain, down to params.dt.minimum * escape.step_dt_floor_frac. Skip the warming clip when tau_drain is finite and the step does not exceed tau_drain. The floor or an impact can make the step longer than tau_drain. The first step after an impact skips the clip regardless. On ordinary evolution steps, planet.prevent_warming limits the interior result even with the drain cap. It prevents increases in T_magma, T_surf, Phi_global and F_int during the interior step. On the first interior step after an impact, only the F_int floor applies. With a skin, AGNI and the dummy atmosphere can then raise T_surf. At positive times, JANUS caps T_surf at the previous value if that value exceeds the minimum temperature of the atmosphere model. Incompatible with surface_bc_mode = 'grey_body'. For a target temperature drop dT_allow \[K\], estimate the trial entropy as S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) \[J/kg/K\]. S_top and T_top are the top-cell entropy \[J/kg/K\] and temperature \[K\]. S_min is the lowest tabulated entropy and cp_eff the effective specific heat capacity \[J/kg/K\] before the trial. Read T_trial \[K\] at S_trial and the top-cell pressure. If T_top - T_trial exceeds dT_allow, use cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form. dT_allow is a target and not a strict limit, and T_surf can change by more in a step. See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations. |
 | `top_cell_dt_rel_dT` | float | `0.08` | Relative surface-temperature change allowance eta_T at a top-cell melt fraction >= 0.40 (mush and liquid) for the top-cell drain-time step limit; must lie in (0, 0.15\]. The config requires top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT. Below 0.08, reduce top_cell_dt_rel_dT_solid from its default as well. Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy q = cp_chord * dT_allow. dT_allow is a target and not a strict limit, and T_surf can change by more in a step (see top_cell_dt_limit). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations. Must be > 0.0 and <= 0.15. |
 | `top_cell_dt_rel_dT_solid` | float | `0.08` | Relative surface-temperature change allowance eta_T_solid at a fully solid top cell (top-cell melt fraction 0), ramped linearly to top_cell_dt_rel_dT at a top-cell melt fraction of 0.40; must lie in (0, top_cell_dt_rel_dT\] (up to 0.15), with the pair checked when the config is loaded. See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations. Must be > 0.0 and <= 0.15. |
 <!-- END GENERATED: config-table [interior_energetics.aragog] -->
 
+### Which laws can change on resume?
+
+A resume compares the config with `init_coupler.toml` in the run directory. It compares `interior_struct.zalmoxis.gas_pressure` and these settings of `[interior_energetics]`:
+
+| Setting | Compared for |
+|---|---|
+| `interior_struct.zalmoxis.gas_pressure` | each resume |
+| `melt_viscosity` | each interior module |
+| `mixing_length` | Aragog and SPIDER |
+| `aragog.core_module.adiabat_mode`, and with `"power_law"` its exponent and pressure shift | each interior module with the Zalmoxis structure |
+| `aragog.separation_viscosity`, `aragog.separation_buoyancy`, `aragog.separation_subcell`, `aragog.rheology.enabled`, `aragog.lid_mush_base` | Aragog |
+| `aragog.rheology.mlt_bottom_slope`, `aragog.rheology.s_top_inf`, `aragog.rheology.c_theta`, `aragog.rheology.g_homologous`, `aragog.rheology.t_sol_0`, `aragog.rheology.arrhenius_t_ref` | Aragog with the rheology on in both parts of the run |
+| `aragog.core_module.ra_crit_cmb` | Aragog with `core_bc = "core_module"` in both parts of the run |
+
+A difference stops the run unless `allow_resume_law_change = true`. That option permits a change of a known law and records a warning for each change. It does not permit a change of the mesh. A setting that the record does not hold follows this table:
+
+| Record | Rule for a resume |
+|---|---|
+| Interior table with entries but no `melt_viscosity` | Compare the requested law with `constant`, even if the table names no module. |
+| A table of the structure or of the interior, but no `gas_pressure` | Compare with `last_solve`. With neither table the pressure rule is unknown. |
+| Absent file or absent or empty interior table | The melt viscosity is unknown. The log names the requested law. |
+| Unreadable file or invalid TOML | Stop even if a change of law is allowed. |
+| No recorded mixing length for Aragog or SPIDER | Set `mixing_length` explicitly in the config. |
+| Aragog record without `separation_viscosity` | Compare with `melt`. Set an unrecorded `separation_buoyancy` explicitly. |
+| A module name or an Aragog table, with no rheology, lid or `separation_subcell` setting | Compare each absent setting with `false`. With neither a module name nor an Aragog table these settings are unknown. |
+| Zalmoxis structure, with a module name or an Aragog table but no core temperature law | Compare with `exact`. With neither a module name nor an Aragog table the core law is unknown. |
+| Rheology on, no `mlt_bottom_slope`, `s_top_inf`, `c_theta`, `g_homologous`, `t_sol_0` or `arrhenius_t_ref` | Compare with 1.0, 0.22, 0.15, 25, 1400 K and 1600 K. |
+| `core_bc = "core_module"`, no `ra_crit_cmb` | Compare with 450. |
+
 ### Solid rheology `[interior_energetics.aragog.rheology]`
 
-Uses the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of Aragog, with the defaults of `aragog.rheology.SolidRheologyParams` for every other parameter. It needs `interior_energetics.module = "aragog"` and an Aragog whose entropy solver reads the rheology; a run stops at setup otherwise. A resume keeps the value the run was written with, unless `allow_resume_law_change` is set.
+Uses the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of Aragog, with the defaults of `aragog.rheology.SolidRheologyParams` for every parameter that the table below does not hold. The solid viscosity is `10**solid_log10visc * exp(g_homologous * (T_sol(P) / T - t_sol_0 / arrhenius_t_ref))`, so equal values of `t_sol_0` and `arrhenius_t_ref` make `10**solid_log10visc` the viscosity at the local solidus `T_sol(P)`. It needs `interior_energetics.module = "aragog"` and an Aragog whose entropy solver reads the rheology; a run stops at setup otherwise. A resume keeps the value the run was written with, unless `allow_resume_law_change` is set.
 
 <!-- BEGIN GENERATED: config-table [interior_energetics.aragog.rheology] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `enabled` | bool | `false` | Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``. |
-| `mlt_bottom_slope` | float or int | `1.0` | Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in (0, 1\]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1 is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``. Must be > 0 and <= 1. |
+| `enabled` | bool | `false` | Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every parameter that is not a field here. False uses the constant ``solid_log10visc``. |
+| `activation_energy` | float or none | `none` | Energy barrier E for diffusion creep at zero pressure \[J/mol\]. A finite positive E requires ``enabled = true``. With E set, ``10**solid_log10visc`` Pa s is the reference viscosity at zero pressure and the Aragog reference temperature (default 1600 K), before the smooth upper limit of 10^40 Pa s. With rheology enabled and E set to ``"none"``, viscosity depends on the ratio of the local solidus temperature to the rock temperature. Must be > 0. |
+| `activation_volume` | float | `0.0` | Finite, non-negative activation volume V0 at zero pressure \[m^3/mol\]. A positive V0 requires ``activation_energy``. At V0 = 0 the activation enthalpy is independent of pressure. Must be >= 0. |
+| `activation_volume_decay_pressure` | float | `inf` | Positive pressure scale Pd \[Pa\] for the activation volume V(P) = V0 exp(-P/Pd) at pressure P \[Pa\]. A finite Pd requires ``activation_energy``. The activation enthalpy H(P) = E + V0 Pd (1 - exp(-P/Pd)) \[J/mol\] includes the work over the full pressure interval. Refit parameters derived for E + P V(P) before use. With unquoted ``inf``, H(P) = E + V0 P. Pd has no effect on viscosity when V0 is zero. Must be > 0. |
+| `mlt_bottom_slope` | float or int | `1.0` | Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in (0, 1\]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1 is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``. Must be > 0 and <= 1. |
+| `g_homologous` | float | `25.0` | Slope g \[1\] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T - t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. Another value than the default needs ``enabled``. Must be > 0. |
+| `t_sol_0` | float | `1400.0` | Solidus temperature of the reference state of that law \[K\]. Another value than the default needs ``enabled``. Must be > 0. |
+| `arrhenius_t_ref` | float | `1600.0` | Temperature \[K\] at which rock with a solidus of ``t_sol_0`` has the viscosity 10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local solidus at every pressure. Another value than the default needs ``enabled``. Must be > 0. |
+| `s_top_inf` | float | `0.22` | End value \[1\] of the slope of the viscous-branch mixing length below the surface, l = s_top (r_surf - r), in (0, 1\], with s_top = s_top_inf + (1 - s_top_inf) exp(-c_theta theta). Here theta >= 0 is the temperature drop from the convecting interior to the surface over the rheological temperature scale; near conduction, Aragog blends it with its value at the lowest interior node. The default is a model default of Aragog, not a fit to named data. Another value than the default needs ``enabled``. |
+| `c_theta` | float | `0.15` | Decay \[1\] of that slope with theta, 0 or more. With 0 the slope is 1 at every theta, not ``s_top_inf``; a slope of ``s_top_inf`` at every theta above 0 needs a large value. The default is a model default of Aragog, not a fit to named data. Another value than the default needs ``enabled``. |
 <!-- END GENERATED: config-table [interior_energetics.aragog.rheology] -->
+
+**The slope below a stiff lid.** A cold lid stops the flow near the surface. The mixing length of the solid rock below it is therefore shorter than the distance to the surface. `s_top_inf` and `c_theta` set how much shorter. The slope is 1 at $\theta = 0$ and falls to `s_top_inf` as $\theta$ rises. This $\theta$ is the temperature drop from the convecting interior to the surface, divided by the rheological temperature scale. For a viscosity that falls exponentially with temperature, it is the natural logarithm of the viscosity contrast. Near conduction, Aragog blends $\theta$ with its value at the lowest interior node. The mixing length is the shorter of 2 lengths: this slope times the distance to the surface, and `mlt_bottom_slope` times the distance to the core. Where the upper one is shorter, the viscous convective heat flux scales with the 4th power of the slope. The Aragog page on [solid-state convection](https://proteus-framework.org/aragog/Explanations/solid_state_convection.html#viscosity-contrast-dependent-mixing-length-slope) gives the law.
+
+The 2 numbers are model defaults of Aragog, not a derived result. The Aragog pages name no data that they were fitted to. The table compares steady states of Aragog, with the slope held at the $\theta$ of each case, with 2 sets of published convection models:
+
+- **Korenaga (2009)[^cite-korenaga2009], Table 1, the 12 cases with a viscosity that does not depend on stress ($n = 1$).** A flat layer with internal heating convects below a stagnant lid, with $\theta$ from 11.7 to 19.2.
+- **Deschamps & Vilella (2021)[^cite-deschamps2021], Table 1, 24 spherical shells.** The shells have internal heating, an imposed temperature at the base, and a viscosity contrast of $10^6$ to $10^8$. In 10 of the 24 shells, heat leaves through the base. The table counts the values outside a tolerance of 0.03 on the scaled interior temperature, 15 % on the heat flow, or 20 % on the lid thickness.
+
+| `s_top_inf` | `c_theta` | Nusselt number, Korenaga (2009) | Deschamps & Vilella (2021) |
+|---|---|---|---|
+| 0.22 | 0.15 (default) | 10.3 to 14.1 % too high | 42 of 72 values outside |
+| 0.22 | 0.5 | 3.8 to 7.6 % too high | 21 of 72 values outside |
+
+- The pair 0.22 and 0.5 was chosen with these cases, so the table is not an independent check of it.
+- Both sets cover a stagnant lid only. No case tests a small $\theta$, for example partly molten rock without a lid. There the 2 pairs differ most. At the same entropy gradient, the pair 0.22 and 0.5 carries 6.1 times less heat by viscous convection than the default at $\theta = 2$, and 18.4 times less at $\theta = 5$. This holds near the surface, where the upper slope sets the mixing length. Near the core, `mlt_bottom_slope` sets it and both pairs carry the same heat flux.
+- With `c_theta = 0` the slope is 1 at every $\theta$, not `s_top_inf`. `s_top_inf` then still acts on the lid thickness, because the lid is found with a slope of `s_top_inf` first.
+- For a slope of `s_top_inf` at nearly every $\theta$, set a large `c_theta`. At 10, the slope is within 0.01 of `s_top_inf` for $\theta \ge 0.5$.
 
 ### Core evolution `[interior_energetics.aragog.core_module]`
 
@@ -444,7 +525,9 @@ from the running mesh.
 | `c_light` | float | `0.0` | Light-element mass fraction of the outer core (complete rejection). Must be >= 0 and < 1. |
 | `q_radio` | float | `0.0` | Core radiogenic power \[W\], constant over a run. Must be >= 0. |
 | `stratification` | bool | `false` | When true, the outer core above layer_base_fraction of the CMB radius is a resolved shell whose temperatures are part of the solver state: heat moves through it by conduction and, where its gradient is superadiabatic, by convective mixing, so a stable layer forms below the CMB when the CMB heat flow is subadiabatic and erodes when it is not. The CMB heat flow sees the temperature of the top of the shell. Experimental: erosion of a layer does not run on CVODE at the default tolerances. Not available with accretion. |
-| `k_core` | float | `130.0` | Core thermal conductivity \[W m-1 K-1\] for conduction in the stratified shell and the entropy and dynamo diagnostics; the default is the Nimmo (2015)[^cite-nimmo2015] Table 2 value. Must be > 0. |
+| `k_core` | float | `130.0` | Core thermal conductivity \[W m-1 K-1\], finite and positive, for conduction in the stratified shell and in the solid iron layer of solid_creep, and for the entropy and dynamo diagnostics; the default is the Nimmo (2015)[^cite-nimmo2015] Table 2 value. Must be > 0. |
+| `solid_creep` | str | `"none"` | Heat law of an iron core that is frozen at the core-mantle boundary (CMB). With 'none' (the default) the mantle touches iron at the core temperature also when it is frozen, so the solid iron carries every heat flux. The other laws put a convecting boundary layer of solid iron with the conductivity k_core between the core and the CMB, which limits the CMB heat flux: 'nishihara2023' takes the dislocation creep of Nishihara et al. (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer appears over the 0.01 K above the melting temperature at the CMB; a core that is warmer there has no layer. Used with core_bc = 'core_module', without stratification. Choices: `"none"`, `"nishihara2023"`, `"constant"`. |
+| `solid_viscosity` | float or none | `none` | Dynamic viscosity of the solid iron \[Pa s\], finite and positive. Needed with solid_creep = 'constant'; 'none' (the default) with the other laws, where a viscosity has no effect and is refused. Must be > 0. |
 | `layer_base_fraction` | float | `0.4` | Base of the stratified shell as a fraction of the CMB radius, in (0, 1); the inner core must stay below it. Used with the experimental stratification. Must be > 0 and < 1. |
 | `layer_k_mix` | float | `10000000.0` | Eddy diffusivity \[m2 s-1\] of convective mixing in the stratified shell at the reference superadiabatic gradient. Used with the experimental stratification. Must be > 0. |
 | `layer_g_mix` | float | `0.001` | Reference superadiabatic gradient of the shell mixing, as a fraction of the adiabatic gradient at the CMB. Used with the experimental stratification. Must be > 0. |
@@ -604,6 +687,7 @@ Cross-field constraints enforced when the config file loads:
 - Reject the Aragog solid rheology when another interior module runs.
 - Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions.
 - Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.
+- Refuse melt_viscosity = 'mgsio3' with SPIDER, the boundary interior, and Aragog with const_properties.
 - Require ``interior_struct.melting_dir`` for Aragog without a PALEOS table set.
 - Advise when a configured melting curve folder is bypassed by the boundary backend.
 - Boundary backend assumes a fixed surface state coupling.
@@ -646,12 +730,18 @@ Cross-field constraints enforced when the config file loads:
 
 [^cite-christensen2009]: U. R. Christensen, V. Holzwarth, A. Reiners, *[Energy flux determines magnetic field strength of planets and stars](https://doi.org/10.1038/nature07626)*, Nature, 457, 167-169, 2009. [SciX](https://scixplorer.org/abs/2009Natur.457..167C/abstract).
 
+[^cite-deschamps2021]: F. Deschamps, K. Vilella, *[Scaling Laws for Mixed-Heated Stagnant-Lid Convection and Application to Europa](https://doi.org/10.1029/2021JE006963)*, Journal of Geophysical Research: Planets, 126, e2021JE006963, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606963D/abstract).
+
+[^cite-korenaga2009]: J. Korenaga, *[Scaling of stagnant-lid convection with Arrhenius rheology and the effects of mantle melting](https://doi.org/10.1111/j.1365-246X.2009.04272.x)*, Geophysical Journal International, 179, 154-170, 2009. [SciX](https://scixplorer.org/abs/2009GeoJI.179..154K/abstract).
+
 [^cite-kervazo2021]: M. Kervazo, G. Tobie, G. Choblet, C. Dumoulin, M. Běhounková, *[Solid tides in Io's partially molten interior: Contribution of bulk dissipation](https://doi.org/10.1051/0004-6361/202039433)*, Astronomy & Astrophysics, 650, A72, 2021. [SciX](https://scixplorer.org/abs/2021A%26A...650A..72K/abstract).
 
 [^cite-mckenzie1984]: D. McKenzie, *[The Generation and Compaction of Partially Molten Rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713-765, 1984. [SciX](https://scixplorer.org/abs/1984JPet...25..713M/abstract).
 
 [^cite-nur1998]: A. Nur, G. Mavko, J. Dvorkin, D. Galmudi, *[Critical porosity: A key to relating physical properties to porosity in rocks](https://doi.org/10.1190/1.1437977)*, The Leading Edge, 17, 357-362, 1998. [SciX](https://scixplorer.org/abs/1998LeaEd..17..357N/abstract).
 [^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the Timescale of Magma Ocean Solidification and Its Chemical Consequences: 2. Compositional Differentiation Under Crystal Accumulation and Matrix Compaction](https://doi.org/10.1029/2018jb016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
+
+[^cite-nishihara2023]: Y. Nishihara, S. Doi, N. Tsujino, D. Yamazaki, K. N. Matsukage, Y. Tsubokawa, T. Yoshino, A. R. Thomson, Y. Higo, Y. Tange, *[Rheology of Hexagonal Close-Packed (hcp) Iron](https://doi.org/10.1029/2022JB026165)*, Journal of Geophysical Research: Solid Earth, 128, e2022JB026165, 2023.
 
 [^cite-nimmo2015]: F. Nimmo, *[Thermal and compositional evolution of the core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, vol. 9, Elsevier, 201-219, 2015.
 

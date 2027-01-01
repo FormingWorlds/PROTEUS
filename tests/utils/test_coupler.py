@@ -85,7 +85,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
-from proteus.utils.helper import format_subyear_time
+from proteus.utils.helper import format_subyear_time, spectrum_files
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1113,6 +1113,27 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
         # frame extends without a key gap.
         extended = ExtendHelpfile(hf, {**hf.iloc[-1].to_dict(), 'T_cmb_node': 4321.0})
         assert extended['T_cmb_node'].iloc[-1] == pytest.approx(4321.0)
+
+
+@pytest.mark.unit
+def test_helpfile_without_the_mantle_base_columns_resumes_after_a_full_step():
+    """A helpfile without the columns of the freezing mantle base resumes with all 5 at zero.
+
+    For ``cmb_cut_step_end`` zero is a row at the end of a full step, so the first step of
+    the resume is an ordinary one. That column is state, the 4 others are diagnostics.
+    """
+    from proteus.interior_energetics.core_transition import split_level_rows
+
+    diagnostics = {'phi_cmb', 'T_cmb_liquidus', 'T_cmb_solidus', 'cmb_bed_thickness'}
+    assert diagnostics <= set(GetHelpfileDiagnosticKeys())
+    assert 'cmb_cut_step_end' in GetHelpfileCoreKeys()
+    columns = [*diagnostics, 'cmb_cut_step_end']
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, columns, n_rows=3)
+        hf = ReadHelpfileFromCSV(tmpdir)
+    assert (hf[columns] == 0.0).all().all()
+    rows, rest = split_level_rows(hf, float(hf['Time'].iloc[-1]))
+    assert (len(rows), rest) == (3, 0.0)
 
 
 @pytest.mark.unit
@@ -4222,7 +4243,8 @@ def test_update_plots_obliqua_module_calls_lovenumber_plot(monkeypatch, tmp_path
 
 @pytest.mark.unit
 def test_set_directories_errors_without_fwl_data(monkeypatch):
-    """Cover set_directories failure when FWL_DATA is absent."""
+    """Without FWL_DATA, set_directories raises and leaves the status of the run alone: a
+    command that reads a run calls it too."""
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='run1', logging='INFO')),
         atmos_clim=types.SimpleNamespace(module='dummy'),
@@ -4233,7 +4255,7 @@ def test_set_directories_errors_without_fwl_data(monkeypatch):
     with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
         with pytest.raises(EnvironmentError, match='FWL_DATA'):
             set_directories(cfg)
-        mock_update.assert_called_once()
+        mock_update.assert_not_called()
 
 
 @pytest.mark.unit
@@ -4257,7 +4279,7 @@ def test_set_directories_auto_path(monkeypatch):
 
 @pytest.mark.unit
 def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
-    """Cover set_directories AGNI/JANUS RAD_DIR required branch."""
+    """AGNI needs RAD_DIR: without it set_directories raises and writes no status."""
     cfg = types.SimpleNamespace(
         params=types.SimpleNamespace(out=types.SimpleNamespace(path='run2', logging='INFO')),
         atmos_clim=types.SimpleNamespace(module='agni'),
@@ -4269,7 +4291,7 @@ def test_set_directories_requires_rad_dir_for_agni(monkeypatch):
     with patch('proteus.utils.coupler.UpdateStatusfile') as mock_update:
         with pytest.raises(EnvironmentError, match='RAD_DIR'):
             set_directories(cfg)
-        mock_update.assert_called_once()
+        mock_update.assert_not_called()
 
 
 @pytest.mark.unit
@@ -4716,6 +4738,77 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_int(tmp_path):
     assert not (data / '30_atm.nc.incomplete').exists()
     assert not (data / '30_int.nc').exists()
     assert not (data / '30_atm.nc').exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'spectrum_time, distance, stay',
+    [
+        pytest.param(10.6996, 1.5e11, ['10p700'], id='spectrum_of_an_earlier_row'),
+        pytest.param(20.0, 1.5e11, ['10p700', '10p900', '20'], id='spectrum_of_the_kept_row'),
+        pytest.param(0.0, 0.0, ['10p700', '10p900', '20'], id='helpfile_without_its_time'),
+    ],
+)
+@pytest.mark.parametrize('row_dropped', [False, True])
+def test_a_resume_deletes_the_stellar_spectra_after_that_of_the_kept_row(
+    tmp_path, spectrum_time, distance, stay, row_dropped
+):
+    """The observation step reads the `.sflux` file with the latest time, so one that no kept
+    row used goes: of a dropped row, or of a step that stopped before its row, also in the year
+    of the kept spectrum. The names of older runs hold whole years. The star today (`-1.sflux`)
+    and a name without a time stay."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20, 30):
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    helpfile = _hf_times([10, 20])
+    if row_dropped:
+        _write_corrupt_nc(str(data / '30_atm.nc'))
+        helpfile = _hf_times([10, 20, 30])
+    helpfile['star_spec_time'] = [0.0, spectrum_time, 30.0][: len(helpfile)]
+    helpfile['star_spec_dist'] = distance
+    for name in ('-1', '0', '10', '10p700', '10p900', '20', '20p500', '30', '40p100', 'notes'):
+        (data / f'{name}.sflux').write_text(name)
+
+    out, _ = select_resumable_snapshot(str(tmp_path), helpfile)
+
+    assert int(out.iloc[-1]['Time']) == 20
+    left = sorted(path.stem for path in data.glob('*.sflux'))
+    assert left == ['-1', '0', '10', *stay, 'notes']
+
+
+@pytest.mark.unit
+def test_a_resume_keeps_the_spectra_up_to_that_of_the_row_at_any_time():
+    """For spectra at any times up to 1e10 yr, with a name each, a resume from the row of
+    one of them keeps that file and each earlier one, and lists each later file. The names hold
+    3 decimals, so the own file of the row can have a later time than the row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    steps = st.one_of(st.floats(0.0011, 1.0), st.floats(0.0011, 1e9))
+
+    @settings(deadline=None, max_examples=50)
+    @given(st.floats(0.0, 1e9), st.lists(steps, max_size=6), st.integers(0, 6))
+    @example(884.6996, [0.01, 0.01], 1)
+    @example(0.0005, [1.0], 0)  # the name rounds up by exactly half a unit
+    @example(0.0055, [0.0004], 0)  # 0.0055 has the name 0p005 and 0.0059 the name 0p006
+    def check(start, gaps, i):
+        """Write one file for each spectrum and resume from the row of number `i`."""
+        times = np.cumsum([start, *gaps])
+        i = min(i, len(gaps))
+        with tempfile.TemporaryDirectory() as data:
+            paths = [os.path.join(data, format_subyear_time(t) + '.sflux') for t in times]
+            for path in paths:
+                open(path, 'w').close()
+            row = pd.Series(
+                {'Time': times[i], 'star_spec_time': times[i], 'star_spec_dist': 1.0}
+            )
+            assert coupler_mod._later_spectra(data, row) == paths[i + 1 :]
+            assert [t for t, _ in spectrum_files(data)] == pytest.approx(times, rel=0, abs=6e-4)
+
+    check()
 
 
 @pytest.mark.unit
@@ -5213,6 +5306,37 @@ def test_a_helpfile_missing_physical_state_is_refused_not_zero_filled():
 
         loaded = ReadHelpfileFromCSV(tmpdir)
         assert loaded['M_accreted_rock'].iloc[-1] == pytest.approx(0.0, abs=1e-30)
+
+
+@pytest.mark.unit
+def test_the_h2_columns_survive_a_restart_and_an_older_file_has_no_flag(tmp_path):
+    """H2 masses and the H2_miscible flag of any size read back bit for bit; without the
+    flag column the file resumes at 0 and keeps its H2 masses."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings, st = hypothesis.given, hypothesis.settings, hypothesis.strategies
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    mass = st.floats(min_value=0.0, max_value=1e26, allow_subnormal=False)
+
+    @given(liquid=mass, atm=mass, flag=st.sampled_from([0.0, 1.0]))
+    @settings(max_examples=25, deadline=None)
+    def check(liquid, atm, flag):
+        row = ZeroHelpfileRow() | {
+            'H2_kg_liquid': liquid,
+            'H2_kg_atm': atm,
+            'H2_miscible': flag,
+        }
+        table = pd.DataFrame([row])
+        path = WriteHelpfileToCSV(str(tmp_path), table)
+        back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+        assert (back['H2_kg_liquid'], back['H2_kg_atm']) == (liquid, atm)
+        assert back['H2_miscible'] == flag
+        table.drop(columns='H2_miscible').to_csv(path, sep='\t', index=False)
+        back = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+        assert back['H2_miscible'] == 0.0
+        assert back['H2_kg_liquid'] == liquid
+
+    check()
 
 
 @pytest.mark.unit
@@ -7270,7 +7394,7 @@ def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
         'Resume: kept the unreadable snapshot 30_atm.nc of a dropped row as 30_atm.nc.incomplete'
         in text
     )
-    assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
+    assert 'Resume: deleted 1 readable file(s) written after the kept row' in text
     after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
     assert len(after) == 1
     assert 'written after the kept row' in after[0]
@@ -7395,9 +7519,12 @@ def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(
     assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
 
 
-def _check_with_stub(monkeypatch, tmp_path, exc):
-    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
-    dataset = MagicMock(side_effect=exc)
+def _check_with_stub(monkeypatch, tmp_path, exc, **parts):
+    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub.
+    With ``exc`` None the file opens, without variables and attributes except for ``parts``."""
+    empty = dict(variables={}, ncattrs=list, set_auto_maskandscale=id, close=MagicMock())
+    empty = types.SimpleNamespace(**{**empty, 'set_auto_chartostring': id, **parts})
+    dataset = MagicMock(side_effect=exc, return_value=empty)
     monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
     (tmp_path / '30_atm.nc').write_bytes(b'x')
     return dataset
@@ -7444,10 +7571,25 @@ def test_the_check_script_prints_both_lines_after_a_clean_open(
 ):
     """A file that opens and closes cleanly ends the check script with exit 0 after the import
     line and the open line, in that order."""
-    _check_with_stub(monkeypatch, tmp_path, None)
+    dataset = _check_with_stub(monkeypatch, tmp_path, None)
     assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is True
+    dataset.return_value.close.assert_called_once_with()
     printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
     assert printed == [coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED]
+
+
+def test_a_digest_that_cannot_be_read_is_damage_and_not_an_old_file(
+    monkeypatch, tmp_path, _snapshot_check_in_process
+):
+    """netCDF4 raises AttributeError for an attribute that is in the file and cannot be read, as
+    for one that is absent. The check refuses the file: only a file that names no digest passes
+    without one."""
+    # the stub names the attribute and raises AttributeError for it
+    names = ['description', 'content_sha256']
+    _check_with_stub(monkeypatch, tmp_path, None, ncattrs=lambda: names)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
 
 
 @pytest.mark.parametrize(

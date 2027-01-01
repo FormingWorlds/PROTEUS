@@ -9,7 +9,7 @@ See [Planet configuration](../Reference/config/planet.md) for configuration fiel
 ## Why track the redox state
 
 The [free oxygen budget](fo2_start.md) is the mass of oxygen available to the chemistry solver. By default, the solver finds the oxygen fugacity that gives this mass (`planet.fO2_source = "from_O_budget"`).
-The first solve sets that inventory at the chosen offset from the iron-wüstite (IW) buffer unless you specify an oxygen budget.
+A solve at the start sets that inventory at the chosen offset from the iron-wüstite (IW) buffer unless you specify an oxygen budget.
 To hold the offset at `outgas.fO2_shift_IW`, set `planet.fO2_source = "user_constant"`.
 
 Neither of these settings follows the iron in the melt. In a crystallising magma ocean, the iron ratio changes. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.

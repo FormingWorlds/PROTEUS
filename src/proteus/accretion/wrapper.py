@@ -7,6 +7,9 @@ import os
 from typing import TYPE_CHECKING
 
 from proteus.accretion.atmloss import _as_float, _zephyrus_loss_fraction
+from proteus.escape.common import mass_threshold
+from proteus.outgas.melt_oxygen import oxygen_per_kg
+from proteus.outgas.trapping import escapable_inventory
 from proteus.utils.constants import AU, M_earth, element_list, noble_gases, vol_element_list
 from proteus.utils.coupler import helpfile_path
 from proteus.utils.helper import UpdateStatusfile
@@ -470,9 +473,13 @@ def apply_due_impacts(handler: Proteus, is_snapshot: bool) -> list[ImpactEvent]:
             ', '.join(f'{e.time:.6e}' for e in landed),
             time_now,
         )
+    change = handler.hf_row.get('M_volatile_change', 0.0)
     for event in landed:
         apply_impact(handler, event)
         handler.impact_events.remove(event)
+    if getattr(handler, 'init_stage', False):
+        # The init stage rebuilds the budgets from config, so its targets hold no change.
+        handler.hf_row['M_volatile_change'] = change
     # Discard snapshot taken before remelting so resume does not
     # load an un-melted mantle while keeping post-impact mass.
     if is_snapshot:
@@ -559,6 +566,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     follow the new mass at the configured core fraction. With the Zalmoxis or
     the dummy structure the delivered volatiles minus the stripped atmosphere
     are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
+    In the init stage ``apply_due_impacts`` sets this column back after the impacts.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -570,7 +578,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         The impact to apply.
     """
     from proteus.accretion.common import MASS_CLOSURE_RTOL
-    from proteus.interior_energetics.wrapper import remelt_mantle, solve_structure
+    from proteus.interior_energetics.impact_structure import settle_structure_after_impact
+    from proteus.interior_energetics.wrapper import (
+        interior_error_status,
+        remelt_mantle,
+        solve_structure,
+    )
     from proteus.interior_struct.common import (
         record_volatile_change,
         stored_core_target,
@@ -618,8 +631,12 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     f_loss = _impact_loss_fraction(config, hf_row, event)
     strip = _target_strip_amounts(config, hf_row, f_loss)
     content = _impactor_volatile_content(config, handler.hf_all, event, hf_row=hf_row)
+    content, given = _impactor_silicate_oxygen(config, handler.hf_all, event, hf_row, content)
     delivered, impactor_lost = _partition_impactor_content(config, hf_row, content, f_loss)
-    o_rock = delivered.pop('O', 0.0) if outgassing_derives_o_kg_total(config) else 0.0
+    if outgassing_derives_o_kg_total(config):
+        o_rock, o_owed = delivered.pop('O', 0.0), 0.0
+    else:
+        o_rock, o_owed = _return_silicate_oxygen(delivered, given)
     # Refuse a corrupt ledger or a negative or non-finite mass before anything
     # moves; with valid inputs the loss split closes by construction.
     volatile_mass_change(hf_row)
@@ -634,13 +651,13 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     bad += [f'impactor {e}' for e, m in content.items() if not _valid_mass(m)]
     if bad:
         raise RuntimeError(f'impact masses are negative or not finite: {", ".join(bad)}')
-    net_volatiles = sum(delivered.values()) - sum(strip.values())
+    net_volatiles = sum(delivered.values()) - o_owed - sum(strip.values())
 
     # Snapshot volatile budgets before the structure solve to prevent ppmw
     # recomputation from artificially inflating volatile inventories.
     volatile_budgets = _snapshot_volatile_budgets(hf_row)
 
-    impactor_volatiles = sum(content.values()) - o_rock
+    impactor_volatiles = sum(content.values()) - o_rock - o_owed
     impactor_rock = event.mass_delta - impactor_volatiles
     # Validate that volatile mass does not exceed impactor mass beyond numerical
     # closure tolerance. Small negative remainders within tolerance clamp to zero.
@@ -681,32 +698,50 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     if core_target > 0.0:
         hf_row['M_core_target'] += config.interior_struct.core_frac * impactor_rock
     hf_row['n_impacts_applied'] = int(float(hf_row.get('n_impacts_applied') or 0.0)) + 1
-    solve_structure(
-        handler.directories,
-        config,
-        handler.hf_all,
-        hf_row,
-        handler.directories['output'],
-        thermal_solve=False,
-        mass=struct_mass,
-    )
+    with interior_error_status(handler.directories):
+        solve_structure(
+            handler.directories,
+            config,
+            handler.hf_all,
+            hf_row,
+            handler.directories['output'],
+            thermal_solve=False,
+            mass=struct_mass,
+        )
 
-    # Restore the conserved volatile budgets over the mass-scaled values the
-    # structure solve wrote, so the growth adds rock, not volatiles.
-    _restore_volatile_budgets(hf_row, volatile_budgets)
+        # Restore the conserved volatile budgets over the mass-scaled values the
+        # structure solve wrote, so the growth adds rock, not volatiles.
+        _restore_volatile_budgets(hf_row, *volatile_budgets)
 
-    # Apply the sized consequences to the whole-planet budgets and refresh
-    # the tracked-element total the budgets aggregate into.
-    _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
-
-    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
-    # which rebuilds the budgets from config this iteration.
-    if not getattr(handler, 'init_stage', False):
+        # Apply the sized consequences to the whole-planet budgets and refresh the tracked-element
+        # total. The Zalmoxis and dummy targets follow the change, so the solves keep the rock mass.
+        _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss, o_owed)
         record_volatile_change(config, hf_row, net_volatiles)
 
-    # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
-    log.info('    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt)
-    remelt_mantle(handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt)
+        # Raise the melted share of the mantle to its initial condition; hotter parts keep their state.
+        log.info(
+            '    re-melt mode %s, melt fraction %.4g', config.accretion.remelt_mode, f_remelt
+        )
+        remelt_mantle(
+            handler.directories, config, hf_row, handler.interior_o, event, f=f_remelt
+        )
+        # An impact step cannot stop the volatile exchange, and new melt starts it again
+        if f_remelt > 0.0:
+            hf_row['gas_melt_exchange_ended'] = 0.0
+        stopped = (
+            getattr(handler, 'crystallized', False)
+            and f_remelt < 1.0
+            and remelt_keeps_latch(
+                f_remelt, hf_row['Phi_global'], config.params.stop.solid.phi_crit
+            )
+        )
+        hf_row['_Phi_frozen_below'] = 1.0 if stopped else -1.0
+        settled = settle_structure_after_impact(
+            handler.directories, config, hf_row, handler.interior_o
+        )
+    if settled and not getattr(handler, 'init_stage', False):
+        # The first step solves the structure on the interior temperature once: this was it.
+        handler._baseline_structure_done = True
     phi = float(hf_row.get('Phi_global', 1.0))
     if f_remelt < 1.0:
         _warn_solid_after_partial_remelt(config, phi)
@@ -782,7 +817,12 @@ def _warn_solid_after_partial_remelt(config: Config, phi: float) -> None:
 
 
 def _apply_volatile_consequences(
-    hf_row: dict, strip: dict, delivered: dict, impactor_lost: dict, f_loss: float
+    hf_row: dict,
+    strip: dict,
+    delivered: dict,
+    impactor_lost: dict,
+    f_loss: float,
+    o_owed: float = 0.0,
 ) -> None:
     """Apply an impact's sized volatile changes to the whole-planet budgets.
 
@@ -802,6 +842,10 @@ def _apply_volatile_consequences(
         Per-element masses [kg] sized from the pre-impact state.
     f_loss : float
         Collision loss fraction in [0, 1], reported in the strip log line.
+    o_owed : float
+        O [kg] that S and N of the impactor still owe to its silicate
+        (:func:`_return_silicate_oxygen`). The gas of the planet pays it. Where it holds too
+        little, the rest goes to ``O_kg_from_silicate`` and needs S or N in a melt.
     """
     # Debit the atmosphere too: escape on this step sizes its loss from it.
     for e in element_list:
@@ -813,6 +857,8 @@ def _apply_volatile_consequences(
             hf_row[f'{e}_kg_atm'] = max(0.0, float(hf_row.get(f'{e}_kg_atm', 0.0)) - removed)
     if strip:
         stripped_total = sum(strip.values())
+        # The mass threshold of the escape step reads it.
+        hf_row['M_atm'] = max(0.0, float(hf_row.get('M_atm', 0.0)) - stripped_total)
         hf_row['esc_kg_cumulative'] = (
             float(hf_row.get('esc_kg_cumulative', 0.0)) + stripped_total
         )
@@ -823,10 +869,19 @@ def _apply_volatile_consequences(
         )
     for e, added in delivered.items():
         hf_row[f'{e}_kg_total'] = float(hf_row.get(f'{e}_kg_total', 0.0)) + added
+    if delivered or strip or o_owed > 0.0:
+        hf_row['gas_melt_exchange_ended'] = 0.0  # the changed volatiles need a solve
+    if o_owed > 0.0:
+        # Within the solver error the gas can hold more O than the planet has outside the solid
+        paid = min(o_owed, escapable_inventory(hf_row, 'O'), hf_row['O_kg_atm'])
+        for column in ('O_kg_total', 'O_kg_atm', 'M_atm'):
+            hf_row[column] = max(0.0, float(hf_row.get(column, 0.0)) - paid)
+        unpaid = o_owed - paid
+        hf_row['O_kg_from_silicate'] = float(hf_row.get('O_kg_from_silicate', 0.0)) + unpaid
     # Credit the escape-balance baseline, or the desiccation gate reads the
     # delivered mass as loss it may accept without escape.
-    if (hf_row.get('M_vol_initial') or 0.0) > 0.0:
-        hf_row['M_vol_initial'] += sum(delivered.values())
+    if (hf_row.get('M_vol_initial') or 0.0) != 0.0:
+        hf_row['M_vol_initial'] += sum(delivered.values()) - o_owed
     if delivered:
         log.info(
             '    delivered impactor volatiles [kg]: %s',
@@ -846,13 +901,31 @@ def _apply_volatile_consequences(
     update_planet_mass(hf_row)
 
 
-def _primordial_mass_fractions(hf_all, hf_row=None) -> dict:
-    """Volatile mass fractions of the planet at formation [kg/kg].
+def _formation_row(hf_all, hf_row=None):
+    """Settled initial state of the planet, read from the run's own history.
 
-    Reads the settled initial state from the run's own history: the last row
-    of the init epoch (``Time < 1`` yr, the same discriminator the outgassing
-    warm start uses), or the first row when no init row exists. When no history
-    is available yet (step 0), falls back to the current step row.
+    The last row of the init epoch (``Time < 1`` yr, the same discriminator the
+    outgassing warm start uses), or the first row when no init row exists. When no
+    history is available yet (step 0), falls back to the current step row.
+
+    Raises
+    ------
+    RuntimeError
+        If neither history nor step row is available.
+    """
+    if hf_all is not None and len(hf_all) > 0:
+        init_rows = hf_all[hf_all['Time'] < 1.0]
+        return init_rows.iloc[-1] if len(init_rows) else hf_all.iloc[0]
+    if hf_row is not None:
+        return hf_row
+    raise RuntimeError(
+        'Cannot scale impactor volatiles to the planet: no helpfile history '
+        'is available to read the formation composition from.'
+    )
+
+
+def _primordial_mass_fractions(hf_all, hf_row=None) -> dict:
+    """Volatile mass fractions of the planet at formation (:func:`_formation_row`) [kg/kg].
 
     Parameters
     ----------
@@ -873,17 +946,7 @@ def _primordial_mass_fractions(hf_all, hf_row=None) -> dict:
         If neither history nor step row is available, or the formation row
         carries no positive finite planet mass or a non-finite element budget.
     """
-    if hf_all is not None and len(hf_all) > 0:
-        init_rows = hf_all[hf_all['Time'] < 1.0]
-        t0 = init_rows.iloc[-1] if len(init_rows) else hf_all.iloc[0]
-    elif hf_row is not None:
-        t0 = hf_row
-    else:
-        raise RuntimeError(
-            'Cannot scale impactor volatiles to the planet: no helpfile history '
-            'is available to read the formation composition from.'
-        )
-
+    t0 = _formation_row(hf_all, hf_row)
     m_planet = float(t0.get('M_planet', 0.0))
     if not 0.0 < m_planet < math.inf:
         raise RuntimeError(
@@ -932,6 +995,51 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
     return content
 
 
+def _impactor_silicate_oxygen(
+    config, hf_all, event: ImpactEvent, hf_row: dict, content: dict
+) -> tuple[dict, float]:
+    """Volatiles of the impactor with their O at the impact, and the O its silicate gives, in kg.
+
+    An impactor with the composition of the planet has the oxygen budget of the formation row in
+    proportion. It splits S and N between gas and mantle as the planet does at the impact, so its
+    volatiles hold that budget plus the O for the S and nitride of its mantle, or no O where this
+    is below 0. The ``ppmw`` budgets give the O of the impactor itself, so there it is 0.
+    """
+    if config.accretion.impactor_volatiles != 'match_planet' or not content:
+        return content, 0.0
+    t0 = _formation_row(hf_all, hf_row)
+    formed = float(t0.get('O_kg_from_silicate', 0.0)) / float(t0['M_planet']) * event.M_impactor
+    if not _valid_mass(formed):
+        raise RuntimeError(f'O from the silicate of the impactor is {formed!r} kg')
+    budget = content.get('O', 0.0) - formed
+    per_s, per_n = oxygen_per_kg(config)
+    nitride = hf_row.get('N_kg_nitride', 0.0) + hf_row.get('N_kg_nitride_trapped', 0.0)
+    n_total = float(hf_row.get('N_kg_total', 0.0))
+    o_mantle = per_s * content.get('S', 0.0) * (1.0 - _atmosphere_fraction(hf_row, 'S'))
+    if n_total > 0.0:
+        o_mantle += per_n * content.get('N', 0.0) * min(nitride / n_total, 1.0)
+    o_volatile = max(budget + o_mantle, 0.0)
+    return content | {'O': o_volatile}, o_volatile - budget
+
+
+def _return_silicate_oxygen(delivered: dict, given: float) -> tuple[float, float]:
+    """Give the silicate of the impactor its O back; the next solve lets S and N take it again.
+
+    The planet conserves ``O_kg_total - O_kg_from_silicate``, so the impactor adds its O less
+    ``given`` [kg]. The O that arrives in ``delivered`` pays first and is lowered in place.
+    Where it is too little, the budget of the impactor is below 0 and the rest is still owed.
+
+    Returns
+    -------
+    (o_rock, o_owed) : tuple of float
+        O that joins the rock of the impactor and O that its S and N still owe to it [kg].
+    """
+    o_rock = min(given, delivered.get('O', 0.0))
+    if o_rock > 0.0:
+        delivered['O'] -= o_rock
+    return o_rock, given - o_rock
+
+
 def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dict) -> None:
     """Refuse an impact split that loses or creates mass.
 
@@ -974,6 +1082,18 @@ def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dic
         )
 
 
+def _atmosphere_fraction(hf_row: dict, element: str) -> float:
+    """Share of ``element`` in the atmosphere of the planet, in [0, 1].
+
+    For an element the planet no longer holds, it is the share of all volatile elements.
+    """
+    held = float(hf_row.get(f'{element}_kg_total', 0.0)) > 0.0
+    elements = [element] if held else _VOLATILE_ELEMENTS
+    total = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in elements)
+    atm = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in elements)
+    return min(max(atm / total, 0.0), 1.0) if total > 0.0 else 0.0
+
+
 def _partition_impactor_content(
     config, hf_row: dict, content: dict, f_loss: float
 ) -> tuple[dict, dict]:
@@ -1011,24 +1131,12 @@ def _partition_impactor_content(
     if config.accretion.atmloss_module is None or f_loss <= 0.0:
         return dict(content), {}
 
-    # Bulk atmospheric fraction as the fallback mirror for elements the
-    # planet no longer tracks a budget for.
-    tot_all = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in _VOLATILE_ELEMENTS)
-    atm_all = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in _VOLATILE_ELEMENTS)
-    f_atm_bulk = atm_all / tot_all if tot_all > 0.0 else 0.0
-
     delivered: dict[str, float] = {}
     lost: dict[str, float] = {}
     mirror: dict[str, float] = {}
     for e, mass in content.items():
-        total_e = float(hf_row.get(f'{e}_kg_total', 0.0))
-        if total_e > 0.0:
-            f_atm = float(hf_row.get(f'{e}_kg_atm', 0.0)) / total_e
-        else:
-            f_atm = f_atm_bulk
-        f_atm = min(max(f_atm, 0.0), 1.0)
-        mirror[e] = f_atm
-        lost_e = mass * f_atm * f_loss
+        mirror[e] = _atmosphere_fraction(hf_row, e)
+        lost_e = mass * mirror[e] * f_loss
         if lost_e > 0.0:
             lost[e] = lost_e
         if mass - lost_e > 0.0:
@@ -1076,7 +1184,7 @@ def _target_strip_amounts(config, hf_row: dict, f_loss: float) -> dict:
         return {}
 
     m_atm = sum(float(hf_row.get(f'{e}_kg_atm', 0.0)) for e in element_list)
-    if m_atm < config.outgas.mass_thresh:
+    if m_atm < mass_threshold(config, hf_row):
         log.info(
             '    impact atmosphere loss: atmosphere below the mass threshold, not stripped'
         )
@@ -1168,8 +1276,8 @@ def _impact_loss_fraction(config, hf_row: dict, event: ImpactEvent) -> float:
     return f_loss
 
 
-def _snapshot_volatile_budgets(hf_row: dict) -> dict:
-    """Capture the whole-planet volatile element budgets [kg].
+def _snapshot_volatile_budgets(hf_row: dict) -> tuple[dict, float]:
+    """Capture the whole-planet volatile element budgets and the O from the silicate [kg].
 
     Parameters
     ----------
@@ -1184,26 +1292,30 @@ def _snapshot_volatile_budgets(hf_row: dict) -> dict:
         elements that already carry a budget in the row are captured, so the
         restore conserves what existed rather than fabricating zero-valued keys
         for volatiles the run does not track.
+    o_silicate : float
+        ``O_kg_from_silicate`` [kg].
     """
-    return {
+    budgets = {
         e: float(hf_row[f'{e}_kg_total'])
         for e in _VOLATILE_ELEMENTS
         if f'{e}_kg_total' in hf_row
     }
+    return budgets, float(hf_row.get('O_kg_from_silicate', 0.0))
 
 
-def _restore_volatile_budgets(hf_row: dict, budgets: dict) -> None:
-    """Write conserved volatile element budgets back into the helpfile row.
+def _restore_volatile_budgets(hf_row: dict, budgets: dict, o_silicate: float) -> None:
+    """Write the conserved budgets back into the helpfile row.
 
     Parameters
     ----------
     hf_row : dict
         Current helpfile row, mutated in place.
-    budgets : dict
+    budgets, o_silicate : dict, float
         Snapshot returned by :func:`_snapshot_volatile_budgets`.
     """
     for element, kg in budgets.items():
         hf_row[f'{element}_kg_total'] = kg
+    hf_row['O_kg_from_silicate'] = o_silicate
 
 
 def _drop_events_before_start(

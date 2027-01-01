@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 import proteus.utils.terminate as terminate
@@ -62,6 +63,10 @@ def _handler(cfg: Any, *, phi_global: float = 0.4) -> Any:
         'F_atm': 1000.0,
         'F_tidal': 0.0,
         'F_radio': 0.0,
+        'F_cmb': 0.0,
+        'R_core': 3.5e6,
+        'R_int': 6.4e6,
+        'interior_converged': 1.0,
         'P_surf': 10.0,
         'separation': 2.0,
         'roche_limit': 1.0,
@@ -96,11 +101,118 @@ def patch_statusfile(monkeypatch):
 
     calls: list[tuple[Path, int]] = []
 
-    def _fake_update(path: Path, code: int):
+    def _fake_update(path: Path, code: int, *, reason=None):
         calls.append((Path(path), code))
 
     monkeypatch.setattr(terminate, 'UpdateStatusfile', _fake_update)
     return calls
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phi_prev', [0.4, 0.3, 0.2])
+def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
+    tmp_path, patch_statusfile, phi_prev
+):
+    """The first eligible stop can follow a solved row below the melt limit."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+        _mock_interior_o,
+    )
+
+    h = _handler(_cfg())
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    h.config.params.stop.time.minimum = 40.0
+    h.hf_row.update(Time=20.0, Phi_global=phi_prev, interior_converged=1.0)
+    assert not terminate.check_termination(h)
+    patch_statusfile.clear()
+
+    history, row = _make_run_interior_state()
+    row.update(Time=20.0, Phi_global=phi_prev)
+    history.loc[0, ['Time', 'Phi_global']] = [20.0, phi_prev]
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 0
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        runner.return_value.run_solver.side_effect = RuntimeError('interior solve failed')
+        run_interior({'output': str(tmp_path)}, config, history, row, interior)
+    assert row['interior_converged'] == -1.0
+    assert row['Phi_global'] == phi_prev
+    solved = dict(h.hf_row)
+    h.hf_row.update(row)
+    h.hf_row['Time'] += interior.dt
+    h.hf_all = pd.DataFrame([solved, h.hf_row])  # not strict: the solved row does not count
+    h.loops['total'] += 1
+    if phi_prev > h.config.params.stop.solid.phi_crit:
+        assert not terminate.check_termination(h)
+        assert patch_statusfile == []
+    else:
+        assert terminate.check_termination(h)
+        assert [code for _, code in patch_statusfile] == [21]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'solves, phi_first, codes',
+    [
+        ((1.0, -1.0), 0.2, [10, 10]),
+        ((1.0, -1.0), 0.3, [10, 10]),
+        ((1.0, 1.0), 0.2, [10, 10]),
+        ((-1.0, 1.0), 0.2, [21, 10]),
+        ((-1.0, -1.0), 0.2, [21, 21]),
+        ((1.0, -1.0), 0.4, [14, 21]),
+    ],
+    ids=[
+        'solved-failed',
+        'solved-at-the-limit',
+        'solved',
+        'failed-solved',
+        'failed',
+        'solved-above-the-limit',
+    ],
+)
+def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
+    tmp_path, patch_statusfile, solves, phi_first, codes
+):
+    """A solved first row at the melt limit decides, also if the second solve fails. A first row
+    that met another criterion shows no solid mantle. The run starts molten."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    rows = [dict(h.hf_row, interior_converged=1.0, Phi_global=1.0)]
+    for solve, phi in zip(solves, (phi_first, 0.2)):
+        # Above the melt limit a zero flux meets the energy balance instead (status 14).
+        F_atm = 1000.0 if phi <= h.config.params.stop.solid.phi_crit else 0.0
+        h.hf_row.update(interior_converged=solve, Phi_global=phi, F_atm=F_atm)
+        rows.append(dict(h.hf_row))
+        h.hf_all = pd.DataFrame(rows)
+        assert terminate.check_termination(h) is (len(rows) == 3)
+    assert [code for _, code in patch_statusfile] == codes
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('criterion', ['time', 'solid'])
+def test_stop_after_a_failed_interior_solve_records_the_reason(tmp_path, criterion):
+    """The status file identifies the failed solve and the requested stop."""
+    h = _handler(_cfg())
+    h.directories = {'output': str(tmp_path)}
+    h.hf_row.update(Time=101.0, Phi_global=0.1, interior_converged=-1.0)
+    check = terminate._check_maxtime if criterion == 'time' else terminate._check_solid
+    assert check(h)
+    code, reason = (tmp_path / 'status').read_text().splitlines()
+    assert int(code) == 21
+    assert criterion in reason.lower()
+    assert 'failed interior solve' in reason
 
 
 @pytest.mark.unit
@@ -169,6 +281,87 @@ def test_check_radeqm_hits_energy_balance(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_is_balanced_by_its_step_mean(patch_statusfile):
+    """The mean loss F_int of the step meets the heat sources, while F_atm at the start of the
+    next step is 50 W/m2 above them, which is 0.8 K of T_magma at 60 W/m2/K. With the held flux
+    the same row goes on."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_atm=70.0, F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_slope=60.0)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row['F_atm_T_magma'] = 2000.0
+    assert terminate._check_radeqm(h) is True
+    h.hf_row['F_int'] = 70.0
+    assert terminate._check_radeqm(h) is False
+    assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_still_layer_above_a_cooling_mantle_shows_no_balance(patch_statusfile):
+    """A row of a coupled run at 22 % melt. More star light has warmed the top of the melt, which
+    then stops the convection below it: the surface loses the 0.125 W/m2 of the heat sources, and
+    F_atm is within 1 K of them. The core still gives 40 W/m2, and 5,800 yr later the mantle loses
+    87 W/m2. Without heat from the core, or with the held flux, the same row is in balance."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=0.1144, F_atm=0.9319, F_radio=0.12495, F_atm_slope=66.82)
+    h.hf_row.update(F_atm_T_magma=2047.65, F_cmb=40.39, R_core=3.96321e6, R_int=5.20214e6)
+    assert terminate._check_radeqm(h) is False and patch_statusfile == []
+    # 1.72 W/m2 at the core is 1.0 W/m2 at the surface; the limit is 1 + 0.1 * 0.1144 W/m2
+    for F_cmb, stops in ((1.72, True), (1.76, False), (-1.76, False), (0.0, True)):
+        h.hf_row['F_cmb'] = F_cmb
+        assert terminate._check_radeqm(h) is stops
+    h.hf_row.update(F_cmb=40.39, F_atm_T_magma=0.0)
+    assert terminate._check_radeqm(h) is True
+
+
+@pytest.mark.unit
+def test_a_row_without_an_interior_step_shows_no_balance(patch_statusfile):
+    """A row whose interior step failed keeps the F_int of the row before. It shows no balance
+    when the flux follows the surface; with the held flux F_atm decides, as in each row."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=20.0, F_atm=20.0, F_tidal=15.0, F_radio=5.0, F_atm_slope=60.0)
+    h.hf_row.update(F_atm_T_magma=2000.0, interior_converged=-1.0)
+    assert terminate._check_radeqm(h) is False and patch_statusfile == []
+    h.hf_row['interior_converged'] = 1.0
+    assert terminate._check_radeqm(h) is True
+    h.hf_row.update(interior_converged=-1.0, F_atm_T_magma=0.0)
+    assert terminate._check_radeqm(h) is True
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('F_int, F_atm, stops', [(200.0, 70.0, True), (70.0, 200.0, False)])
+def test_the_relative_tolerance_belongs_to_the_step_mean(patch_statusfile, F_int, F_atm, stops):
+    """With rtol 0.5 a loss of 200 W/m2 balances sources of 110 W/m2, and one of 70 W/m2 does
+    not. The step mean sets this limit, not F_atm."""
+    cfg = _cfg()
+    cfg.params.stop.radeqm.rtol = 0.5
+    h = _handler(cfg)
+    h.hf_row.update(F_int=F_int, F_atm=F_atm, F_tidal=110.0, F_radio=0.0)
+    h.hf_row.update(F_atm_T_magma=2000.0, F_atm_slope=60.0)
+    assert terminate._check_radeqm(h) is stops
+    assert [code for _, code in patch_statusfile] == ([14] if stops else [])
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'F_atm, slope', [(1.0e5, 60.0), (70.0, 40.0), (-30.0, 40.0), (25.0, 0.0)]
+)
+def test_a_step_mean_of_an_older_mantle_shows_no_balance(patch_statusfile, F_atm, slope):
+    """F_int balances the sources, but the mantle after the step is more than 1 K away from its
+    balance: a giant impact melted it, or the slope of the step was wrong. A flux that does not
+    change with the surface has to balance the sources itself, within 1 + 0.1 * 20 = 3 W/m2."""
+    h = _handler(_cfg())
+    h.hf_row.update(F_int=20.0, F_tidal=15.0, F_radio=5.0, F_atm_T_magma=2000.0)
+    h.hf_row.update(F_atm=F_atm, F_atm_slope=slope)
+    assert terminate._check_radeqm(h) is False
+    h.hf_row['F_atm'] = 22.0
+    assert terminate._check_radeqm(h) is True
+    assert [code for _, code in patch_statusfile] == [14]
+
+
+@pytest.mark.unit
 def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
     """Energy balance: prevent_warming=True exits when cooling stops (status 14)."""
     cfg = _cfg()
@@ -189,16 +382,27 @@ def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
         ({'atm_converged': -1.0, 'atm_fluxes_carried': 1.0}, False),
         ({'atm_converged': -1.0, 'atm_fluxes_carried': 0.0}, False),
         ({'atm_converged': 1.0, 'atm_fluxes_carried': 0.0}, True),
+        ({'atm_converged': 1.0, 'atm_mass_unsettled': 1.0}, False),
+        ({'atm_converged': 1.0, 'atm_mass_unsettled': 0.0}, True),
         ({'atm_converged': 0.0}, True),
         ({}, True),
     ],
-    ids=['fluxes-carried', 'rejected-own-fluxes', 'converged', 'no-solve', 'no-column'],
+    ids=[
+        'fluxes-carried',
+        'rejected-own-fluxes',
+        'converged',
+        'gas-off-the-shell',
+        'gas-of-the-shell',
+        'no-solve',
+        'no-column',
+    ],
 )
 def test_check_radeqm_needs_a_converged_atmosphere(
     patch_statusfile, prevent_warming, flags, stops
 ):
-    """A row with a rejected atmosphere solve ends the run neither as balanced nor as no
-    longer cooling; a row of a file without the flag is checked."""
+    """A row with a rejected atmosphere solve, or with a gas mass that does not fit the shell of
+    its column, ends the run neither as balanced nor as no longer cooling: the next column has
+    another pressure. A row of a file without the flags is checked."""
     cfg = _cfg()
     cfg.planet.prevent_warming = prevent_warming
     h = _handler(cfg)
@@ -498,6 +702,31 @@ def test_check_maxtime_triggers(patch_statusfile):
     h.hf_row['Time'] = 200.0
     assert terminate._check_maxtime(h) is True
     assert patch_statusfile[-1][1] == 13
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('outcome', 'code'),
+    [(None, 13), (1.0, 13), (0.0, 13), (-1.0, 21)],
+    ids=['no-record', 'solved', 'no-outcome', 'failed'],
+)
+def test_the_stop_time_in_a_row_with_a_failed_interior_solve_is_an_error(
+    monkeypatch, patch_statusfile, outcome, code
+):
+    """A run stops at its stop time in any case. It is complete only when the interior solved the
+    last step; after a failed solve that row holds the interior of an earlier time."""
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+    h = _handler(_cfg())
+    h.loops['total'] = 3
+    h.hf_row.pop('interior_converged')
+    if outcome is not None:
+        h.hf_row['interior_converged'] = outcome
+    h.hf_row['Time'] = 99.0
+    assert terminate.check_termination(h) is False
+    assert patch_statusfile == []
+    h.hf_row['Time'] = 100.0
+    assert terminate.check_termination(h) is True
+    assert [c for _, c in patch_statusfile] == [code]
 
 
 @pytest.mark.unit
@@ -804,25 +1033,64 @@ def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
 
 @pytest.mark.usefixtures('real_statusfile')
 def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
-    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
-    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
+    """The kept row reads the spectrum of its star_spec_time (400.6996 yr, a name rounded up to
+    400.7); a spectrum the dropped step wrote in the same whole year (400.9 yr) moves aside."""
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.utils.terminate import stop_o_trace_spent
 
     handler, data = _stop_case(
         tmp_path,
-        dict(Time=[500.6], star_spec_time=[400.0]),
-        dict(Time=500.9, star_spec_time=500.9),
+        dict(Time=[400.8], star_spec_time=[400.6996], star_spec_dist=[1.5e11]),
+        dict(Time=400.9, star_spec_time=400.9, star_spec_dist=1.5e11),
     )
-    for t in (-1, 400, 500):
+    for t in (-1, 400, '400p700', '400p900'):
         (data / f'{t}.sflux').write_text(str(t))
     stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
     assert sorted(f.name for f in data.iterdir()) == [
         '-1.sflux',
         '400.sflux',
-        '500.sflux.incomplete',
+        '400p700.sflux',
+        '400p900.sflux.incomplete',
     ]
-    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
+    assert handler.hf_row['star_spec_time'] == pytest.approx(400.6996)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_after_a_resume_of_an_older_run_keeps_its_spectra(tmp_path):
+    """A helpfile of an older run has no time of the spectrum; a resume reads its columns as 0.
+    The stop then counts from the time of the kept row (400.8 yr): the spectra of 10 and 400 yr
+    stay, and that of the dropped step (400.9 yr) moves aside."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[10.0, 400.8], star_spec_time=[0.0, 0.0], star_spec_dist=[0.0, 0.0]),
+        dict(Time=400.9, star_spec_time=400.9, star_spec_dist=1.5e11),
+    )
+    for t in (10, 400, '400p900'):
+        (data / f'{t}.sflux').write_text(str(t))
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    left = sorted(f.name for f in data.iterdir())
+    assert left == ['10.sflux', '400.sflux', '400p900.sflux.incomplete']
+    assert handler.hf_row['Time'] == pytest.approx(400.8)  # the kept row, not the dropped step
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_stop_in_the_first_loops_keeps_the_spectrum_of_the_start(tmp_path):
+    """The rows of the first loops have the time 0 and read the spectrum of 1 yr. A stop in the
+    first step after them (1 yr) leaves the file of that spectrum in place."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    spectrum = dict(star_spec_time=1.0, star_spec_dist=1.5e11)
+    handler, data = _stop_case(
+        tmp_path, [dict(Time=0.0, **spectrum)] * 3, dict(Time=1.0, **spectrum)
+    )
+    (data / '1p000.sflux').write_text('kept')
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert [f.name for f in data.iterdir()] == ['1p000.sflux']
+    assert handler.hf_row == dict(Time=0.0, **spectrum)
 
 
 @pytest.mark.usefixtures('real_statusfile')

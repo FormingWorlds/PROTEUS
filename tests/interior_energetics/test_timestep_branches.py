@@ -70,7 +70,11 @@ def _build_config(method='adaptive', dt_initial=10.0, dt_max=1.0e7, propconst=50
         afe_max_rel_change=0.0,
     )
     star = SimpleNamespace(bol_scale=1.0, bol_scale_start=None, bol_scale_duration=0.0)
-    return SimpleNamespace(params=SimpleNamespace(dt=dt, stop=_stop_namespace()), star=star)
+    return SimpleNamespace(
+        params=SimpleNamespace(dt=dt, stop=_stop_namespace()),
+        star=star,
+        interior_energetics=SimpleNamespace(surface_flux_law='held'),
+    )
 
 
 def _two_row_hf():
@@ -105,6 +109,34 @@ def _long_hf(n_rows=12, dt_prev=1.0e3, phi=1.0, p_surf=1.0e5, f_atm=1.0e4):
 # ---------------------------------------------------------------------------
 # next_step branch coverage
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    'F_last, slope, grows',
+    [
+        (145.0, 0.0, False),
+        (145.0, 200.0, True),
+        (145.0, 40.0, False),
+        (1390.0, 149.0, False),
+    ],
+)
+def test_the_step_of_a_flux_that_follows_the_surface_takes_changes_in_kelvin(
+    F_last, slope, grows
+):
+    """Near balance F_atm goes from 100 to 145 W/m2, 45 % more. Under 200 W/m2/K this is 0.2 K of
+    the surface, so the step grows; without the law, and under 40 W/m2/K, it shrinks. A jump of
+    1290 W/m2 is 8.7 K and shrinks it: a new structure after a long step starts short steps."""
+    config, rows = _build_config(), _long_hf(f_atm=100.0)
+    rows.loc[rows.index[-1], 'F_atm'] = F_last
+    rows['F_atm_slope'] = slope
+    config.interior_energetics.surface_flux_law = 'held'  # a resume of the run with it
+    dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
+    assert dt == pytest.approx(0.8e3, rel=1e-12)
+    config.interior_energetics.surface_flux_law = 'follow'
+    dt = next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0)
+    assert dt == pytest.approx(1.0e3 * (1.6 if grows else 0.8), rel=1e-12)
+    rows.loc[rows.index[-1], 'F_atm'] = 100.0
+    assert next_step(config, {}, {'Time': rows['Time'].iloc[-1]}, rows, 1.0) > 1.5e3
 
 
 def test_next_step_uses_static_one_year_when_time_below_two_years():
@@ -318,6 +350,21 @@ def test_radiogenic_flux_changes_the_time_to_equilibrium():
     assert np.isinf(_estimate_radeq(rows, 0, 1))
 
 
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_reaches_balance_with_its_step_means():
+    """Step means of 80 and 60 W/m2 over a source of 20 W/m2 belong to 50 and 200 yr, so the
+    balance comes at 500 yr, 200 yr after the last row. Means that fall faster put it before the
+    last row, and the estimate is then half the last step of 200 yr. F_atm stays at 300 W/m2 and
+    never gives a balance."""
+    rows = _long_hf(n_rows=3, f_atm=300.0)
+    rows['Time'], rows['F_int'], rows['F_tidal'] = [0.0, 100.0, 300.0], [0.0, 80.0, 60.0], 20.0
+    assert _estimate_radeq(rows, -2, -1) == np.inf
+    rows['F_atm_T_magma'] = 2000.0
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(200.0, rel=1e-12)
+    rows['F_int'] = [0.0, 400.0, 60.0]
+    assert _estimate_radeq(rows, -2, -1) == pytest.approx(100.0, rel=1e-12)
+
+
 def test_estimate_radeq_extrapolates_to_flux_zero():
     """At F_atm decreasing from 200 to 100 W/m^2 over 1000 yr (no
     tides/radio), time to F=0 is 1000 yr. Discrimination: a regression
@@ -371,6 +418,21 @@ def test_estimate_escape_returns_inf_when_pressure_flat():
     hf_all_high = _long_hf(n_rows=4, p_surf=5.0e6)
     assert _estimate_escape(hf_all_low, i1=-2, i2=-1) == np.inf
     assert _estimate_escape(hf_all_high, i1=-2, i2=-1) == np.inf
+
+
+@pytest.mark.physics_invariant
+def test_estimate_escape_ignores_a_change_of_the_mass_factor():
+    """A new gas mass factor moves the pressure and no gas. Only the pressure times the
+    factor in use follows the gas mass, so a factor from 1.2 to 1.5 at constant mass is no
+    escape."""
+    hf_all = _long_hf(n_rows=4, p_surf=2.5e3)
+    hf_all['atm_mass_factor_used'] = 1.2
+    hf_all.loc[3, ['P_surf', 'atm_mass_factor_used']] = 2.0e3, 1.5
+    assert _estimate_escape(hf_all, i1=-2, i2=-1) == np.inf
+    # A tenth of the gas lost over the same step is seen, at 9 steps to the end
+    hf_all.loc[3, 'P_surf'] = 1.8e3
+    step = hf_all['Time'].iloc[-1] - hf_all['Time'].iloc[-2]
+    assert _estimate_escape(hf_all, i1=-2, i2=-1) == pytest.approx(9.0 * step, rel=1e-9)
 
 
 def test_estimate_escape_extrapolates_to_zero_pressure():

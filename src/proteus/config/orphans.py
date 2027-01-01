@@ -25,7 +25,7 @@ log = logging.getLogger('fwl.' + __name__)
 # Keys that are no longer read -> the reason; tools/migrate_config_v3.py removes them
 RETIRED_KEYS = {
     'interior_struct.zalmoxis.lowt_extension': (
-        'the solid tables take the cold part of the PALEOS solid table without it'
+        'the entropy tables hold the solid states of PALEOS v2 from 100 K without it'
     ),
     'orbit.obliqua.solid.bulk_l': (
         'Obliqua takes the melt bulk modulus from the interior rheology profiles'
@@ -279,13 +279,13 @@ def format_orphan_message(
 
     if retired:
         reasons = '\n'.join(f'  "{key}": {RETIRED_KEYS[key]}.' for key in retired)
+        plural = 's' if len(retired) > 1 else ''
+        command = shlex.join(['python', 'tools/migrate_config_v3.py', '--', str(path)])
         blocks.append(
-            f'Retired configuration key{"s" * (len(retired) > 1)} in {path}:\n{reasons}\n'
-            f'  Remove retired keys with `python tools/migrate_config_v3.py '
-            f'{shlex.quote(str(path))}`, which '
-            'writes a new file, and use that file, also to resume or plot a run. Where a '
-            'command reads the file by its name, as for a grid with cfgs/, put the new file in '
-            'its place.'
+            f'Retired configuration key{plural} in {path}:\n{reasons}\n'
+            f'  Remove retired keys with `{command}`, which '
+            'writes a new file. Use the new file to start, resume or plot a run. '
+            'If a grid reads the file by name from cfgs/, replace the file there.'
         )
 
     if mistyped:

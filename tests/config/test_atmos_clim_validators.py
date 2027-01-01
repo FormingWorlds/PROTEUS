@@ -5,14 +5,18 @@ from __future__ import annotations
 import logging
 import math
 import re
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from proteus.config import read_config, structure_config
 from proteus.config._atmos_clim import (
+    DOC_GROUPS,
     Agni,
     AtmosClim,
+    Dummy,
     surf_state_to_int,
     valid_agni,
     valid_p_obs,
@@ -20,6 +24,9 @@ from proteus.config._atmos_clim import (
     valid_surface_skin,
 )
 from proteus.utils.data import SPECTRAL_FILE_FOLDERS
+
+hypothesis = pytest.importorskip('hypothesis')
+st = hypothesis.strategies
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -38,6 +45,7 @@ def _make_agni_instance(**kwargs):
         'spectral_bands': '64',
         'p_top': 1e-5,
         'num_levels': 50,
+        'surf_level_density': 1.0,
         'p_obs': 1e-3,
     }
     agni_defaults = {
@@ -48,6 +56,8 @@ def _make_agni_instance(**kwargs):
         'spectral_file': None,
         'chemistry': 'none',
         'load_all_opacities': True,
+        'real_gas': False,
+        'helium_table': False,
     }
     parent_overrides = {k: kwargs.pop(k) for k in list(kwargs) if k in parent_defaults}
     parent_defaults.update(parent_overrides)
@@ -437,6 +447,104 @@ def test_valid_agni_warns_when_eq_chemistry_makes_load_all_opacities_false_moot(
 
 
 # ============================================================================
+# Moist convection of AGNI, and the mixing where heavy vapour stops convection
+# ============================================================================
+
+
+def test_moist_convection_is_off_unless_asked_for():
+    """Both options are off by default, `input/all_options.toml` states them, and a config file
+    can set them. 'none' means that convection never stops, and a TOML integer is a number."""
+    path = Path(__file__).parents[2] / 'input' / 'all_options.toml'
+    raw = read_config(path)
+    stated = raw['atmos_clim']['agni']
+    assert (stated['convection_moist'], stated['convection_kstop']) == (False, 'none')
+    assert (Agni().convection_moist, Agni().convection_kstop) == (False, None)
+    for value, kept in (('none', None), (1, 1.0), (0.03, 0.03)):
+        stated.update(convection_moist=True, convection_kstop=value)
+        agni = structure_config(raw, path).atmos_clim.agni
+        assert agni.convection_moist is True
+        assert agni.convection_kstop == kept
+        assert type(agni.convection_kstop) is type(kept)
+
+
+@pytest.mark.parametrize('zero', [0, 0.0, -0.0])
+def test_moist_convection_refuses_a_layer_without_any_mixing(zero):
+    """K = 0 stops the config load, because some atmospheres then have no steady state. The
+    message names a weak mixing as the way out. The smallest value of AGNI's range is valid."""
+    with pytest.raises(ValueError, match='convection_kstop.*no steady state.*0.03'):
+        Agni(convection_moist=True, convection_kstop=zero)
+    smallest = Agni(convection_moist=True, convection_kstop=1e-8)
+    assert smallest.convection_kstop == pytest.approx(1e-8)
+
+
+@hypothesis.settings(derandomize=True, deadline=None)
+@hypothesis.given(
+    value=st.one_of(
+        st.floats(),
+        st.integers(),
+        st.booleans(),
+        st.text(max_size=5),
+        st.lists(st.floats(), max_size=2),
+    )
+)
+@hypothesis.example(value=1e-8)
+@hypothesis.example(value=0.999e-8)
+@hypothesis.example(value=1e8)
+@hypothesis.example(value=1.001e8)
+@hypothesis.example(value=-0.03)
+@hypothesis.example(value=float('nan'))
+@hypothesis.example(value=float('inf'))
+@hypothesis.example(value=float('-inf'))
+@hypothesis.example(value='none')
+def test_mixing_coefficient_is_a_number_in_the_range_of_agni(value):
+    """Any other value than 'none' and a number from 1e-8 to 1e8 m2/s stops the config load."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if value == 'none' or (number and 1e-8 <= value <= 1e8):
+        kept = Agni(convection_moist=True, convection_kstop=value).convection_kstop
+        assert kept == (None if value == 'none' else value)
+    else:
+        with pytest.raises(ValueError, match='convection_kstop'):
+            Agni(convection_moist=True, convection_kstop=value)
+
+
+@pytest.mark.parametrize(
+    ('conflict', 'message'),
+    [
+        ({'latent_heat': True}, 'latent_heat = false'),
+        ({'rainout': False}, 'rainout = true'),
+        ({'convection': False}, 'convection = true'),
+        ({'mlt_criterion': 'l'}, 'mlt_criterion = "s"'),
+        (
+            {'latent_heat': True, 'mlt_criterion': 'l'},
+            'latent_heat = false and mlt_criterion = "s"',
+        ),
+    ],
+    ids=['latent_heat_twice', 'no_rain', 'no_convection', 'ledoux', 'two_conflicts'],
+)
+def test_moist_convection_refuses_options_that_agni_cannot_combine(conflict, message):
+    """Moist convection holds the heat of condensation, so `latent_heat` would count it twice. It
+    also needs rain, convection and the Schwarzschild criterion. Off, or with another atmosphere
+    module, the same options load."""
+    moist = Agni(convection_moist=True, **conflict)
+    with pytest.raises(ValueError, match=re.escape(message)):
+        AtmosClim(module='agni', agni=moist)
+    assert AtmosClim(module='janus', agni=moist).agni is moist
+    assert AtmosClim(module='agni', agni=Agni(**conflict)).agni.convection_moist is False
+
+
+def test_mixing_coefficient_needs_moist_convection():
+    """Without moist convection AGNI does not look for heavy vapour, so a coefficient has no use.
+    A grid can set the 2 options in any order, as only the complete config is checked."""
+    agni = Agni(convection_kstop=0.03)
+    with pytest.raises(ValueError, match='convection_kstop.*convection_moist = true'):
+        AtmosClim(module='agni', agni=agni)
+    agni.convection_moist = True
+    assert AtmosClim(module='agni', agni=agni).agni.convection_kstop == pytest.approx(0.03)
+    with pytest.raises(ValueError, match='convection_moist'):
+        Agni(convection_moist=1)
+
+
+# ============================================================================
 # valid_surface_skin: a positive number, or 'saturation' for both with a skin
 # ============================================================================
 
@@ -512,6 +620,94 @@ def test_saturation_skin_loads_from_toml_and_a_half_pair_is_refused(tmp_path):
     (tmp_path / 'half.toml').write_text(text)
     with pytest.raises(ValueError, match="surface_k='saturation'"):
         read_config_object(tmp_path / 'half.toml')
+
+
+# AtmosClim with the skin thickness from convection; keyword arguments set other fields
+_atmos_clim = partial(AtmosClim, surface_d='convection')
+_dummy_clim = partial(AtmosClim, module='dummy', rayleigh=False)
+
+
+@pytest.mark.unit
+def test_convection_skin_loads_with_a_conductivity_and_the_skin_state(tmp_path):
+    """surface_d = 'convection' loads from TOML with a numeric surface_k and with the given
+    coefficient, or with 0.089 when the file gives none; the default skin stays 1 cm."""
+    from proteus.config import read_config_object
+
+    root = Path(__file__).resolve().parents[2]
+    text = (root / 'input' / 'all_options.toml').read_text()
+    text, n = re.subn(r'surface_d(\s*)=\s*0\.01', r"surface_d\1= 'convection'", text)
+    assert n == 1
+    for line, coefficient in (('', 0.089), ('surface_convection_coefficient = 0.156', 0.156)):
+        case, n = re.subn(r'surface_convection_coefficient\s*=\s*0\.089', line, text)
+        assert n == 1
+        (tmp_path / 'case.toml').write_text(case)
+        atm = read_config_object(tmp_path / 'case.toml').atmos_clim
+        assert (atm.surface_d, atm.surf_state) == ('convection', 'skin')
+        assert atm.surface_k == pytest.approx(2.0, rel=1e-15)
+        assert atm.surface_convection_coefficient == pytest.approx(coefficient, rel=1e-15)
+    assert AtmosClim().surface_d == pytest.approx(0.01, rel=1e-15)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('changes', 'match'),
+    [
+        ({'surf_state': 'fixed'}, "surf_state='skin'"),
+        ({'surface_k': 'saturation'}, 'surface_k'),
+        ({'surface_k': 'convection'}, 'surface_k'),
+        ({'surface_k': math.inf}, 'surface_k'),
+        ({'surface_d': 'Convection'}, 'surface_d'),
+        (
+            {'module': 'dummy', 'rayleigh': False, 'dummy': Dummy(fixed_flux=1.0e4)},
+            'fixed_flux',
+        ),
+    ],
+    ids=['fixed-state', 'saturation-k', 'convection-k', 'infinite-k', 'case', 'fixed-flux'],
+)
+def test_convection_skin_refuses_what_gives_no_layer(changes, match):
+    """The layer needs the skin state, a finite conductivity and an atmosphere that solves
+    the skin balance; surface_k itself never takes 'convection'."""
+    with pytest.raises(ValueError, match=match):
+        _atmos_clim(**changes)
+    # The grey dummy atmosphere solves the balance
+    assert _atmos_clim(module='dummy', rayleigh=False).surface_d == 'convection'
+
+
+@pytest.mark.unit
+def test_convection_coefficient_accepts_exactly_0_05_to_0_2():
+    """Property: a number is accepted if and only if it lies in [0.05, 0.2]; a bool, a
+    string, None, NaN and the infinities are refused, and an accepted one gives a layer."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    from proteus.atmos_clim.surface_skin import convective_layer_thickness
+
+    values = st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.floats(0.0, 0.3),
+        st.booleans(),
+        st.text(max_size=5),
+        st.none(),
+    )
+
+    @hypothesis.settings(max_examples=300, deadline=None)
+    @hypothesis.given(values)
+    @hypothesis.example(0.05)
+    @hypothesis.example(0.2)
+    @hypothesis.example(math.nextafter(0.05, 0.0))
+    @hypothesis.example(math.nextafter(0.2, 1.0))
+    @hypothesis.example(True)
+    @hypothesis.example('0.089')
+    def check(value):
+        number = isinstance(value, float)
+        if number and 0.05 <= value <= 0.2:
+            c = _atmos_clim(surface_convection_coefficient=value).surface_convection_coefficient
+            assert c == value
+            assert 0.0 < convective_layer_thickness(1e5, 0.1, 10.0, 2.0, c) < math.inf
+        else:
+            with pytest.raises((TypeError, ValueError), match='surface_convection_coefficient'):
+                _atmos_clim(surface_convection_coefficient=value)
+
+    check()
 
 
 @pytest.mark.unit
@@ -621,8 +817,6 @@ def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
 
 
-hypothesis = pytest.importorskip('hypothesis')
-st = hypothesis.strategies
 _SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
 
 
@@ -745,6 +939,118 @@ def test_agni_grid_preserves_top(levels, top, ratio):
     assert column(ratio + 1e-9).p_top == pytest.approx(top, rel=0, abs=0)
 
 
+@hypothesis.given(
+    st.one_of(
+        st.floats(),
+        st.floats(0.0, 25.0),
+        st.integers(-1, 25),
+        st.booleans(),
+        st.text(max_size=5),
+        st.none(),
+    )
+)
+@hypothesis.example(1.0)
+@hypothesis.example(20.0)
+@hypothesis.example(math.nextafter(1.0, 0.0))
+@hypothesis.example(math.nextafter(20.0, 21.0))
+@hypothesis.example(True)
+@hypothesis.example('5.5')
+def test_surface_level_density_domain(value):
+    """AGNI takes a number from 1 to 20; a bool, a string, None, NaN and inf are refused.
+
+    The other modules have no such setting, so they take 1 only.
+    """
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and 1 <= value <= 20:
+        density = AtmosClim(module='agni', surf_level_density=value).surf_level_density
+        assert density == value
+        assert type(density) is float  # AGNI takes no integer here
+    else:
+        with pytest.raises(ValueError, match='surf_level_density'):
+            AtmosClim(module='agni', surf_level_density=value)
+    for other in (partial(AtmosClim, module='janus'), _dummy_clim):
+        if number and value == 1:
+            assert other(surf_level_density=value).surf_level_density == value
+        else:
+            with pytest.raises(ValueError, match='surf_level_density'):
+                other(surf_level_density=value)
+
+
+def test_surface_level_density_message_names_the_exact_value():
+    """A value just outside the range is not rounded to an accepted one in the message."""
+    with pytest.raises(ValueError, match=r'from 1 to 20, got 20\.000001'):
+        AtmosClim(module='agni', surf_level_density=20.000001)
+    with pytest.raises(ValueError, match=r'surf_level_density = 1\.0000001`'):
+        AtmosClim(module='janus', surf_level_density=1.0000001)
+
+
+def test_surface_level_density_reads_from_toml(tmp_path):
+    """The key loads from a file; without it the levels stay evenly spaced."""
+    from proteus.config import read_config_object
+
+    text = (Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml').read_text()
+
+    def load(line):
+        """Replace the line of the key and read the file."""
+        case, n = re.subn(r'surf_level_density\s*=\s*1\.0', line, text)
+        assert n == 1
+        (tmp_path / 'case.toml').write_text(case)
+        return read_config_object(tmp_path / 'case.toml').atmos_clim
+
+    for value in ('true', '"5.5"'):
+        with pytest.raises(ValueError, match='surf_level_density'):
+            load(f'surf_level_density = {value}')
+    for line, expected in (
+        ('', 1.0),
+        ('surf_level_density = 5', 5.0),
+        ('surf_level_density = 5.5', 5.5),
+    ):
+        clim = load(line)
+        assert clim.surf_level_density == pytest.approx(expected, rel=1e-15)
+        assert type(clim.surf_level_density) is float
+        assert clim.num_levels == 50
+
+
+def test_surface_levels_tutorial_config():
+    """The tutorial loads with the settings that its page describes."""
+    from proteus.config import read_config_object
+
+    root = Path(__file__).resolve().parents[2]
+    config = read_config_object(root / 'input' / 'tutorials' / 'tutorial_surface_levels.toml')
+    clim, stop = config.atmos_clim, config.params.stop
+    assert (clim.module, clim.surf_state, clim.num_levels) == ('agni', 'fixed', 72)
+    assert clim.surf_level_density == pytest.approx(5.5, rel=1e-15)
+    assert stop.iters.maximum == 2
+    assert stop.time.minimum == pytest.approx(1000, rel=1e-12)
+
+
+@pytest.mark.parametrize('density', [1.0, 5.5, 20.0])
+def test_dense_levels_keep_a_gap_in_the_thinnest_column(density):
+    """The message names a surface pressure that the check accepts, and there 0.4 of a layer
+    `density` times thinner than the mean one holds 3.9 pressure ratios of 1.0001."""
+
+    def column(limit):
+        """Set the lowest surface pressure of a full column [bar]."""
+        return AtmosClim(
+            module='agni',
+            num_levels=72,
+            p_top=1e-4,
+            surf_level_density=density,
+            agni=Agni(psurf_thresh=limit),
+        )
+
+    with pytest.raises(ValueError, match='psurf_thresh') as error:
+        column(1e-4)
+    assert f'surf_level_density = {density:g}' in str(error.value)
+    limit = float(re.search(r'above ([\d.e+-]+) bar', str(error.value))[1])
+    thinnest = 0.4 * math.log10(limit / 1e-4) / (72 * density)
+    # 0.4 of the 10 ratios per layer in the check, less its end terms
+    assert thinnest / math.log10(1.0001) == pytest.approx(3.92, abs=0.02)
+    assert column(limit).num_levels == 72
+    with pytest.raises(ValueError, match='psurf_thresh'):
+        column(limit * (1 - 1e-6))
+
+
 @pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
 def test_agni_top_requires_a_finite_pressure(top):
     """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
@@ -759,6 +1065,8 @@ def test_agni_grid_rejects_an_unrepresentable_pressure():
         AtmosClim(module='agni', p_top=1e305)
     with pytest.raises(ValueError, match='pressure grid'):
         AtmosClim(module='agni', num_levels=1000000)
+    with pytest.raises(ValueError, match='surf_level_density'):
+        AtmosClim(module='agni', num_levels=38000, p_top=1e-22, surf_level_density=20)
 
 
 @hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats(), st.just(0.0)))
@@ -781,3 +1089,34 @@ def test_only_agni_refuses_a_zero_transparent_limit(module):
     else:
         atm = AtmosClim(module=module, rayleigh=False, agni=agni)
         assert atm.agni.psurf_thresh == 0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('real_gas', [True, False])
+@pytest.mark.parametrize('helium_table', [True, False])
+def test_valid_agni_helium_table_needs_real_gas(real_gas, helium_table):
+    """The helium table acts only on real gases, so asking for it with ideal gases is refused."""
+    inst = _make_agni_instance(real_gas=real_gas, helium_table=helium_table)
+    if helium_table and not real_gas:
+        with pytest.raises((ValueError, RuntimeError, TypeError)) as excinfo:
+            valid_agni(inst, None, None)
+        assert isinstance(excinfo.value, ValueError)
+        assert re.search('real_gas=true.*helium_table=true', str(excinfo.value))
+    else:
+        assert valid_agni(inst, None, None) is None
+
+
+@pytest.mark.unit
+def test_helium_table_is_off_by_default():
+    """A config that does not name the table keeps the Van der Waals density of helium."""
+    assert Agni().helium_table is False
+    assert Agni(helium_table=True).helium_table is True
+
+
+@pytest.mark.unit
+def test_helium_table_in_config_reference():
+    """List the table once, with the other AGNI physics options."""
+    groups = [fields for _, _, fields in DOC_GROUPS['Agni'] if 'helium_table' in fields]
+    assert len(groups) == 1
+    assert groups[0].count('helium_table') == 1
+    assert 'real_gas' in groups[0]

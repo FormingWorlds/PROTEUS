@@ -116,6 +116,9 @@ def _make_interior_t(nlev_s: int):
     interior_o.shear = np.full(nlev_s, 6e10)
     interior_o.bulk = np.full(nlev_s, 2e11)
     interior_o.phi = np.zeros(nlev_s)
+    interior_o.temp = np.full(nlev_s, 1500.0)  # [K]
+    interior_o.temp_melt = None
+    interior_o.pres = np.zeros(nlev_s)  # [Pa]
     interior_o.perm = np.full(nlev_s, 1e-12)
     # bulk modulus profiles the interior rheology sets: drained and melt
     interior_o.bulkd = np.full(nlev_s, 1.5e11)
@@ -177,6 +180,7 @@ def _make_config(module: str, perturber: str, star_planet_model: str | None = No
     cfg.interior_energetics.grain_size = 1e-3
     # 10**2.0 == 1e2 Pa s, 10**22.0 == 1e22 Pa s: reproduces the old
     # visc_l=1e2/visc_s=1e22 test values through the new log10 fields.
+    cfg.interior_energetics.melt_viscosity = 'constant'
     cfg.interior_energetics.melt_log10visc = 2.0
     cfg.interior_energetics.solid_log10visc = 22.0
     cfg.interior_energetics.boundary = types.SimpleNamespace(
@@ -365,13 +369,14 @@ def test_run_obliqua_passes_the_interior_drained_bulk_profile(monkeypatch, tmp_p
     fake_jl.Obliqua.interior.get_permeability.assert_not_called()
 
 
-def _run_args(monkeypatch, tmp_path, interior_o, module='aragog'):
+def _run_args(monkeypatch, tmp_path, interior_o, module='aragog', melt_viscosity='constant'):
     """Run ``run_obliqua`` for the star perturber; return the run_tides arguments and the
     fake Julia namespace."""
     from proteus.orbit import obliqua as obliqua_mod
 
     _patch_identity_conversions(monkeypatch, obliqua_mod)
     cfg = _make_config(module=module, perturber='star', star_planet_model='sp1d')
+    cfg.interior_energetics.melt_viscosity = melt_viscosity
     hf_row = {'Time': 10.0, 'axial_period': 86400.0, 'orbital_period': 86400.0 * 365.0,
               'eccentricity': 0.1, 'semimajorax': 1.5e11, 'M_star': 2.0e30}  # fmt: skip
     fake_jl = _make_fake_jl(
@@ -383,6 +388,36 @@ def _run_args(monkeypatch, tmp_path, interior_o, module='aragog'):
         hf_row, dirs=dirs, interior_o=interior_o, tides_o=Tides_t(), config=cfg
     )
     return fake_jl.Obliqua.run_tides.call_args[0], fake_jl
+
+
+@pytest.mark.physics_invariant
+def test_run_obliqua_passes_the_mean_melt_viscosity_of_the_law(monkeypatch, tmp_path):
+    """With the melt viscosity law and Aragog, Obliqua gets 1 melt viscosity: the mean of ln(eta)
+    over the mass of the melt. Here 3 parts are at 135 GPa and 5944 K, 0.013666 Pa s, and 1 part
+    at 0 GPa and 2000 K, 0.17920 Pa s; a solid node does not count. A weight without the melt
+    fraction or without the cell mass, or a pressure in bar, is out. With the dummy interior the
+    tides keep the constant."""
+    deep, shallow = 0.013666, 0.17920  # Pa s
+    interior_o = _make_interior_t(3)
+    interior_o.phi = np.array([0.5, 0.0, 1.0])
+    interior_o.mass = np.array([6e20, 1e20, 1e20])
+    interior_o.porosity = np.array([0.6, 0.0, 1.0])
+    interior_o.temp = np.full(3, 2500.0)
+    interior_o.temp_melt = np.array([5944.0, 1500.0, 2000.0])
+    interior_o.pres = np.array([135e9, 50e9, 0.0])
+
+    def visc_l(**config):
+        args, _ = _run_args(monkeypatch, tmp_path, interior_o, **config)
+        return args[-1]['orbit']['obliqua']['visc_l']
+
+    law = visc_l(melt_viscosity='mgsio3')
+    assert law == pytest.approx((deep**3 * shallow) ** 0.25, rel=1e-4)
+    by_fraction, by_mass = (deep * shallow**2) ** (1 / 3), (deep**6 * shallow) ** (1 / 7)
+    assert min(abs(by_fraction / law - 1.0), abs(by_mass / law - 1.0)) > 0.2
+    interior_o.pres *= 1e-5
+    assert abs(visc_l(melt_viscosity='mgsio3') / law - 1.0) > 0.2
+    for config in ({}, {'melt_viscosity': 'mgsio3', 'module': 'dummy'}):
+        assert visc_l(**config) == pytest.approx(100.0, rel=1e-12)
 
 
 def test_run_obliqua_passes_the_interior_melt_bulk_profile(monkeypatch, tmp_path):

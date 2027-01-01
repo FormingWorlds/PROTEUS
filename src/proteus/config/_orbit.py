@@ -445,9 +445,9 @@ class Orbit:
         Instellation flux initially received by the planet in Earth units.
 
     zenith_angle: float
-        Characteristic angle of incoming stellar radiation, relative to the zenith [deg].
+        Characteristic angle of incoming stellar radiation, relative to the zenith [deg]. The absorbed flux scales with its cosine, so set it together with s0_factor.
     s0_factor: float
-        Scale factor applies to incoming stellar radiation to represent planetary rotation.
+        Scale factor for the incoming stellar radiation. s0_factor * cos(zenith_angle) is the share of the stellar flux that the column receives: 1/4 for the mean of the whole planet, as with the defaults.
 
     star_planet_model: str | None
         Select star-planet orbit module to use. Choices: 'none', 'sp0d', 'sp1d', 'parameterized'.

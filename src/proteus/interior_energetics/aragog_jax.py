@@ -25,7 +25,12 @@ from proteus.interior_energetics.aragog_phase import (
     check_solver_buoyancy,
 )
 from proteus.interior_energetics.common import Interior_t
-from proteus.utils.helper import atomic_target, format_subyear_time
+from proteus.utils.helper import (
+    NETCDF_DIGEST,
+    atomic_target,
+    format_subyear_time,
+    netcdf_digest,
+)
 
 jax.config.update('jax_enable_x64', True)
 
@@ -55,6 +60,11 @@ class AragogJAXRunner:
         hf_all,
         interior_o: Interior_t,
     ):
+        if config.interior_energetics.surface_flux_law == 'follow':
+            raise ValueError(
+                'The diffrax solver holds F_atm over the step: '
+                "interior_energetics.surface_flux_law = 'follow' needs the CVODE solver"
+            )
         # The numpy AragogRunner already ran setup (logger, time step, solver).
         # We just grab the solver reference and build JAX-specific components.
         self.aragog_solver = interior_o.aragog_solver
@@ -255,7 +265,10 @@ class AragogJAXRunner:
             np.asarray(eos.temperature(mesh.P_basic[:1], jnp.asarray(S_basic[:1])))[0]
         )
         mass = rho * vol
-        M_mantle = float(mass.sum())
+        # Structural mass of the solver mesh, as in EntropySolver.get_state()
+        radii = np.asarray(mesh.radii_basic)[[0, -1]]
+        mesh_eos = self.aragog_solver.evaluator.mesh.eos
+        M_mantle = float(np.diff(mesh_eos.get_mass_within_radii(radii))[0])
         # Mass-weighted melt fraction = M_mantle_liquid / M_mantle.
         # Matches the formulation in aragog/src/aragog/solver/
         # entropy_solver.py:get_state(). Mass-weighting (not
@@ -288,7 +301,7 @@ class AragogJAXRunner:
         props = evaluate_phase(eos, self._params_jax, P, S)
         visc = np.asarray(props.viscosity)
         Cp_arr = np.asarray(props.heat_capacity)
-        Cp_eff = float(np.sum(mass * Cp_arr)) / max(M_mantle, 1.0)
+        Cp_eff = float(np.sum(mass * Cp_arr)) / max(float(mass.sum()), 1.0)
 
         # Thermal energy: E_th = sum(mass_i * Cp_i * T_i)
         E_th = float(np.sum(mass * Cp_arr * T))
@@ -313,6 +326,11 @@ class AragogJAXRunner:
         interior_o.radius = r_basic  # m
         interior_o.mass = mass
         interior_o.temp = T
+        interior_o.temp_melt = (
+            np.asarray(props.temperature)
+            if self._config.interior_energetics.melt_viscosity != 'constant'
+            else None
+        )
         interior_o.pres = np.asarray(P)
 
         log.info(
@@ -329,8 +347,8 @@ class AragogJAXRunner:
             'Phi_global': Phi_global,
             'RF_depth': RF_depth,
             'F_int': hf_row['F_atm'],
-            'M_mantle_liquid': float(np.sum(phi * mass)),
-            'M_mantle_solid': float(M_mantle - np.sum(phi * mass)),
+            'M_mantle_liquid': Phi_global * M_mantle,
+            'M_mantle_solid': (1.0 - Phi_global) * M_mantle,
             'Phi_global_vol': Phi_global,  # simplified (same as mass-weighted)
             'T_pot': T_magma,
             'T_cmb': T_core,
@@ -409,3 +427,4 @@ class AragogJAXRunner:
             vol = np.asarray(mesh.volume)
             ds.createVariable('phi_global', np.float64)
             ds['phi_global'][...] = float(np.dot(phi, vol) / vol.sum())
+            ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))

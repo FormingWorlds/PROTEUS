@@ -279,6 +279,35 @@ is_own_clone() {
     [ -n "$top" ] && [ "$top" -ef "$dir" ]
 }
 
+# Usage: fetch_movable_clone <clone-dir> <ref>. A clone at <ref> passes without a fetch. For any other it
+# fetches origin and stops the script when origin has no <ref>, or when a checkout would leave modified
+# tracked files or commits of HEAD on no remote branch and under no tag. A plain command under set -e.
+fetch_movable_clone() {
+    local dir="$1" ref="$2" qdir work
+    qdir=$(printf '%q' "$dir")
+    if ! is_own_clone "$dir"; then
+        echo "ERROR: $dir is not a git clone of its own; move it away and run this again." >&2
+        exit 1
+    fi
+    [ "$(git -C "$dir" rev-parse HEAD)" != "$(git -C "$dir" rev-parse --verify --quiet "$ref^{commit}")" ] || return 0
+    git -C "$dir" fetch --quiet origin
+    # git checkout also takes the name of a branch that only origin has.
+    if ! git -C "$dir" rev-parse --verify --quiet "$ref^{commit}" >/dev/null &&
+        ! git -C "$dir" rev-parse --verify --quiet "refs/remotes/origin/$ref^{commit}" >/dev/null; then
+        echo "ERROR: $dir stays as it is: its remote $(git -C "$dir" remote get-url origin) has no $ref, which" >&2
+        echo "       PROTEUS expects. Set the remote that has it, or move the folder away; then run this again." >&2
+        exit 1
+    fi
+    work=$(git --no-optional-locks -C "$dir" status --porcelain --untracked-files=no)
+    work+=$(git -C "$dir" rev-list -n 1 HEAD --not --remotes --tags)
+    [ -n "$work" ] || return 0
+    echo "ERROR: $dir stays as it is: it has modified files or local commits, and PROTEUS expects $ref." >&2
+    echo "       To keep your work and move the clone, run these commands (choose any branch name):" >&2
+    printf '           git -C %s %s\n' "$qdir" stash "$qdir" "branch my-work" "$qdir" "checkout $ref" >&2
+    echo "       Then run this again. git -C $qdir stash pop brings modified files back." >&2
+    exit 1
+}
+
 # Usage: expected_text <distribution> <tag>. Prints what PROTEUS expects of a module clone: the
 # release tag when the clone has it, else the floor version in pyproject.toml.
 expected_text() {

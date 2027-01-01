@@ -6,7 +6,8 @@ condition replaces that reservoir with an energy budget of the core: secular
 cooling along the core adiabat, the latent heat of a growing inner core, the
 gravitational energy of the light elements it rejects, and radiogenic heat.
 This page explains how to switch it on, what it needs, and which output
-columns to read.
+columns to read. The last section shows how to follow the freezing of the mantle
+on the core, which does not need `core_module`.
 
 The parameters are listed with their types and defaults in the
 [interior reference](../Reference/config/interior.md#core-evolution-interior_energeticsaragogcore_module),
@@ -61,6 +62,35 @@ default `energy_balance` mode.
   `update_interval = 1e9` keeps the update triggers active, so a stratified
   core needs `update_interval = 0` written in the config.
 
+## Limit the heat flow of a frozen core
+
+A core can freeze completely while the mantle above it still convects. Solid iron moves by slow
+creep, so it brings heat to the CMB more slowly than liquid iron. The default ignores this: the
+mantle touches iron at the core temperature. Set a heat law for the solid iron to include it:
+
+```toml
+[interior_energetics.aragog.core_module]
+    solid_creep = "nishihara2023"   # dislocation creep of solid iron
+```
+
+`solid_creep = "constant"` with a `solid_viscosity` in Pa s takes 1 viscosity instead, for a test of
+how much the result depends on the creep law. Both laws act when the core is within 0.01 K of its
+melting temperature at the CMB, or colder. Until then the run follows the run without a law to the
+tolerance of the solver. While the law acts and heat flows out of the core, `T_cmb` stays the
+temperature of the core below the cold layer and `core_T_top` is the temperature of the iron surface;
+their difference is the contrast in the iron. The laws do not work with `stratification = true`.
+
+When the core is only $10^{-5}$ K hotter than the base of the mantle, the derivative of the heat
+flux with respect to mantle temperature can have the wrong sign in the Newton matrix even though
+heat flows out of the core.
+In a 15-year test with constant viscosity that starts 1.99 K below the melting point of iron,
+the energy imbalance of the core reaches $2.6 \times 10^{-5}$ of the heat that crosses the CMB.
+To allow for the spacing of floating-point numbers, the root solver adds $10^{-14}$ times the
+core temperature to its tolerance on the temperature contrast across the iron layer.
+
+[Heat flow through a frozen core](https://proteus-framework.org/aragog/Explanations/core_solid_layer.html)
+in the Aragog documentation explains the equations and the limits of the law.
+
 ## What happens in a run
 
 ### At the start and at a resume
@@ -90,7 +120,10 @@ the heat content of the core at the resume; a change of `alpha` does so with `"e
 
 ### At a structure update
 
-A structure update moves the CMB radius and pressure. It gives
+A structure update moves the CMB radius and pressure. Between 2 updates the core keeps
+both, also when the mantle follows the weight of the gas
+([the gas between 2 structure solves](../Explanations/model.md#the-gas-between-2-structure-solves)).
+The update gives
 the core nodes of the Zalmoxis structure the temperatures of the Aragog core
 adiabat, which goes through the core temperature at the CMB
 ([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).
@@ -182,7 +215,8 @@ after an impact.
 | Column | Use |
 |---|---|
 | `T_cmb` | Core temperature: the state of the core that the solver evolves. |
-| `T_cmb_node` | Temperature of the base of the mantle at the CMB pressure; `T_cmb - T_cmb_node` is the contrast that sets `F_cmb`, and `core_T_top - T_cmb_node` with `stratification = true`. |
+| `T_cmb_node` | Temperature of the base of the mantle at the CMB pressure; `core_T_top - T_cmb_node` is the contrast across the mantle layer at the end of the step, or after an impact at the end of the re-melting. `F_cmb` is the mean of the step, so it does not follow from this contrast alone. |
+| `core_T_top` | Temperature at the top of the core: `T_cmb`, or the top cell of the shell with `stratification = true`, or the temperature of the iron surface while a `solid_creep` law acts, from 0.01 K above the melting temperature at the CMB on. |
 | `core_r_icb`, `core_regime` | Radius of the inner core and the way the core freezes: 0 fully liquid, 1 from the centre outwards, 4 fully frozen. The codes 2 (from the top) and 3 (snow) do not appear: Aragog ends the run at such a state. |
 | `core_dynamo_margin`, `core_B_rms` | Entropy available for a dynamo and an estimate of the field strength. |
 | `E_core_residual_frac` | Closure of the core energy ledger: its residual against the summed magnitudes of the CMB heat and of the 3 booked terms. |
@@ -214,3 +248,39 @@ than `core_module`, and so are the other columns that the
 `core_bc = core_module`. Zero is also a valid value in a `core_module` run (no inner core yet, no field estimate under a
 subadiabatic CMB flux), so select runs by their configured `core_bc`, not by
 the column values.
+
+## How to follow the freezing of the mantle base
+
+While the lowest mantle cell freezes, the heat flux out of the core changes
+fast. An Aragog run writes extra rows and snapshot files in this time, for
+`core_bc = "energy_balance"`, `"quasi_steady"`, `"bower2018"` and
+`"core_module"`:
+
+```toml
+[interior_energetics.aragog]
+cmb_transition_levels = 32  # default: a row per 1/32 of the melting interval; 0 = off
+```
+
+[Rows while the base of the mantle freezes](../Explanations/coupling_loop.md#rows-while-the-base-of-the-mantle-freezes)
+explains the rule, and the tutorial
+[Follow the freezing of the mantle on the core](../Tutorials/core_transition.md)
+runs an example.
+
+| Column | Use |
+|---|---|
+| `phi_cmb` | Melt fraction of the lowest mantle cell, at the pressure of the cell centre: 1 above its liquidus, 0 below its solidus. |
+| `T_cmb_liquidus`, `T_cmb_solidus` | Liquidus and solidus temperature at the pressure of the core-mantle boundary [K], to compare with `T_cmb` and `T_cmb_node`. |
+| `cmb_bed_thickness` | Thickness [m] of the layer above the core in which every cell holds less melt than `interior_energetics.rfront_loc`. |
+| `cmb_cut_step_end` | End time [yr] of the step that a melt level cut at this row; 0 on every other row. |
+
+The run sets no time at which the mantle closes off the core, because we know
+no source that gives the melt fraction for it. Take the first row at which
+`phi_cmb` is below a value that you choose, and test how your result changes
+with this value. Use only rows with `T_cmb_liquidus` above 0, which every
+Aragog row with entropy tables has. On rows of the other interior modules, and
+on rows from a version without these columns, the 5 columns are 0, and a
+`phi_cmb` of 0 there does not mean a solid cell.
+
+To compare 2 runs over the freezing, use the rows with
+`cmb_cut_step_end` above 0: they have the same melt fractions in both
+runs. `F_cmb` on such a row is the mean over the time since the row before.

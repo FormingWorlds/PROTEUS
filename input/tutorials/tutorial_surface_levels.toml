@@ -1,0 +1,48 @@
+# Tutorial: levels at the surface (docs/Tutorials/surface_levels.md).
+# A molten Earth-mass planet with 63 bar of sulfur dioxide and steam orbits close to a Sun-like star. Each run ends soon after 1000 yr.
+# Every option that is not set here takes its default (see all_options.toml).
+
+config_version = "3.4"
+
+[params]
+    [params.out]
+        path = "tutorial_surface_levels"
+        plot_mod = "none"
+    [params.stop.iters]
+        minimum = 1
+        maximum = 2                  # ends the run at its first row after 1000 yr (params.stop.time.minimum)
+
+[orbit]
+    semimajoraxis = 0.03             # [AU]
+
+[planet]
+    mass_tot         = 1.0           # [M_earth]
+    temperature_mode = "isothermal"
+    tsurf_init       = 2640.0        # temperature of the magma at the start [K]
+    fO2_source       = "user_constant"
+    [planet.elements]
+        H_mode   = "ppmw"
+        H_budget = 5.0               # hydrogen by mass of the mantle [ppm]; the module makes steam of it
+        S_mode   = "ppmw"
+        S_budget = 240.0             # sulfur by mass of the mantle [ppm]; the module makes SO2 of it
+
+[interior_struct]
+    module = "dummy"
+
+[interior_energetics]
+    module = "dummy"
+
+[outgas]
+    module = "dummy"
+
+[atmos_clim]
+    module             = "agni"
+    num_levels         = 72
+    surf_level_density = 5.5         # Step 3 compares with 50 even levels
+    surf_state         = "fixed"     # the ground has the temperature of the magma
+
+[escape]
+    module = "none"
+
+[atmos_chem]
+    module = "none"

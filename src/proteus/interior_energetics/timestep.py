@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from proteus.atmos_clim.flux_slope import SETTLED_DT_MAGMA, first_heat_loss, follows_surface
+from proteus.interior_energetics.core_transition import split_level_rows
 from proteus.utils.constants import secs_per_year
 from proteus.utils.helper import SUBYEAR_TIME_RESOLUTION, UpdateStatusfile
 
@@ -188,7 +190,8 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
         area_s = 4.0 * math.pi * r_outer * r_outer
         dr_eff = vol_top / area_s if area_s > 0.0 else float('nan')
         t_surf = float(hf_row.get('T_surf', hf_row.get('T_magma', float('nan'))))
-        f_raw = float(hf_row.get('F_atm', float('nan')))
+        follows = config.interior_energetics.surface_flux_law == 'follow'
+        f_raw = first_heat_loss(hf_row) if follows else float(hf_row.get('F_atm', float('nan')))
         s_min = float(getattr(eos, 'S_min', float('nan')))
 
         if (
@@ -363,14 +366,23 @@ def _estimate_solid(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     """
     Estimate the time remaining until the energy balance is achieved.
+
+    With a flux that follows the surface (``F_atm_T_magma`` above 0) the heat loss is ``F_int``,
+    the mean of a step, which belongs to the middle of its step. ``F_atm`` is the loss at the
+    start of the next step; a small change of the gas in each step keeps it away from the heat
+    sources, while the mean settles. The line through the 2 means can cross the balance before the
+    last row, so the estimate is at least half the last step. The rows i1 - 1, i1 and i2 follow
+    each other.
     """
 
     # HF at times
     h1, h2 = _hf_from_iters(hf_all, i1, i2)
 
     # Flux residuals
-    f2 = h2['F_atm'] - h2['F_tidal'] - h2['F_radio']
-    f1 = h1['F_atm'] - h1['F_tidal'] - h1['F_radio']
+    follows = follows_surface(h2)
+    loss = 'F_int' if follows else 'F_atm'
+    f2 = h2[loss] - h2['F_tidal'] - h2['F_radio']
+    f1 = h1[loss] - h1['F_tidal'] - h1['F_radio']
 
     # Check if planet is already at radeq
     if abs(f2) < SMALL:
@@ -378,7 +390,9 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
 
     else:
         # Change in time and global melt frac
-        dt = h2['Time'] - h1['Time']
+        last_step = h2['Time'] - h1['Time']
+        # with the step means, the time between the middles of the 2 steps
+        dt = 0.5 * (h2['Time'] - hf_all['Time'].iloc[i1 - 1]) if follows else last_step
         df = f2 - f1
 
         # Estimate how long until f=0
@@ -386,6 +400,8 @@ def _estimate_radeq(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
             dt_radeq = np.inf
         else:
             dt_radeq = abs(-1.0 * f2 / (df / dt))
+            if follows:
+                dt_radeq = max(dt_radeq - 0.5 * last_step, 0.5 * last_step)
 
     log.debug('Energy balance expected in %.3e yrs' % dt_radeq)
 
@@ -400,9 +416,9 @@ def _estimate_escape(hf_all: pd.DataFrame, i1: int, i2: int) -> float:
     # HF at times
     h1, h2 = _hf_from_iters(hf_all, i1, i2)
 
-    # Surface pressures
-    p1 = h1['P_surf']
-    p2 = h2['P_surf']
+    # Surface pressures of a flat layer: a change of the gas mass factor is no escape
+    p1 = h1['P_surf'] * (h1.get('atm_mass_factor_used') or 1.0)
+    p2 = h2['P_surf'] * (h2.get('atm_mass_factor_used') or 1.0)
 
     # Check if the atmosphere has already escaped (guards the dp/p2 division
     # below, which is 0/0 -> nan when P_surf reaches exactly zero).
@@ -472,6 +488,35 @@ def _estimate_bolscale(hf_all: pd.DataFrame, config: Config) -> float:
     return dt_bolscale
 
 
+def _since_last_impact(
+    hf_all: pd.DataFrame | None, time: float
+) -> tuple[pd.DataFrame | None, float]:
+    """
+    Rows and time since the last giant impact.
+
+    Parameters
+    ----------
+    hf_all : pd.DataFrame or None
+        Committed helpfile rows.
+    time : float
+        Model time [yr].
+
+    Returns
+    -------
+    rows : pd.DataFrame or None
+        The rows from the impact row on, or all rows without an impact.
+    elapsed : float
+        Time since the impact row [yr], or ``time`` without an impact.
+    """
+    if hf_all is None or 'n_impacts_applied' not in hf_all.columns:
+        return hf_all, time
+    count = hf_all['n_impacts_applied']
+    if not count.max() > 0:
+        return hf_all, time
+    rows = hf_all.iloc[count.argmax() :]  # the count never falls
+    return rows, time - float(rows['Time'].iloc[0])
+
+
 def next_step(
     config: Config,
     dirs: dict,
@@ -485,8 +530,17 @@ def next_step(
 
     Each attempt reads the last accepted count and proposes the count
     for the next step in ``interior_o.dt_hysteresis_next``. A slowdown
-    resets it to ``hysteresis_iters``, a hold leaves it unchanged and
-    a speed-up uses one count even if another limit shortens the step.
+    resets it to ``hysteresis_iters``, a hold leaves it unchanged,
+    a speed-up uses one count even if another limit shortens the step, and
+    a step of ``dt.initial`` clears it.
+
+    A giant impact starts the control again. From the impact row on, the
+    steps are ``dt.initial`` until the window has filled, the comparisons
+    read no row from before the impact, and the ``minimum_rel`` floor and the
+    proportional step count the time from the impact. The atmosphere of a
+    freshly melted surface radiates 1e5 W m-2 and more, and the interior holds
+    that flux over a step, so a step of the size before the impact would lose
+    the heat of the impact at once.
 
     Parameters
     -----------
@@ -516,17 +570,29 @@ def next_step(
     dt_sfinc = float(config.params.dt.scale_incr)
     dt_sfdec = float(config.params.dt.scale_decr)
 
+    # The comparisons below read no row that a melt level of the lowest cell cut short.
+    all_rows = hf_all
+    hf_all, rest = split_level_rows(all_rows, float(hf_row['Time']))
+
     hyst_remaining = getattr(interior_o, 'dt_hysteresis_remaining', 0)
     if interior_o is not None:
         interior_o.dt_hysteresis_next = hyst_remaining
 
+    hf_all, t_since_impact = _since_last_impact(hf_all, float(hf_row['Time']))
+    dtfloor = config.params.dt.minimum + config.params.dt.minimum_rel * t_since_impact
+    if rest > 0.0:
+        dtswitch = rest
+        log.info('Time-stepping intent: rest of a step cut at a melt level')
+
     # First years, use small step
-    if hf_row['Time'] < 2.0:
+    elif hf_row['Time'] < 2.0:
         dtswitch = 1.0
         log.info('Time-stepping intent: static')
 
     elif dt_window + 3 >= len(hf_all['Time']):
         dtswitch = config.params.dt.initial
+        if interior_o is not None:
+            interior_o.dt_hysteresis_next = 0
         log.info('Time-stepping intent: initial')
 
     else:
@@ -537,14 +603,18 @@ def next_step(
         # Proportional time-step calculation
         if config.params.dt.method == 'proportional':
             log.info('Time-stepping intent: proportional')
-            dtswitch = hf_row['Time'] / config.params.dt.propconst
+            dtswitch = t_since_impact / config.params.dt.propconst
 
         # Dynamic time-step calculation
         elif config.params.dt.method == 'adaptive':
+            dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
+            # A row that took its fluxes from the last converged solve cannot show that
+            # the flux settled, so the step starts from the last one and does not grow.
+            carried = (
+                'atm_fluxes_carried' in hf_all and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0
+            )
             # Try to maintain a minimum step size of dt_initial at first
-            if hf_row['Time'] > config.params.dt.initial:
-                dtprev = float(hf_all.iloc[-1]['Time'] - hf_all.iloc[-2]['Time'])
-            else:
+            if t_since_impact <= config.params.dt.initial and not carried:
                 dtprev = config.params.dt.initial
             log.debug('Previous step size: %.2e yr' % dtprev)
 
@@ -561,9 +631,11 @@ def next_step(
             # Determine new time-step given the tolerances
             dt_rtol = config.params.dt.rtol
             dt_atol = config.params.dt.atol
-            speed_up = True
-            speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
-            speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
+            # dF_max [W m-2]; with 'follow' at least the change of the flux over SETTLED_DT_MAGMA
+            dF_max = dt_rtol * abs(F_atm_2) + dt_atol
+            if config.interior_energetics.surface_flux_law == 'follow':
+                dF_max = max(dF_max, hf_all['F_atm_slope'].iloc[i2] * SETTLED_DT_MAGMA)
+            speed_up = F_atm_12 < dF_max and phi_12 < dt_rtol * abs(phi_2) + dt_atol
 
             sfinc_effective = dt_sfinc
             if hyst_remaining > 0:
@@ -576,10 +648,7 @@ def next_step(
                     dt_sfinc,
                 )
 
-            # A row that took its fluxes from the last converged solve cannot show that
-            # the flux settled, so the step is held rather than grown on it.
-            carried = 'atm_fluxes_carried' in hf_all.columns
-            if speed_up and carried and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0:
+            if speed_up and carried:
                 dtswitch = dtprev
                 log.info(
                     'Time-stepping intent: hold (fluxes carried from the last converged solve)'
@@ -618,14 +687,10 @@ def next_step(
         # (proportional, adaptive, maximum); the static (Time < 2 yr) and
         # initial branches keep their explicit config value and are not
         # floored to dt.minimum before the retry scaling is applied.
-        dtminimum = config.params.dt.minimum  # absolute
-        dtminimum += config.params.dt.minimum_rel * hf_row['Time']  # allow small steps
-        dtswitch = max(dtswitch, dtminimum)
+        dtswitch = max(dtswitch, dtfloor)
 
-    # Do not let the step repeat an escape overshoot at the same size. The limit
-    # is the step that would have put the previous escape rate at the cap, so it
-    # shrinks in proportion to how far over the request went. Applied to every
-    # branch, because escape can be running during the static and initial ones.
+    # Keep the loss of the next step within the escape cap. Applied to every branch,
+    # because escape can be running during the static and initial ones.
     esc_dt_limit = (
         getattr(interior_o, 'escape_dt_limit', float('inf'))
         if interior_o is not None
@@ -639,10 +704,11 @@ def next_step(
         allowed = max(esc_dt_limit, esc_floor)
         if allowed < dtswitch:
             log.info(
-                'Time-stepping: escape hit the per-step cap, limiting dt to %.2e yr '
-                'instead of %.2e yr',
+                'Time-stepping: escape limits dt to %.2e yr instead of %.2e yr; the last rate '
+                'removes the per-step cap in %.2e yr',
                 allowed,
                 dtswitch,
+                esc_dt_limit,
             )
             dtswitch = allowed
         if esc_dt_limit < esc_floor:
@@ -657,7 +723,7 @@ def next_step(
     # Do not allow step size to skip bolometric scaling start/stop
     if hf_all is not None:
         # Clamp dtswitch
-        dt_bolscale = _estimate_bolscale(hf_all, config)
+        dt_bolscale = _estimate_bolscale(all_rows, config)
         dtswitch = min(dtswitch, dt_bolscale)
 
         # Record the timestep as having been clamped
@@ -786,10 +852,7 @@ def next_step(
                 log.debug('a_Fe changed by %.2f%% over the last step', 100.0 * rel_change)
             if rel_change > 0.0:
                 dt_afe = dt_prev_afe * afe_target / rel_change
-                afe_floor = (
-                    config.params.dt.minimum + config.params.dt.minimum_rel * hf_row['Time']
-                )
-                dt_afe = max(dt_afe, afe_floor)
+                dt_afe = max(dt_afe, dtfloor)
                 if dtswitch > dt_afe:
                     log.info(
                         'Time-stepping: a_Fe cap active (a_Fe changed by %.2f%% over the '
@@ -813,18 +876,8 @@ def next_step(
     # margin (e.g. the 10 yr -> 100 yr jump that occasionally wedges
     # CVODE in Aragog at the molten-to-mushy transition).
     max_growth = float(config.params.dt.max_growth_factor)
-    dtfloor = config.params.dt.minimum + config.params.dt.minimum_rel * hf_row['Time']
     if max_growth > 0.0 and hf_all is not None and len(hf_all['Time']) >= 2:
         dt_prev_actual = float(hf_all['Time'].iloc[-1] - hf_all['Time'].iloc[-2])
-        # A landing step can be far below dtfloor; grow from dtfloor, or from the last
-        # step that did not land on an impact if that was shorter.
-        n_impacts = hf_all.get('n_impacts_applied')
-        if n_impacts is not None and n_impacts.iloc[-1] > n_impacts.iloc[-2]:
-            k = len(hf_all) - 2
-            while k > 0 and n_impacts.iloc[k] > n_impacts.iloc[k - 1]:
-                k -= 1
-            before = hf_all['Time'].iloc[k] - hf_all['Time'].iloc[k - 1] if k > 0 else dtfloor
-            dt_prev_actual = max(dt_prev_actual, min(dtfloor, before))
         if dt_prev_actual > 0.0:
             dt_capped = dt_prev_actual * max_growth
             if dtswitch > dt_capped:

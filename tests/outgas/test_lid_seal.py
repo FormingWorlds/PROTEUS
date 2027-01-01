@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import runpy
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,12 +25,12 @@ import pytest
 from calliope.solubility import SolubilityS2
 
 from proteus.config._outgas import Calliope, LidSeal
+from proteus.outgas import lid_seal
 from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import BRANCH_REMELT
 from proteus.outgas.lid_seal import (
     _LAW,
     LEAK_ELEMENTS,
-    S2_CUTOFF,
     SEALED_ELEMENTS,
     SEALED_SPECIES,
     add_crystals,
@@ -479,13 +480,29 @@ def test_leak_refreshes_the_atmosphere_from_the_masses():
     assert row['Ar_kg_atm'] > 0.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [0.95, 1.5])
+def test_leak_of_an_extended_atmosphere_equals_that_under_a_weaker_gravity(factor):
+    """A gas shell of ``factor`` times the flat mass has the pressure of a flat layer under
+    g / factor, so both leak the same mass and end at the same pressures. The leak depends on
+    the pressure: the flat layer under g ends more than 1 % apart."""
+    held = {'H2O': 6.0e21, 'CO2': 7.0e19}  # above the dissolved equilibrium
+    rows = []
+    for gravity, used in ((GRAVITY, factor), (GRAVITY / factor, 1.0), (GRAVITY, 1.0)):
+        row = _eq_row(ATM, held) | {'gravity': gravity, 'atm_mass_factor_used': used}
+        leak_step(_config(solubility=True, tau_leak=1.0e4), row, 1.0e4)
+        rows.append(row)
+    keys = [k for k in rows[0] if k not in ('gravity', 'atm_mass_factor_used')]
+    for key in keys:
+        assert rows[0][key] == pytest.approx(rows[1][key], rel=1e-12), key
+    assert rows[0]['H2O_kg_sealed'] < held['H2O']
+    assert abs(rows[2]['P_surf'] / rows[0]['P_surf'] - 1.0) > 0.01
+
+
 def _step(row, interior, sealed, *, init_stage=False, trap_mode='none', hf_all=None, **seal):
     cfg = _config(**seal)
     cfg.outgas.trap_mode = trap_mode
-    with (
-        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve,
-        patch('proteus.outgas.wrapper.check_ic_oxygen_budget'),
-    ):
+    with patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve:
         state = run_lid_seal_step(
             {},
             cfg,
@@ -516,34 +533,6 @@ def test_step_closes_after_the_solve_and_not_in_the_init_stage():
     assert _step(row, interior, False, delta_close=0.3)[0] is False
     assert row['seal_delta'] == row['lid_delta'] and row['seal_phi_top'] == interior.phi[-1]
     assert row['seal_path'] == 0.0  # an open step names no path
-
-
-def test_an_open_step_checks_the_oxygen_budget_and_a_held_step_does_not():
-    """The open step runs the oxygen budget check after its solve, once; a held
-    step has no solve and does not run it."""
-    cfg, interior = _config(delta_close=0.3), _interior([0.6, 0.2])
-    rows = {False: {**_row(), 'lid_weight': 1.0, 'lid_delta': 0.1}}
-    rows[True] = {**_sealed_row(), 'lid_weight': 1.0, 'lid_delta': 0.5, 'esc_rate_total': 0.0}
-    for sealed, row in rows.items():
-        with (
-            patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation'),
-            patch('proteus.outgas.wrapper.check_ic_oxygen_budget') as check,
-        ):
-            run_lid_seal_step(
-                {},
-                cfg,
-                row,
-                interior,
-                sealed,
-                hf_all=None,
-                first_iter=False,
-                init_stage=False,
-                dt=10.0,
-            )
-        assert row['seal_active'] == float(sealed)
-        assert check.call_count == (0 if sealed else 1), sealed
-        if not sealed:
-            assert check.call_args.args == (cfg, row)
 
 
 @pytest.mark.parametrize(
@@ -839,7 +828,7 @@ def _bury_and_remelt(row):
     hf_all = pd.DataFrame([{**row, 'Phi_global': 0.2, 'Time': row['Time'] - 10.0}])
     cfg = SimpleNamespace(
         outgas=SimpleNamespace(trap_mode='front', D_const_H2O=0.0017, mass_thresh=1e16),
-        interior_energetics=SimpleNamespace(rfront_loc=0.5),
+        interior_energetics=SimpleNamespace(rfront_loc=0.5, melt_viscosity='constant'),
     )
     step = run_trapping(cfg, row, hf_all, None)
     assert step is not None and step.total_trapped < 0.0
@@ -874,7 +863,7 @@ def test_a_remelt_that_releases_element_mass_alone_reaches_the_sealed_reservoir(
     row['Phi_global'] = 0.25
     cfg = SimpleNamespace(
         outgas=SimpleNamespace(trap_mode='front', D_const_H2O=0.0017, mass_thresh=1e16),
-        interior_energetics=SimpleNamespace(rfront_loc=0.5),
+        interior_energetics=SimpleNamespace(rfront_loc=0.5, melt_viscosity='constant'),
     )
     run_trapping(cfg, row, hf_all, None)
     assert row['trap_kg_step'] == 0.0 and row['trap_branch'] == float(BRANCH_REMELT)
@@ -1445,10 +1434,9 @@ def test_a_step_to_a_floor_far_below_the_held_mass_passes_the_floor_check(phi):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('s2_atm', [0.0, 1.0e-3])
 def test_held_s2_leaks_to_a_continuous_floor_at_a_vanishing_s2_pressure(s2_atm):
-    """With no or almost no S2 in the atmosphere, the S2 pressure of a leak step
-    starts below S2_CUTOFF. Held S2 must still leak to its floor on the continued
-    square-root law and end on it, to the round-off of the floor check (1e-12 of
-    the held mass)."""
+    """With no or almost no S2 in the atmosphere, held S2 leaks to its floor on the
+    square-root law and ends on it, to the round-off of the floor check (1e-12 of the
+    held mass)."""
     atm = {'H2O': 1.0e18, 'CO2': 1.0e18, 'S2': s2_atm}
     row = _eq_row(atm, {'S2': 1.0e11})
     leak_step(_config(solubility=True, tau_leak=1.0e2), row, 1.0e3)
@@ -1458,26 +1446,15 @@ def test_held_s2_leaks_to_a_continuous_floor_at_a_vanishing_s2_pressure(s2_atm):
 
 
 @pytest.mark.physics_invariant
-def test_the_s2_fraction_continues_the_square_root_law_below_the_cutoff():
-    """At and above S2_CUTOFF the S2 fraction is the CALLIOPE law; below it the
-    same square-root law in the partial pressure: 100 times less pressure gives
-    10 times less S2, the value of the CALLIOPE law at that pressure."""
+def test_the_s2_fraction_follows_the_square_root_law_to_a_vanishing_pressure():
+    """100 times less S2 pressure gives 10 times less S2 at any pressure, also far below
+    1e-20 bar, so that the floor of the leak is continuous."""
     cfg = _config(solubility=True)
-    x = {
-        p: equilibrium_fractions(
-            cfg, {**dict.fromkeys(gas_list, 1.0), 'S2': p}, 2.0, T_SEAL, 2.0
-        )
-        for p in (S2_CUTOFF, 1e-2 * S2_CUTOFF)
-    }
-    assert x[S2_CUTOFF]['S2'] == pytest.approx(
-        1e-6 * SolubilityS2()(S2_CUTOFF, T_SEAL, 2.0), rel=1e-15, abs=0.0
-    )
-    assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
-        0.1 * x[S2_CUTOFF]['S2'], rel=1e-12, abs=0.0
-    )
-    assert x[1e-2 * S2_CUTOFF]['S2'] == pytest.approx(
-        1e-6 * SolubilityS2()(1e-2 * S2_CUTOFF, T_SEAL, 2.0), rel=1e-12, abs=0.0
-    )
+    bar, pressures = dict.fromkeys(gas_list, 1.0), (1.0e-2, 1.0e-20, 1.0e-22, 1.0e-40)
+    x = [equilibrium_fractions(cfg, bar | {'S2': p}, 2.0, T_SEAL, 2.0)['S2'] for p in pressures]
+    law = SolubilityS2(fO2_model='sastre27')
+    assert x[0] == pytest.approx(1e-6 * law(1.0e-2, T_SEAL, 2.0), rel=1e-15, abs=0.0)
+    assert x[1:] == pytest.approx([1e-9 * x[0], 1e-10 * x[0], 1e-19 * x[0]], rel=1e-12, abs=0.0)
 
 
 @pytest.mark.physics_invariant
@@ -1946,3 +1923,16 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
         )
     assert solve.call_count == int(not sealed)
     assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('buffer, other', [('fischer', 'sastre27'), ('sastre27', 'fischer')])
+def test_the_s2_law_of_the_seal_takes_the_iw_buffer_of_the_solve(monkeypatch, buffer, other):
+    """The S2 law uses ``IW_BUFFER`` as the CALLIOPE solve does, whatever the library default."""
+    from proteus.interior_chem import redox
+
+    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
+    law = runpy.run_path(lid_seal.__file__)['_LAW']['S2']
+    held = law(1.0, 1500.0, 2.0)
+    assert held == pytest.approx(SolubilityS2(fO2_model=buffer)(1.0, 1500.0, 2.0), rel=1e-12)
+    assert held != pytest.approx(SolubilityS2(fO2_model=other)(1.0, 1500.0, 2.0), rel=0.05)

@@ -88,6 +88,7 @@ def _make_full_config(
     ie.spider.matprop_smooth_width = 0.017
     ie.aragog.separation_viscosity = separation_viscosity
     ie.aragog.separation_buoyancy = separation_buoyancy
+    ie.aragog.separation_heat = 'interval'
     # Numpy mixed-phase parameters only.
     ie.latent_heat_of_fusion = 4.1e5
     ie.phase_transition_width = 0.019
@@ -101,6 +102,7 @@ def _make_full_config(
     ie.const_S_ref = 3021.0
     # JAX phase parameters only.
     ie.solid_log10visc = 22.3
+    ie.melt_viscosity = 'constant'
     ie.melt_log10visc = 1.7
     ie.solid_cond = 4.3
     ie.melt_cond = 2.9
@@ -131,6 +133,8 @@ def _make_runner_interior_o(*, spider_eos_dir: str):
     bc_cfg = MagicMock()
     bc_cfg.outer_boundary_condition = 4
     bc_cfg.outer_boundary_value = 0.0
+    bc_cfg.surface_flux_slope = None
+    bc_cfg.surface_flux_reference_temperature = None
     bc_cfg.emissivity = 1.0
     bc_cfg.equilibrium_temperature = 1500.0
     bc_cfg.inner_boundary_condition = 3
@@ -408,7 +412,8 @@ def test_the_research_runner_stops_on_jax_params_in_another_buoyancy(tmp_path):
     assert not any(hasattr(interior_o, k) for k in ('_jax_eos', '_jax_params', '_jax_bc'))
 
 
-def test_jax_only_fields_carry_configured_values():
+@pytest.mark.parametrize('heat', ['phase', 'interval'])
+def test_jax_only_fields_carry_configured_values(heat):
     """Every JAX-only configured field reaches the JAX ``PhaseParams``
     stored attribute rather than the aragog library default.
 
@@ -431,6 +436,7 @@ def test_jax_only_fields_carry_configured_values():
     """
     config = _make_full_config()
     ie = config.interior_energetics
+    ie.aragog.separation_heat = heat
 
     real_phase_params = PhaseParams
     captured_kwargs = []
@@ -449,6 +455,7 @@ def test_jax_only_fields_carry_configured_values():
     assert jax_params.eddy_diff_thermal == pytest.approx(ie.eddy_diffusivity_thermal)
     assert jax_params.eddy_diff_chemical == pytest.approx(ie.eddy_diffusivity_chemical)
     assert jax_params.kappah_floor == pytest.approx(ie.kappah_floor)
+    assert jax_params.separation_heat == heat
     assert jax_params.phase_smoothing_tanh == pytest.approx(0.0)
     assert float(jax_params.conduction) == pytest.approx(0.0)
     assert float(jax_params.convection) == pytest.approx(0.0)
@@ -459,6 +466,16 @@ def test_jax_only_fields_carry_configured_values():
     call_kwargs = captured_kwargs[0]
     assert call_kwargs['phase_smoothing_width'] == pytest.approx(_JAX_PHASE_SMOOTHING_WIDTH)
     assert 'bottom_up_grav_sep' not in call_kwargs  # Aragog decides
+
+
+@pytest.mark.parametrize('mode', ['constant', 'mgsio3'])
+def test_both_parameter_sets_carry_the_melt_viscosity_option(mode):
+    """The option reaches the NumPy and the JAX parameters of Aragog under the same name."""
+    config = _make_full_config()
+    config.interior_energetics.const_properties = False
+    config.interior_energetics.melt_viscosity = mode
+    assert build_mixed_phase_params(config, 'sol', 'liq').melt_viscosity == mode
+    assert build_jax_phase_params(config).melt_viscosity == mode
 
 
 def test_numpy_only_fields_carry_configured_values():
@@ -748,11 +765,10 @@ def test_numpy_setup_solver_site_delegates_to_the_shared_builder():
 
 
 def _rheology_config(enabled):
-    """A config namespace holding the rheology switch and the PROTEUS default slope."""
+    """A config namespace holding the rheology switch and the PROTEUS defaults of the rest."""
     from proteus.config._interior import Rheology
 
-    slope = Rheology().mlt_bottom_slope
-    aragog = SimpleNamespace(rheology=SimpleNamespace(enabled=enabled, mlt_bottom_slope=slope))
+    aragog = SimpleNamespace(rheology=Rheology(enabled=enabled))
     return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
 
 
@@ -790,22 +806,58 @@ def test_solid_rheology_kwargs_refuses_an_aragog_without_the_wiring():
     assert 'rheology' in str(err.value)
 
 
+def _subcell_config(value):
+    """A config namespace that holds only the sub-cell switch of the separation flux."""
+    aragog = SimpleNamespace(separation_subcell=value)
+    return SimpleNamespace(interior_energetics=SimpleNamespace(aragog=aragog))
+
+
+def _energy_with_subcell(separation_subcell=False):
+    """Stand-in for the energy parameters of an aragog that has the setting."""
+
+
+def _energy_without_subcell(conduction, convection):
+    """Stand-in for the energy parameters of an aragog that does not have it."""
+
+
+def test_the_subcell_keyword_follows_the_setting():
+    """Off passes no keyword, also to an aragog without the setting; on passes true."""
+    from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+    name = 'proteus.interior_energetics.aragog_phase._EnergyParameters'
+    for energy in (_energy_with_subcell, _energy_without_subcell):
+        with patch(name, energy):
+            assert separation_subcell_kwargs(_subcell_config(False)) == {}
+    with patch(name, _energy_with_subcell):
+        assert separation_subcell_kwargs(_subcell_config(True)) == {'separation_subcell': True}
+
+
+def test_the_subcell_setting_refuses_an_aragog_that_does_not_have_it():
+    """An aragog without the setting would run with the cell means, so the run stops, and the
+    message names the setting."""
+    from proteus.interior_energetics.aragog_phase import separation_subcell_kwargs
+
+    name = 'proteus.interior_energetics.aragog_phase._EnergyParameters'
+    with patch(name, _energy_without_subcell):
+        with pytest.raises(RuntimeError, match='needs an aragog with this setting') as err:
+            separation_subcell_kwargs(_subcell_config(True))
+    assert 'interior_energetics.aragog.separation_subcell = true' in str(err.value)
+
+
 def test_jax_phase_params_carry_the_rheology_switch():
     """The JAX site passes the switch: on reaches PhaseParams, off leaves the default."""
     from aragog.rheology import SolidRheologyParams
 
+    from proteus.config._interior import Rheology
+
     if not hasattr(__import__('aragog.solver').solver.EntropySolver, '_rheology_enabled'):
         pytest.skip('the installed aragog solver does not read the rheology')
     config = _make_full_config()
-    config.interior_energetics.aragog.rheology = SimpleNamespace(
-        enabled=True, mlt_bottom_slope=0.5
-    )
+    config.interior_energetics.aragog.rheology = Rheology(enabled=True, mlt_bottom_slope=0.5)
     assert build_jax_phase_params(config).rheology == SolidRheologyParams(
         enabled=True, mlt_bottom_slope=0.5
     )
-    config.interior_energetics.aragog.rheology = SimpleNamespace(
-        enabled=False, mlt_bottom_slope=0.5
-    )
+    config.interior_energetics.aragog.rheology = Rheology(enabled=False, mlt_bottom_slope=0.5)
     assert build_jax_phase_params(config).rheology.enabled is False
 
 
@@ -843,6 +895,153 @@ def test_cvode_factory_builds_the_lid_parameters_at_each_call(tmp_path, lid):
         factory = solver.set_jax_cvode_factory.call_args[0][0]
         factory(MagicMock(), 'energy_balance')
         factory(MagicMock(), 'energy_balance')
+    for call in build.call_args_list[-2:]:
+        boundary = call.args[3]
+        assert boundary.surface_flux_slope is None
+        assert boundary.surface_flux_reference_temperature is None
     got = [c.kwargs['lid_params'] for c in build.call_args_list[-2:]]
     assert got == (['lid call 1', 'lid call 2'] if lid else [None, None])
     assert solver.jax_lid_params.call_count == (2 if lid else 0)
+
+
+@pytest.mark.parametrize('backend', ['numpy', 'jax'])
+@pytest.mark.parametrize('explicit', [False, True])
+def test_activation_parameters_in_solver(tmp_path, backend, explicit):
+    """Read the three values at the NumPy evaluator and at the JAX callback for CVODE."""
+    from tests.interior_energetics.test_aragog_top_slope import _config, _solver, _unit_scales
+
+    values = dict(
+        activation_energy=320e3, activation_volume=4.5e-6, activation_volume_decay_pressure=75e9
+    )
+    config = _config(tmp_path, {'enabled': 'true', **(values if explicit else {})}, backend)
+    solver = _solver(tmp_path, config)
+    if backend == 'jax':
+        rhs, _ = solver._jax_cvode_factory(_unit_scales(), 'energy_balance')
+        params = rhs.rheology
+    else:
+        params = solver.state.phase_basic._rheology
+    expected = list(values.values()) if explicit else [None, 0.0, np.inf]
+    configured = config.interior_energetics.aragog.rheology
+    assert [getattr(configured, key) for key in values] == expected
+    assert [getattr(params, key) for key in values] == expected
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('backend', ['numpy', 'jax'])
+@pytest.mark.parametrize('volume,decay', [(0.0, np.inf), (1e-6, np.inf), (1e-6, 50e9)])
+def test_activation_viscosity_at_solidus_and_below(tmp_path, backend, volume, decay, request):
+    """Integrate V(P) = V0 exp(-P/Pd) in m^3/mol over pressure in Pa to obtain the work in J/mol.
+
+    Use the Monteux-600 solidus in K at 0, 25 and 100 GPa (r15728138, solidus.dat).
+    The table samples the solidus every 25 GPa. In the solid, T / T_sol = S / S_SOL.
+    The viscosity reference is 10^18 Pa s at zero pressure and 1600 K.
+    """
+    import math
+
+    from aragog.rheology import R_GAS
+
+    from tests.interior_energetics.test_aragog_top_slope import S_SOL, _config, _solver
+
+    config = _config(
+        tmp_path,
+        dict(
+            enabled='true',
+            activation_energy=300000,
+            activation_volume=volume,
+            activation_volume_decay_pressure=decay,
+        ),
+        backend,
+    )
+    solidus = np.array([
+        1382.1, 2094.2408605431806, 2657.4283752203214, 3148.17089165555,
+        3589.7802965600686, 3995.16490102647, 4372.373976909417, 4726.834248521885,
+        5062.413154014183, 5381.983989935707, 5687.751768153573, 5981.453177438459,
+        6264.485495420319, 6537.993097286677, 6802.927473987182, 7060.090058045517,
+        7310.163525144327,
+    ])  # fmt: skip
+    solver = _solver(tmp_path, config, solidus)
+    p = np.tile([0.0, 25e9, 100e9], 3)
+    t_sol = np.tile(solidus[[0, 1, 4]], 3)
+    fractions = np.repeat([1.0, 0.8, 0.5], 3)
+    t = fractions * t_sol
+    entropy = S_SOL * fractions
+    if backend == 'numpy':
+        phase = solver.state.phase_basic
+        phase.set_pressure(p)
+        phase.set_entropy(entropy)
+        phase.update()
+        temperature, eta = phase.temperature(), phase.eta_diff()
+        actual_solidus = phase.solidus_temperature()
+    else:
+        import jax.numpy as jnp
+        from aragog.jax.eos import EntropyEOS_JAX
+        from aragog.jax.phase import evaluate_phase
+
+        phase = evaluate_phase(
+            EntropyEOS_JAX(str(tmp_path / 'tables')),
+            build_jax_phase_params(config),
+            jnp.asarray(p),
+            jnp.asarray(entropy),
+        )
+        temperature, eta = phase.temperature, phase.eta_diff
+        actual_solidus = phase.solidus_temperature
+    np.testing.assert_allclose(actual_solidus, t_sol, rtol=1e-13)
+    np.testing.assert_allclose(temperature, t, rtol=1e-13)
+    expected = []
+    for pressure, temp in zip(p, t, strict=True):
+        work = volume * (
+            pressure if math.isinf(decay) else -decay * math.expm1(-pressure / decay)
+        )
+        expected.append(1e18 * math.exp(((300000 + work) / temp - 300000 / 1600) / R_GAS))
+    assert max(expected) < 1e38  # Below the smooth ceiling at 10^40 Pa s.
+    np.testing.assert_allclose(eta, expected, rtol=1e-12, atol=1e-30)
+    # The homologous law gives one viscosity at all three solidus points.
+    assert eta[0] > eta[1] > eta[2] > 0
+    assert not np.isclose(eta[0], eta[2], rtol=1e-12, atol=1e-30)
+
+    if np.isfinite(decay):
+        # E + P V(P) uses the final volume over the whole pressure interval.
+        wrong_enthalpy = 300000 + p * volume * np.exp(-p / decay)
+        wrong_viscosity = 1e18 * np.exp((wrong_enthalpy / t - 300000 / 1600) / R_GAS)
+        assert not np.any(
+            np.isclose(eta[p > 0], wrong_viscosity[p > 0], rtol=1e-12, atol=1e-30)
+        )
+
+    if backend == 'numpy' and np.isfinite(decay):
+        validation_plot = request.getfixturevalue('validation_plot')
+        validation_plot(
+            lambda: _activation_plot(p, fractions, eta, expected),
+            'interior_energetics_activation_viscosity',
+        )
+
+
+def _activation_plot(pressure, fractions, viscosity, expected):
+    """Compare diffusion viscosities [Pa s] at fractions of the solidus and pressures [Pa]."""
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.5, 3.6))
+    for fraction in np.unique(fractions):
+        use = fractions == fraction
+        x = pressure[use] / 1e9
+        (line,) = ax.semilogy(
+            x,
+            np.asarray(expected)[use],
+            'o',
+            markerfacecolor='none',
+            markersize=9,
+            label=f'{fraction:g} × solidus',
+        )
+        ax.plot(x, viscosity[use], '+', color=line.get_color())
+    ax.set_xticks(np.unique(pressure) / 1e9)
+    # Straight segments between samples misrepresent the pressure dependence.
+    assert all(series.get_linestyle() == 'None' for series in ax.lines)
+    ax.set_xlabel('Pressure (GPa)')
+    ax.set_ylabel('Diffusion viscosity (Pa s)')
+    legend = ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1), frameon=False)
+    fig.tight_layout()
+    fig.canvas.draw()
+    assert legend.get_window_extent().x0 > ax.get_window_extent().x1
+    for label in (ax.xaxis.label, ax.yaxis.label):
+        assert not label.get_window_extent().overlaps(ax.get_window_extent())
+    return fig

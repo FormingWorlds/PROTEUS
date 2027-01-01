@@ -1,8 +1,8 @@
-# Validation: the rheological transition
+# Viscosity of the solid and partially molten mantle
 
 ## What this page checks
 
-This page checks the viscosity of partially molten mantle in Aragog: the blend from the solid to the melt viscosity across the [rheological transition](../../Explanations/model.md#the-rheological-transition), set by `interior_energetics.rfront_loc` and `interior_energetics.rfront_wid`. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the blend is wrong, the mush near the transition is too stiff or too weak, and the cooling of the magma ocean and the time to solidify are off without an error message. The tests pin the values of the blend itself and check properties that follow from its formula; laboratory creep experiments appear only as a comparison. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
+This page checks the viscosity of solid and partially molten mantle in Aragog. Each test compares the code with a calculation whose result is known. An error in viscosity can change the heat flow and the time the mantle takes to freeze. The first case checks how `interior_energetics.rfront_loc` and `interior_energetics.rfront_wid` control the [transition from solid to melt](../../Explanations/model.md#the-rheological-transition). Laboratory experiments provide context for that case. The second case checks how temperature and pressure affect diffusion creep in solid rock.
 
 ## Slope of the viscosity in melt volume fraction
 
@@ -60,5 +60,43 @@ The pinned slopes, rounded to 0.1:
     - Tolerance: $\alpha$ pinned to a relative $10^{-6}$; the blend formula and JAX against numpy to $10^{-12}$ in $\log_{10}\eta$; the contrast and pressure checks to a relative $10^{-9}$; the PALEOS $r$ to a relative $10^{-3}$, because it follows the table build.
     - Test ids: `tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio` (the plot), `::test_blend_slope_scales_with_contrast_and_holds_at_every_pressure`, `::test_paleos_density_ratio_and_volume_fraction_from_aragog_densities`
     - Command: `pytest tests/interior_energetics/test_rheological_transition_sk06.py --validation-plots` (slow tier; runs the 3 tests above and writes the plot)
+
+## Diffusion creep in the solid mantle
+
+**Why this check exists.** In diffusion creep, atoms move through a solid and the rock slowly deforms. Aragog can calculate the viscosity from the energy barrier to this motion. If the solver ignores that energy, it can give the same viscosity at the solidus at all pressures.
+
+**What it tests.** The solidus is the temperature at which melting starts. The test uses the Monteux-600 solidus at 0, 25 and 100 GPa. A synthetic pressure-entropy table sets the temperature to 100%, 80% and 50% of the local solidus. Both NumPy and JAX must reproduce the diffusion viscosity before Aragog blends it with the melt viscosity.
+
+**How we know the right answer.** At zero pressure the energy barrier $E$ for diffusion creep is 300 kJ/mol. The activation volume starts at $V_0$ and falls by a factor of $e$ per pressure interval $P_d$. Integrating that volume over pressure $P$ gives the activation enthalpy $H$ in J/mol.
+
+$$
+H(P) = E + V_0 P_d [1-\exp(-P/P_d)].
+$$
+
+The test uses $V_0 = 10^{-6}$ m³/mol and $P_d = 50$ GPa. It also checks constant volume ($H = E + V_0 P$) and zero volume ($H = E$). Multiply pressures in GPa by $10^9$ and energies in kJ/mol by 1000 before the calculation.
+
+At zero pressure and 1600 K the reference viscosity $\eta_0$ is $10^{18}$ Pa s. With absolute temperature $T$ in K and molar gas constant $R$ in J/(mol K), the test calculates
+
+$$
+\eta = \eta_0 \exp\left(\frac{H(P)}{RT} - \frac{E}{R\,(1600\,\mathrm{K})}\right).
+$$
+
+**Why it matters.** The viscosity controls how easily solid rock flows and transports heat. Using the volume at the final pressure for the whole interval underestimates the work when the volume decreases.
+
+![Diffusion viscosity against pressure for three fractions of the solidus temperature](../../assets/validation/interior_energetics_activation_viscosity.svg#only-light)
+![Diffusion viscosity against pressure for three fractions of the solidus temperature](../../assets/validation/interior_energetics_activation_viscosity_dark.svg#only-dark)
+
+*Diffusion viscosity for an activation volume that decays over 50 GPa.*
+
+**How to read the plot.** The horizontal axis gives pressure in GPa. The vertical axis gives viscosity in Pa s on a logarithmic scale. Open circles show the analytical values. Each plus sign shows a NumPy result and should lie at the centre of its circle. Each colour represents a fixed fraction of the local solidus. At higher pressures the rock in these samples is hotter. The rise in temperature outweighs the increase in activation enthalpy, so the viscosity falls. The test also checks JAX and the two constant-volume cases, which the plot omits.
+
+**Known limit.** All samples lie below the smooth viscosity limit of $10^{40}$ Pa s. The test checks the diffusion law at the sampled temperatures and pressures. It does not test the limit or determine which law best describes a planet.
+
+??? info "Test details"
+    - Reference: the integral above and `solidus.dat` from the [Monteux-600 melting curves](https://doi.org/10.5281/zenodo.15728138).
+    - Last compared: 2026-12-29.
+    - Tolerance: relative $10^{-12}$ and absolute $10^{-30}$ Pa s.
+    - Test id: `tests/interior_energetics/test_aragog_phase.py::test_activation_viscosity_at_solidus_and_below`
+    - Command: `pytest tests/interior_energetics/test_aragog_phase.py -k activation_viscosity --validation-plots`
 
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).

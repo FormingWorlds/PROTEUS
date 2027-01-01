@@ -391,6 +391,48 @@ def test_aragog_core_module_defaults_and_mode_validator():
             AragogCoreModule(ra_crit_cmb=bad)
 
 
+def test_aragog_melt_levels_default_to_32():
+    """The schema default is 32 levels; the ends of the range and 0 are kept as they are."""
+    assert Aragog().cmb_transition_levels == 32
+    for n in (0, 2, 200):
+        assert Aragog(cmb_transition_levels=n).cmb_transition_levels == n
+
+
+@settings(max_examples=80)
+@given(st.one_of(st.floats(), st.integers(), st.booleans(), st.text(), st.none()))
+@example(100)
+@example(10000)
+@example(1234.5)
+@example(99.999)
+@example(10000.001)
+@example('1000')
+@example(float('nan'))
+@example(float('inf'))
+def test_aragog_phase_boundary_max_step_yr_range(value):
+    """The CVODE rate limit accepts only numbers in the closed interval [100, 10000] yr."""
+    assert Aragog().phase_boundary_max_step_yr == pytest.approx(100)
+    if isinstance(value, (int, float)) and 100 <= value <= 10000:
+        assert Aragog(phase_boundary_max_step_yr=value).phase_boundary_max_step_yr == value
+    else:
+        with pytest.raises((TypeError, ValueError), match='phase_boundary_max_step_yr'):
+            Aragog(phase_boundary_max_step_yr=value)
+
+
+@pytest.mark.parametrize('years', [np.int64(1000), np.float32(1000.5)])
+def test_aragog_phase_boundary_max_step_yr_numbers(tmp_path, years):
+    """A numerical scalar from a parameter sweep survives a TOML write and reload."""
+    from proteus.config import read_config_object
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    cfg.interior_energetics.aragog.phase_boundary_max_step_yr = years
+    path = tmp_path / 'case.toml'
+    cfg.write(str(path))
+    assert isinstance(cfg.interior_energetics.aragog.phase_boundary_max_step_yr, float)
+    assert (
+        read_config_object(path).interior_energetics.aragog.phase_boundary_max_step_yr == years
+    )
+
+
 def test_aragog_phase_boundary_cap_defaults_to_rate_and_rejects_other_values():
     """The schema default is 'rate'; 'fixed' is kept; anything else is rejected at load."""
     assert Aragog().phase_boundary_cap == 'rate'
@@ -614,7 +656,7 @@ def test_core_module_requirements_are_checked_at_config_load(
             aragog=SimpleNamespace(
                 core_bc=core_bc,
                 solver_method=solver,
-                core_module=SimpleNamespace(stratification=stratified),
+                core_module=SimpleNamespace(stratification=stratified, solid_creep='none'),
             ),
         ),
     )

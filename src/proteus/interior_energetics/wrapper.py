@@ -7,7 +7,8 @@ import os
 import shutil
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -23,6 +24,23 @@ from proteus.interior_energetics.common import (
     MissingMeltingCurveError,
     _mantle_note,
     finish_snapshot,
+    solve_superliquidus_entropy_from_tables,
+)
+from proteus.interior_energetics.core_transition import (
+    MantleBaseError,
+    is_level_row,
+    write_transition_columns,
+)
+from proteus.interior_energetics.melting_guard import (
+    LIMITS_FILE,
+    MARGIN,
+    check_structure,
+    file_range,
+    last_valid,
+    lower_end,
+    ordered_to,
+    read_pt_curve,
+    write_limits,
 )
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
@@ -33,8 +51,13 @@ from proteus.utils.constants import (
     noble_gases,
     vol_element_list,
 )
-from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
-from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.helper import (
+    MissingDataError,
+    ReadStatus,
+    UpdateStatusfile,
+    energetics_eos_key,
+)
+from proteus.utils.julia_env import exit_if_stopped, run_was_stopped
 from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
@@ -164,6 +187,65 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
+class StructureMassError(RuntimeError):
+    """The mantle of the dummy structure or of the energetics step is not a valid mass."""
+
+
+def apply_structure_mass(config: Config, hf_row: dict):
+    """Set ``M_int`` and ``M_mantle`` of the row after an energetics step.
+
+    With the dummy structure and a recorded structure mass ``M_int_struct`` other than 0,
+    the interior mass is that structure mass and the mantle is it less ``M_core``; the
+    liquid and solid mantle are scaled by the same factor, so the melt share of the
+    energetics output holds. Otherwise ``M_int = M_mantle + M_core`` of the energetics output.
+    Aragog's trapezoid integral of the uniform-density profile on N = ``num_levels`` radii
+    has a relative error of at most 1 / (2 (N - 1)^2); its mantle may differ by twice that.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration.
+    hf_row : dict
+        Helpfile row after the energetics step. Read: ``M_int_struct``, ``M_mantle``,
+        ``M_core`` [kg]. Written: ``M_int``, ``M_mantle``, and ``M_mantle_liquid`` and
+        ``M_mantle_solid`` scaled to the new mantle [kg].
+
+    Raises
+    ------
+    StructureMassError
+        On a dummy structure with ``M_int_struct`` other than 0, before any write, when the
+        structure mantle or the energetics mantle is not finite and positive, or when
+        Aragog's mantle differs from the structure mantle by more than 1 / (N - 1)^2.
+    """
+    m_struct = float(hf_row.get('M_int_struct') or 0.0)
+    if config.interior_struct.module != 'dummy' or m_struct == 0.0:
+        hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+        return
+    m_mantle = m_struct - hf_row['M_core']
+    m_out = float(hf_row['M_mantle'])
+    module = config.interior_energetics.module
+    if not 0.0 < m_mantle < np.inf:
+        raise StructureMassError(
+            f'The dummy structure mantle M_int_struct - M_core = {m_mantle!r} kg is not '
+            'finite and positive.'
+        )
+    if not 0.0 < m_out < np.inf:
+        raise StructureMassError(
+            f'The {module} mantle mass {m_out!r} kg is not finite and positive.'
+        )
+    cells2 = (config.interior_energetics.num_levels - 1) ** 2
+    if module == 'aragog' and abs(m_out - m_mantle) * cells2 > m_mantle:
+        raise StructureMassError(
+            f'The aragog mantle mass {m_out:.9e} kg differs from the dummy structure mantle '
+            f'{m_mantle:.9e} kg by more than 1 / (N - 1)^2 = {1.0 / cells2:.3e}.'
+        )
+    # Both parts before any write, so that a row without one of them stays as it was.
+    scale = m_mantle / m_out
+    liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
+    hf_row['M_int'], hf_row['M_mantle'] = m_struct, m_mantle
+    hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
+
+
 def _prevent_warming_clamp_active(config: Config) -> bool:
     """Return True iff the early T_magma = min(new, prev) ratchet should fire.
 
@@ -238,7 +320,8 @@ def update_planet_mass(hf_row: dict):
 
     The atmospheric and dissolved O mass produced by CALLIOPE (from fO2) is
     therefore counted in M_planet through M_ele, keeping the bookkeeping
-    symmetric so M_atm cannot exceed M_planet at high H budgets.
+    symmetric so M_atm cannot exceed M_planet at high H budgets. The part
+    ``O_kg_from_silicate`` is taken off, because ``M_int - M_dissolved_target`` still holds it.
 
     The rock-forming elements of ``vap_element_list`` are deliberately NOT
     summed here. Rock vapour is added to the atmosphere without being
@@ -265,6 +348,7 @@ def update_planet_mass(hf_row: dict):
     hf_row['M_ele'] = 0.0
     for e in vol_element_list + noble_gases:
         hf_row['M_ele'] += float(hf_row.get(e + '_kg_total', 0.0))
+    hf_row['M_ele'] -= float(hf_row.get('O_kg_from_silicate', 0.0))
 
     # Add to total planet mass
     M_dissolved = stored_dissolved_target(hf_row)
@@ -458,6 +542,9 @@ def _derive_ps_melting_curve(
           - ``max_inversion_residual_K``: maximum |T_recovered -
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
+          - ``P_valid_to``: pressure [Pa] of the last row before the first one
+            at or above the T ceiling of the table; rows outside its P grid are left out
+          - ``curve``: the written pressures [Pa] and entropies [J/kg/K]
 
     Notes
     -----
@@ -469,42 +556,44 @@ def _derive_ps_melting_curve(
     grid (~125 points for the standard 1TPa-dK09 lookup), giving
     ~10 K precision in T at 100 GPa.
     """
-    pt = np.loadtxt(pt_path, comments='#')
-    if pt.ndim != 2 or pt.shape[1] != 2:
-        raise ValueError(f'{pt_path}: expected 2-column (P, T) format, got shape {pt.shape}')
-    P_target = pt[:, 0]
-    T_target = pt[:, 1]
+    P_target, T_target = read_pt_curve(pt_path)
 
     P_grid, S_grid, T_grid = _load_spider_ps_phase_table(phase_table_path)
-    # Sort P_target into the grid range; clip outside.
-    P_clipped = np.clip(P_target, P_grid[0], P_grid[-1])
-    n_p_clipped = int(np.sum(P_target != P_clipped))
-    if n_p_clipped:
+    # Leave out the rows outside the grid: clipped to its edge, they would repeat 1 pressure.
+    inside = (P_target >= P_grid[0]) & (P_target <= P_grid[-1])
+    n_p_outside = int(np.sum(~inside))
+    if n_p_outside:
         log.warning(
-            'derive_ps_melting %s: %d/%d P points outside EoS P grid [%.3e, %.3e] Pa, '
-            'clipped to grid edge',
+            'derive_ps_melting %s: %d/%d P points outside EoS P grid [%.3e, %.3e] Pa, left out',
             label,
-            n_p_clipped,
+            n_p_outside,
             len(P_target),
             P_grid[0],
             P_grid[-1],
+        )
+    P_target, T_target = P_target[inside], T_target[inside]
+    if len(P_target) < 2:
+        rows = '1 row' if len(P_target) else '0 rows'
+        raise ValueError(
+            f'{pt_path}: {rows} inside the pressures of {phase_table_path}, needs 2'
         )
 
     # For each P_target, build T(S) at that P by interpolating the
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
+    at_ceiling = np.zeros(len(P_target), dtype=bool)
     residuals = []
-    S_out = np.empty_like(P_clipped)
+    S_out = np.empty_like(P_target)
     # Pre-find P bracket indices for efficiency
-    p_idx = np.searchsorted(P_grid, P_clipped, side='right') - 1
+    p_idx = np.searchsorted(P_grid, P_target, side='right') - 1
     p_idx = np.clip(p_idx, 0, len(P_grid) - 2)
     P_lo = P_grid[p_idx]
     P_hi = P_grid[p_idx + 1]
-    w = (P_clipped - P_lo) / (P_hi - P_lo)
+    w = (P_target - P_lo) / (P_hi - P_lo)
 
-    for i in range(len(P_clipped)):
-        # T column at P_clipped[i] from linear interp in P
+    for i in range(len(P_target)):
+        # T column at P_target[i] from linear interp in P
         T_col = (1 - w[i]) * T_grid[p_idx[i], :] + w[i] * T_grid[p_idx[i] + 1, :]
         # Monotone in S? Verify and warn if not.
         if np.any(np.diff(T_col) <= 0):
@@ -517,6 +606,7 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
+        at_ceiling[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN)
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -544,11 +634,11 @@ def _derive_ps_melting_curve(
     # unchanged.
     P_scale = 1.0e9
     S_scale = 4824266.84604467  # = R_universal * 1000 / M_MgSiO3, hard-coded in WB17 dist
-    P_nondim = P_clipped / P_scale
+    P_nondim = P_target / P_scale
     S_nondim = S_out / S_scale
 
     with open(target_path, 'w') as out:
-        out.write(f'# 5 {len(P_clipped)}\n')
+        out.write(f'# 5 {len(P_target)}\n')
         out.write('# Pressure [nondim], Entropy [nondim]\n')
         out.write('# column * scaling factor = SI units: Pressure [Pa], Entropy [J/kg/K]\n')
         out.write('# scaling factors (constant) for each column given on line below\n')
@@ -557,11 +647,12 @@ def _derive_ps_melting_curve(
             out.write(f'{p:.18e} {s:.18e}\n')
 
     summary = {
-        'n_points': len(P_clipped),
-        'n_p_clipped': n_p_clipped,
+        'n_points': len(P_target),
         'n_clipped_below': n_clip_below,
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
+        'P_valid_to': last_valid(P_target, at_ceiling),
+        'curve': (P_target, S_out),
     }
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
@@ -579,6 +670,7 @@ def _override_melting_curves_from_pt(
     liquidus_pt_path: str,
     *,
     label_prefix: str = '',
+    name: str = '',
 ) -> None:
     """Replace existing P-S melting curves in ``eos_dir`` with derivations
     from the configured P-T file.
@@ -592,6 +684,9 @@ def _override_melting_curves_from_pt(
     Sanity prints the in-grid round-trip residual, the number of clipped
     points, and the change in T_sol(135 GPa) before/after the override
     (when applicable). All warnings flow through the standard logger.
+
+    Writes the valid pressure range of the set ``name`` to
+    ``melting_guard.LIMITS_FILE`` in ``eos_dir``, after both curves.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -615,18 +710,24 @@ def _override_melting_curves_from_pt(
         liq_phase,
     )
 
+    limits = file_range(name, solidus_pt_path, liquidus_pt_path)
     summary_sol = _derive_ps_melting_curve(
         solidus_pt_path,
         sol_phase,
-        sol_target,
+        sol_target + '.new',
         label=f'{label_prefix}_solidus',
     )
     summary_liq = _derive_ps_melting_curve(
         liquidus_pt_path,
         liq_phase,
-        liq_target,
+        liq_target + '.new',
         label=f'{label_prefix}_liquidus',
     )
+    # Replace the curves only when both are derived: an error leaves the old pair in place.
+    # A stop during the replacement leaves no range, because no range fits a mixed pair.
+    Path(eos_dir, LIMITS_FILE).unlink(missing_ok=True)
+    for target in (sol_target, liq_target):
+        os.replace(target + '.new', target)
     if (
         summary_sol['n_clipped_below']
         + summary_sol['n_clipped_above']
@@ -648,6 +749,20 @@ def _override_melting_curves_from_pt(
             summary_sol['n_clipped_above'],
             summary_liq['n_clipped_below'],
             summary_liq['n_clipped_above'],
+        )
+
+    edge = min(summary_sol['P_valid_to'], summary_liq['P_valid_to'])
+    lower_end(limits, edge, 'a curve reaches the edge of its EOS table')
+    ordered = ordered_to(*summary_sol['curve'], *summary_liq['curve'], strict=True)
+    lower_end(limits, ordered, 'the entropy of fusion is not positive')
+    # Rows below the first table pressure are left out, so a curve can start later than its file.
+    limits['valid_from'] = float(max(summary_sol['curve'][0][0], summary_liq['curve'][0][0]))
+    write_limits(eos_dir, limits)
+    if limits['valid_from'] > 1e5:  # 1 bar in Pa, the surface anchor of the adiabat
+        log.warning(
+            'melting curves %r start at %.6g GPa; the solver holds the first value at lower pressure',
+            name,
+            limits['valid_from'] / 1e9,
         )
 
 
@@ -768,6 +883,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'reuse[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_solidus_ps'] = os.path.join(existing, 'solidus_P-S.dat')
             dirs['spider_liquidus_ps'] = os.path.join(existing, 'liquidus_P-S.dat')
@@ -839,6 +955,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                 str(sol_pt_path),
                 str(liq_pt_path),
                 label_prefix=f'fwl[{melting_dir}]',
+                name=melting_dir,
             )
         dirs['spider_eos_dir'] = target_dir
         dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -892,6 +1009,7 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'spider_submodule[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_eos_dir'] = target_dir
             dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -1360,13 +1478,16 @@ def _structure_core_table(
     also with a live core. Without it: the adiabat of the live Aragog core through its
     temperature (``core_bc = "core_module"``), else the Gaussian fit through the row ``T_cmb``,
     or through ``t_fallback`` [K] when the row has no positive ``T_cmb`` (a dummy interior
-    writes none).
+    writes none). A live core that waits for its refit to a grown planet has the pressures
+    from before the impact, so the Gaussian fit replaces it.
     """
     from proteus.interior_energetics.aragog_core import core_temperature_state
     from proteus.interior_struct.core_temperature import structure_core_table
 
     solver = getattr(interior_o, 'aragog_solver', None)
     budget = getattr(solver, '_core_module_budget', None)
+    if getattr(interior_o, '_core_refit_pending', None) is not None:
+        budget = None
     if budget is not None and t_anchor is None:
         t_core = core_temperature_state(solver, config.interior_energetics.aragog.core_bc)
         if t_core is not None:
@@ -1375,6 +1496,37 @@ def _structure_core_table(
         return structure_core_table(config, hf_row, float(t_anchor))
     t_row = float(hf_row.get('T_cmb', 0.0))
     return structure_core_table(config, hf_row, t_row if t_row > 0 else t_fallback)
+
+
+def _solve_on_core_table(config: Config, outdir: str, hf_row: dict, table, **kwargs) -> tuple:
+    """Zalmoxis solve on the core ``table``, repeated once where the new core lies past it.
+
+    A large change of the mantle temperature, as at a giant impact, moves the core to pressures
+    that the structure of the row does not reach. The second table is the Gaussian core fitted
+    to the refused structure, through the same temperature at the CMB; a refused structure that
+    gives no such core is a failed solve. ``kwargs`` holds the other arguments of
+    :func:`proteus.interior_struct.zalmoxis.zalmoxis_solver`. Returns its two results and the
+    core table of the solved structure.
+    """
+    from proteus.interior_struct.core_temperature import CoreTableRangeError
+    from proteus.interior_struct.zalmoxis import zalmoxis_solver
+
+    def solve(table):
+        return zalmoxis_solver(config, outdir, hf_row, core_temperature_arrays=table, **kwargs)
+
+    try:
+        solved = solve(table)
+    except CoreTableRangeError as past:
+        refused = past.structure
+        if refused is None:
+            raise
+        log.info('%s. Solving again on the core table of the refused structure.', past)
+        try:
+            table = _structure_core_table(config, None, refused, t_anchor=table[1][0])
+        except ValueError as unfit:
+            raise past from unfit
+        solved = solve(table)
+    return *solved, table
 
 
 def _sample_adiabat_temperature_arrays(outdir: str, temperature_function):
@@ -1737,6 +1889,12 @@ def determine_interior_radius_with_zalmoxis(
     RuntimeError
         When the solve leaves ``R_int`` or ``M_int`` not finite and positive; this solve has
         no fall-back, so the run stops.
+    melting_guard.MeltingCurveRangeError
+        The mantle leaves the valid pressure range of the melting curves the run reads. The check
+        comes before the first interior solve.
+    InitialConditionError
+        When a structure leaves the table of a calculated melt (``melt_heat``) and this melt
+        does not reach ``planet.delta_T_super``.
     """
 
     log.info('Using Zalmoxis to solve for interior structure')
@@ -1768,13 +1926,14 @@ def determine_interior_radius_with_zalmoxis(
     # Request SPIDER mesh file if interior module is SPIDER.
     # Pass the override as a parameter instead of mutating config.planet.
     num_spider_nodes = nlev_b if config.interior_energetics.module == 'spider' else 0
-    _cmb_radius, spider_mesh_file = zalmoxis_solver(
-        config,
-        outdir,
-        hf_row,
-        num_spider_nodes=num_spider_nodes,
-        temperature_mode_override=_temp_mode_override,
-    )
+    with _melt_reaches_superheat(config, None, outdir):
+        _cmb_radius, spider_mesh_file = zalmoxis_solver(
+            config,
+            outdir,
+            hf_row,
+            num_spider_nodes=num_spider_nodes,
+            temperature_mode_override=_temp_mode_override,
+        )
     _require_finite_structure(hf_row, 'start-up or post-impact structure solve')
 
     # liquidus_super: the first solve above integrated the mantle density against
@@ -1789,14 +1948,15 @@ def determine_interior_radius_with_zalmoxis(
     if _use_superliquidus_adiabat_ic(config):
         # after a giant impact (no thermal solve) the core keeps the core temperature of the run
         t_row = float(hf_row.get('T_cmb', 0.0) or 0.0)
-        spider_mesh_file = _resolve_adiabatic_ic_structure(
-            config,
-            outdir,
-            hf_row,
-            num_spider_nodes,
-            spider_mesh_file,
-            core_t_anchor=None if thermal_solve or not t_row > 0 else t_row,
-        )
+        with _melt_reaches_superheat(config, hf_row, outdir):
+            spider_mesh_file = _resolve_adiabatic_ic_structure(
+                config,
+                outdir,
+                hf_row,
+                num_spider_nodes,
+                spider_mesh_file,
+                core_t_anchor=None if thermal_solve or not t_row > 0 else t_row,
+            )
 
     # Store mesh file path for subsequent SPIDER calls
     if spider_mesh_file:
@@ -1824,6 +1984,8 @@ def determine_interior_radius_with_zalmoxis(
         else:
             _provide_spider_eos_tables(config, outdir, dirs)
 
+    check_structure(dirs, hf_row, config)
+
     # NOTE: run_interior runs with the *original* temperature_mode (restored
     # by the finally block above), not the overridden 'adiabatic'.  This is
     # correct: the Zalmoxis solver already used the adiabatic mode to compute
@@ -1847,6 +2009,10 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
     inventory setup. The converged state provides a self-consistent starting
     point for SPIDER's first time step.
 
+    In the fO2 start mode (``proteus.outgas.fo2_start``) each pass drops the O seed
+    from the first change of the mantle mass onwards. Row 0 then seeds O on the mantle
+    of the interior mesh, even if the last pass left the mantle mass unchanged.
+
     Parameters
     ----------
     dirs : dict
@@ -1865,6 +2031,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         positive; the loop has no fall-back for it, so the run stops.
     """
     from proteus.interior_struct.zalmoxis import generate_spider_tables, zalmoxis_solver
+    from proteus.outgas.fo2_start import drop_seed, seeds_o_budget
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     max_iter = config.interior_struct.zalmoxis.equilibrate_max_iter
@@ -1899,13 +2066,16 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         P_cmb_seed = float(hf_row.get('P_cmb', 0.0) or 0.0)
         if P_cmb_seed > 0.0:
             P_cmb_grid = P_cmb_seed * _ADIABAT_IC_PCMB_MARGIN
-            built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
+            with interior_error_status(dirs):
+                built = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid)
             if built is not None:
                 adiabat_tfunc = built[0]
 
+    mantle_moved = False
     for i in range(max_iter):
         R_old = float(hf_row.get('R_int', 0.0))
         P_old = float(hf_row.get('P_surf', 0.0))
+        M_mantle_old = hf_row.get('M_mantle')
 
         # 1. Volatile partitioning: recompute elemental targets and
         #    run CALLIOPE to get atmosphere/melt distribution
@@ -1919,21 +2089,24 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
         #    to the linear-guess solve so init never aborts where the linear
         #    path would have converged. SPIDER and non-liquidus_super runs take
         #    the linear-guess solve unchanged.
-        if adiabat_tfunc is not None:
-            spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes,
-                adiabat_tfunc,
-            )
-            if not ok:
-                log.warning(
-                    'Equilibration iter %d/%d: adiabat re-solve failed; '
-                    'falling back to the linear-guess solve for this iteration.',
-                    i + 1,
-                    max_iter,
+        with interior_error_status(dirs):
+            ok = False
+            if adiabat_tfunc is not None:
+                spider_mesh_file, ok = _solve_structure_with_adiabat_or_rollback(
+                    config,
+                    outdir,
+                    hf_row,
+                    num_spider_nodes,
+                    adiabat_tfunc,
                 )
+                if not ok:
+                    log.warning(
+                        'Equilibration iter %d/%d: adiabat re-solve failed; '
+                        'falling back to the linear-guess solve for this iteration.',
+                        i + 1,
+                        max_iter,
+                    )
+            if not ok:
                 _cmb_radius, spider_mesh_file = zalmoxis_solver(
                     config,
                     outdir,
@@ -1941,21 +2114,18 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     num_spider_nodes=num_spider_nodes,
                     temperature_function=None,
                 )
-        else:
-            _cmb_radius, spider_mesh_file = zalmoxis_solver(
-                config,
-                outdir,
-                hf_row,
-                num_spider_nodes=num_spider_nodes,
-                temperature_function=None,
-            )
 
-        _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
+            _require_finite_structure(hf_row, f'equilibration iter {i + 1}/{max_iter} solve')
 
         # Update M_mantle from Zalmoxis results (M_int and M_core are set
         # by zalmoxis_solver, but M_mantle is not). run_outgassing needs
         # an up-to-date M_mantle for dissolved fraction calculations.
         hf_row['M_mantle'] = float(hf_row.get('M_int', 0.0)) - float(hf_row.get('M_core', 0.0))
+
+        # The O seed holds for the mantle it was made on, as the ppmw budgets do.
+        mantle_moved |= hf_row['M_mantle'] != M_mantle_old
+        if mantle_moved and seeds_o_budget(config):
+            drop_seed(hf_row)
 
         # If this iteration's converged P_cmb now exceeds the pressure span the
         # adiabat grid was tabulated over, rebuild the adiabat so the deepest
@@ -1974,7 +2144,8 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
                     P_cmb_grid / 1e9,
                     P_cmb_grid_new / 1e9,
                 )
-                rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
+                with interior_error_status(dirs):
+                    rebuilt = _build_superliquidus_adiabat_tp(config, hf_row, P_cmb_grid_new)
                 if rebuilt is not None:
                     adiabat_tfunc = rebuilt[0]
                     P_cmb_grid = P_cmb_grid_new
@@ -2016,11 +2187,13 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
 
     # 4. Regenerate SPIDER EOS tables with final composition
     if config.interior_energetics.module in ('spider', 'aragog'):
-        spider_tables = generate_spider_tables(config, outdir)
+        with interior_error_status(dirs):
+            spider_tables = generate_spider_tables(config, outdir)
         if spider_tables is not None:
             dirs['spider_eos_dir'] = spider_tables['eos_dir']
             dirs['spider_solidus_ps'] = spider_tables['solidus_path']
             dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
+    check_structure(dirs, hf_row, config)
 
 
 def _remelt_scalar_backend(
@@ -2107,6 +2280,62 @@ def evaluate_molten_state(solver, hf_row: dict):
         solver._solution = prev_solution
 
 
+def write_melt_state(config: Config, hf_row: dict, interior_o, out) -> None:
+    """Write the melt-state columns of an Aragog state without a time step to the row.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    hf_row : dict
+        Current helpfile row with ``M_mantle`` [kg]; the temperature, melt-fraction and lid
+        columns and the phase masses change in place.
+    interior_o : Interior_t
+        Interior state whose solver gave ``out``.
+    out : aragog.solver.entropy_solver.SolverOutput
+        State from :func:`evaluate_molten_state`.
+    """
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_core import core_top_temperature
+
+    output = AragogRunner._build_helpfile_output(
+        out,
+        hf_row,
+        interior_o=interior_o,
+        surface_d=hf_row['boundary_layer_thickness'],
+        surface_bc_mode=config.interior_energetics.surface_bc_mode,
+    )
+    # T_cmb and T_cmb_node keep the impact row consistent; the T_core jump guard
+    # reads T_cmb only on an Aragog that reports no intra-solve tcore_change_max.
+    for key in (
+        'T_magma',
+        'T_cmb',
+        'T_cmb_node',
+        'Phi_global',
+        'Phi_global_vol',
+        'T_pot',
+        'RF_depth',
+    ):
+        hf_row[key] = output[key]
+    # The lid columns of the re-melted state, so that the atmosphere of the impact
+    # iteration sees the molten surface, not the lid of the cooled mantle.
+    for key in LID_COLUMNS:
+        if key in output:
+            hf_row[key] = output[key]
+    if config.interior_energetics.aragog.core_bc == 'core_module':
+        hf_row['core_T_top'] = core_top_temperature(out, output['T_cmb'])
+    _split_mantle_mass(hf_row)
+
+
+def _split_mantle_mass(hf_row: dict) -> None:
+    """Divide ``M_mantle`` [kg] of the row into melt and solid by its ``Phi_global`` [1]."""
+    if 'Phi_global' in hf_row and 'M_mantle' in hf_row:
+        phi_g = min(max(float(hf_row['Phi_global']), 0.0), 1.0)
+        m_mantle = float(hf_row['M_mantle'])
+        hf_row['M_mantle_liquid'] = phi_g * m_mantle
+        hf_row['M_mantle_solid'] = (1.0 - phi_g) * m_mantle
+
+
 def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: float):
     """Re-melted entropy profile of a partial re-melt on the solver's pre-impact mesh.
 
@@ -2132,6 +2361,45 @@ def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: 
         np.count_nonzero((w > 0.0) & (w < 1.0)),
     )
     return remelt_entropy(S_end, S_molten, w)
+
+
+def check_magma_temperature(dirs: dict, T_magma: float) -> None:
+    """Stop the run with status 21 where a solved magma temperature is not physical.
+
+    Parameters
+    ----------
+    dirs : dict
+        Run directories; the stop writes the status file.
+    T_magma : float
+        Solved magma temperature, before a limit on its rise [K].
+
+    Raises
+    ------
+    ValueError
+        Where T_magma is not between 0 and 1e6 K, or is NaN.
+    """
+    if not (0 < T_magma < 1e6):
+        UpdateStatusfile(dirs, 21)
+        raise ValueError('T_magma is out of range: %g K' % float(T_magma))
+
+
+def allowed_rise(config: Config, T_magma_prev: float) -> float:
+    """Largest rise of T_magma and of T_surf in one coupling step.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration, read for ``tmagma_atol`` [K] and ``tmagma_rtol``.
+    T_magma_prev : float
+        T_magma of the row before [K].
+
+    Returns
+    -------
+    float
+        ``tmagma_atol + tmagma_rtol * T_magma_prev`` [K].
+    """
+    limits = config.interior_energetics
+    return limits.tmagma_atol + limits.tmagma_rtol * T_magma_prev
 
 
 def guard_t_magma_clip(
@@ -2234,7 +2502,7 @@ def _remelt_aragog(
     profile evaluated without time integration, so downstream modules on the
     impact iteration read the post-impact melt state.
     """
-    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog import AragogRunner, phase_temperature
 
     if interior_o.aragog_solver is None:
         raise RuntimeError(
@@ -2344,40 +2612,12 @@ def _remelt_aragog(
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
-        AragogRunner._store_profiles(interior_o, molten_out)
-        output = AragogRunner._build_helpfile_output(
-            molten_out,
-            hf_row,
-            interior_o=interior_o,
-            surface_d=hf_row['boundary_layer_thickness'],
-            surface_bc_mode=config.interior_energetics.surface_bc_mode,
-        )
-        # T_cmb and T_cmb_node keep the impact row consistent; the T_core jump guard
-        # reads T_cmb only on an Aragog that reports no intra-solve tcore_change_max.
-        for key in (
-            'T_magma',
-            'T_cmb',
-            'T_cmb_node',
-            'Phi_global',
-            'Phi_global_vol',
-            'T_pot',
-            'RF_depth',
-        ):
-            hf_row[key] = output[key]
-        # The lid columns of the re-melted state, so that the atmosphere of the impact
-        # iteration sees the molten surface, not the lid of the cooled mantle.
-        for key in LID_COLUMNS:
-            if key in output:
-                hf_row[key] = output[key]
-        # Accretion excludes a stratified core, so the top of a re-melted core is its T_cmb.
-        if core_module:
-            hf_row['core_T_top'] = output['T_cmb']
-
-    if 'Phi_global' in hf_row and 'M_mantle' in hf_row:
-        phi_g = min(max(float(hf_row['Phi_global']), 0.0), 1.0)
-        m_mantle = float(hf_row['M_mantle'])
-        hf_row['M_mantle_liquid'] = phi_g * m_mantle
-        hf_row['M_mantle_solid'] = (1.0 - phi_g) * m_mantle
+        AragogRunner._store_profiles(interior_o, molten_out, phase_temperature(config, solver))
+        write_melt_state(config, hf_row, interior_o, molten_out)
+        rfront_loc = config.interior_energetics.rfront_loc
+        write_transition_columns(hf_row, solver, molten_out, rfront_loc)
+    else:
+        _split_mantle_mass(hf_row)
 
 
 def _aragog_failure_cause(error: RuntimeError) -> str:
@@ -2416,6 +2656,32 @@ def _skip_aragog_call_energy(hf_row: dict) -> None:
         hf_row[key] = 0.0
 
 
+def _start_sets_status(exc: BaseException) -> bool:
+    """Whether ``Proteus.start`` gives the status: 20 for missing data, an error of the file
+    system, a missing package or a resume with another settling law, 25 for a stopped run."""
+    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    other = (OSError, ImportError, ZalmoxisMissingEOSFilesError, ResumeSeparationLawError)
+    return isinstance(exc, other) or run_was_stopped(exc)
+
+
+@contextmanager
+def interior_error_status(dirs: dict):
+    """Record status 21 (interior model) when the block fails; the exception goes on unchanged.
+
+    Missing data and a stopped run keep the status that ``Proteus.start`` gives them, and an
+    error status that the failed call wrote stays. On a full disk nothing is recorded.
+    """
+    try:
+        yield
+    except Exception as exc:
+        with suppress(OSError):
+            if not _start_sets_status(exc) and ReadStatus(dirs['output']) < 20:
+                UpdateStatusfile(dirs, 21)
+        raise
+
+
 def remelt_mantle(
     dirs: dict, config: Config, hf_row: dict, interior_o, event=None, f: float = 1.0
 ) -> None:
@@ -2446,7 +2712,7 @@ def remelt_mantle(
     Every error of the backend re-melt, at any f, and an f that is not a valid fraction
     (for any module) write interior status 21 before the error reaches the caller, so a run
     that stops here does not read as running; SPIDER and an unknown module write status 20.
-    For missing reference data, ``Proteus.start`` writes status 20 over the 21.
+    Missing reference data and a stopped run get their status in ``Proteus.start``.
 
     Parameters
     ----------
@@ -2494,11 +2760,8 @@ def remelt_mantle(
     match module:
         case 'dummy' | 'boundary' | 'aragog':
             backend = _remelt_aragog if module == 'aragog' else _remelt_scalar_backend
-            try:
+            with interior_error_status(dirs):
                 backend(config, dirs, hf_row, interior_o, f)
-            except Exception:
-                UpdateStatusfile(dirs, 21)
-                raise
         case 'spider':
             UpdateStatusfile(dirs, 20)
             raise NotImplementedError(
@@ -2514,6 +2777,7 @@ def remelt_mantle(
     # Tell the time-stepper's limiter the coming temperature jump is a
     # deliberate impact re-melt, not a solver anomaly to be clipped away.
     interior_o.impact_reset = True
+    hf_row['T_magma_clipped'] = 0  # the re-melt set T_magma
     hf_row['f_remelt'] = max(float(hf_row.get('f_remelt') or 0.0), f)
 
     # Compare booked heat injection against impact kinetic energy. The ratio
@@ -2580,6 +2844,11 @@ def solve_structure(
         structure only (default is True).
     mass : float or None, optional
         Interior mass [kg] of a dummy structure; another structure module refuses it.
+
+    Raises
+    ------
+    melting_guard.MeltingCurveRangeError
+        A Zalmoxis mantle leaves the valid pressure range of the melting curves the run reads.
     """
     if mass is not None and config.interior_struct.module != 'dummy':
         raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
@@ -2635,6 +2904,35 @@ def _core_module_status(config: Config, dirs: dict):
     except ValueError:
         if config.interior_energetics.aragog.core_bc == 'core_module':
             UpdateStatusfile(dirs, 21)
+        raise
+
+
+@contextmanager
+def _melt_reaches_superheat(config: Config, hf_row: dict | None, outdir: str):
+    """Raise InitialConditionError in place of StructureInvariantError when a ``liquidus_super``
+    start asks more superheat than its calculated melt (``melt_heat``) has.
+
+    The first structure takes an estimated P_cmb, so its adiabat can leave the melt table before
+    the entropy of the start is solved. ``hf_row`` is None for this solve: after an impact the row
+    still holds the P_cmb of the smaller planet. Every other refused structure raises unchanged.
+    """
+    from zalmoxis.invariants import StructureInvariantError
+
+    try:
+        yield
+    except StructureInvariantError as exc:
+        from proteus.interior_struct.zalmoxis import (
+            _anchor_failure_deferred,
+            generate_spider_tables,
+        )
+
+        if (
+            config.planet.temperature_mode == 'liquidus_super'
+            and 'outside the melt table' in str(exc)
+            and _anchor_failure_deferred(config)
+        ):
+            tables = generate_spider_tables(config, outdir)
+            solve_superliquidus_entropy_from_tables(config, hf_row, tables['eos_dir'])
         raise
 
 
@@ -2707,6 +3005,7 @@ def run_interior(
     """
 
     interior_o.trap_snapshot = None
+    hf_row['T_magma_clipped'] = 0
     # Use the appropriate interior model
     if verbose:
         log.debug('Evolve interior...')
@@ -2716,6 +3015,9 @@ def run_interior(
     # temperature-jump clipping on subsequent ordinary steps.
     impact_reset = getattr(interior_o, 'impact_reset', False)
     interior_o.impact_reset = False
+    no_warming = (
+        _prevent_warming_clamp_active(config) and interior_o.ic == 2 and not impact_reset
+    )
 
     # Write tidal heating file
     if config.interior_energetics.heat_tidal:
@@ -2790,6 +3092,7 @@ def run_interior(
         from aragog.solver import entropy_solver
 
         from proteus.interior_energetics.aragog import AragogRunner, InteriorStalledError
+        from proteus.interior_energetics.surface_flux_law import StepHeatError
 
         with _core_module_status(config, dirs):
             runner = AragogRunner(config, dirs, hf_row, hf_all, interior_o)
@@ -2810,9 +3113,15 @@ def run_interior(
             if save_history_on_error and hf_all is not None and not hf_all.empty:
                 WriteHelpfileToCSV(dirs['output'], hf_all)
             raise
-        except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
-            # Zero progress across successful steps, or an accepted state outside the EOS tables
-            # on the last attempt of the ladder: stop the run, not under the retry counter.
+        except (
+            InteriorStalledError,
+            MantleBaseError,
+            StepHeatError,
+            entropy_solver.AcceptedStateRangeError,
+        ):
+            # Zero progress across successful steps, an impossible mantle base, an accepted state
+            # outside the EOS tables on the last attempt, or a wrong heat of the step: stop, not
+            # under the retry counter.
             UpdateStatusfile(dirs, 21)
             raise
         except RuntimeError as e:
@@ -2854,10 +3163,15 @@ def run_interior(
     elif config.interior_energetics.module == 'boundary':
         from proteus.interior_energetics.boundary import BoundaryRunner
 
+        # The next step starts from T_magma of the row, so its melt has to fit the limited value.
+        T_p_max = np.inf
+        if hf_row['Time'] > 0 and not (impact_reset or no_warming):
+            T_magma_prev = float(hf_all.iloc[-1]['T_magma'])
+            T_p_max = T_magma_prev + allowed_rise(config, T_magma_prev)
         BoundaryRunnerInstance = BoundaryRunner(
             config, dirs, hf_row, hf_all, interior_o, atmos_o
         )
-        sim_time, output = BoundaryRunnerInstance.run_solver(hf_row, interior_o, dirs)
+        sim_time, output = BoundaryRunnerInstance.run_solver(hf_row, interior_o, dirs, T_p_max)
 
     elif config.interior_energetics.module == 'dummy':
         # Import
@@ -2903,12 +3217,10 @@ def run_interior(
         hf_row[k] = max(hf_row[k], 0.0)
 
     # Check that the new temperature is remotely reasonable
-    if not (0 < hf_row['T_magma'] < 1e6):
-        UpdateStatusfile(dirs, 21)
-        raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
+    check_magma_temperature(dirs, hf_row['T_magma'])
 
     # Update dry interior mass and the surface gravity that the other modules read
-    hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+    apply_structure_mass(config, hf_row)
     update_gravity(hf_row)
 
     # Update planet mass
@@ -2924,7 +3236,7 @@ def run_interior(
         T_surf_prev = float(hf_all.iloc[-1]['T_surf'])
         Phi_global_prev = float(hf_all.iloc[-1]['Phi_global'])
         F_int_prev = float(hf_all.iloc[-1]['F_int'])
-        if _prevent_warming_clamp_active(config) and (interior_o.ic == 2) and not impact_reset:
+        if no_warming:
             hf_row['Phi_global'] = min(hf_row['Phi_global'], Phi_global_prev)
             hf_row['T_magma'] = min(hf_row['T_magma'], T_magma_prev)
             hf_row['T_surf'] = min(hf_row['T_surf'], T_surf_prev)
@@ -2935,9 +3247,8 @@ def run_interior(
         if _prevent_warming_clamp_active(config):
             hf_row['F_int'] = max(1.0e-8, hf_row['F_int'])
 
-        # Limit large increases to T_magma and T_surf. Skipped on impact steps and
-        # when Aragog's pre-step top_cell_dt_limit produced a finite tau_drain.
-        hf_row['T_magma_clipped'] = 0
+        # Limit the rise of T_magma and T_surf, not the melt fraction. Skipped on impact steps
+        # and on Aragog steps that top_cell_dt_limit keeps within a finite tau_drain.
         aragog_top_dt_limit = (
             config.interior_energetics.module == 'aragog'
             and getattr(
@@ -2948,13 +3259,9 @@ def run_interior(
             is True
             and getattr(interior_o, '_tau_drain_cap_valid', False) is True
         )
-        if not aragog_top_dt_limit:
-            dT_delta_magma = config.interior_energetics.tmagma_atol
-            dT_delta_magma += config.interior_energetics.tmagma_rtol * T_magma_prev
-
-            dT_delta_surf = dT_delta_magma
-
-            if (not impact_reset) and hf_row['T_magma'] > T_magma_prev + dT_delta_magma:
+        if not aragog_top_dt_limit and not impact_reset:
+            dT_max = allowed_rise(config, T_magma_prev)
+            if hf_row['T_magma'] > T_magma_prev + dT_max:
                 log.warning('Prevented large increase to T_magma!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_magma'])
                 guard_t_magma_clip(
@@ -2963,13 +3270,12 @@ def run_interior(
                     float(hf_all.iloc[-1].get('lid_weight', 0.0)),
                     hf_row['T_magma'],
                 )
-                hf_row['T_magma'] = T_magma_prev + dT_delta_magma
-                hf_row['Phi_global'] = Phi_global_prev
+                hf_row['T_magma'] = T_magma_prev + dT_max
 
-            if (not impact_reset) and hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
+            if hf_row['T_surf'] > T_surf_prev + dT_max:
                 log.warning('Prevented large increase to T_surf!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_surf'])
-                hf_row['T_surf'] = T_surf_prev + dT_delta_surf
+                hf_row['T_surf'] = T_surf_prev + dT_max
 
     # Print result of interior module
     if verbose:
@@ -2990,6 +3296,7 @@ def run_interior(
 
     # Store the fO2 profile and tracker state with this step's output (Aragog: in
     # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
+    write_data = write_data or is_level_row(hf_row)
     if write_data or config.interior_energetics.module == 'spider':
         finish_snapshot(config, dirs, sim_time, interior_o, hf_row)
 
@@ -3236,6 +3543,25 @@ def interior_temperature_handoff(config: Config, interior_o: Interior_t) -> tupl
     return r_asc, T_asc, temperature_function
 
 
+def _restore_spider_mesh(dirs: dict) -> None:
+    """Put the last accepted mesh back into the SPIDER mesh file after a refused solve.
+
+    A solve can write the file before it is refused, and a resume reads the file. The run
+    goes on with the same file, so both use the accepted mesh.
+
+    Parameters
+    ----------
+    dirs : dict
+        Directory paths; ``spider_mesh`` and its accepted copy ``spider_mesh_prev``, which
+        a run without SPIDER does not have.
+    """
+    from proteus.interior_struct.zalmoxis import copy_zalmoxis_output
+
+    accepted = dirs.get('spider_mesh_prev')
+    if accepted and os.path.isfile(accepted):
+        copy_zalmoxis_output(accepted, dirs['spider_mesh'])
+
+
 def update_structure_from_interior(
     dirs: dict,
     config: Config,
@@ -3269,19 +3595,15 @@ def update_structure_from_interior(
         Interior state with current T(r) on staggered nodes.
     force : bool, optional
         When True, bypass the dynamic-update interval guard and every
-        change-based trigger and perform exactly one structure solve in
-        the interior-fed callable representation. Used once at the
-        init/evolution boundary so dynamic and static runs share an
-        identical, self-consistent starting structure. Default False.
+        change-based trigger and solve the structure on the interior
+        temperature. Used at the init/evolution boundary and after a giant
+        impact, so dynamic and static runs share the same, self-consistent
+        structures there. Default False.
     """
     last_struct_time = hf_row['struct_ref_time']
     last_Tmagma = hf_row['struct_ref_T_magma']
     last_Phi = hf_row['struct_ref_Phi']
 
-    # Dynamic updates disabled. The one-time init baseline solve passes
-    # force=True to bypass this guard and the change-based triggers below,
-    # so dynamic and static runs share an identical callable-representation
-    # starting structure (set at the proteus.py init/evolution boundary).
     if not force and config.interior_struct.zalmoxis.update_interval <= 0:
         return
 
@@ -3290,7 +3612,7 @@ def update_structure_from_interior(
     # Evaluate triggers. A forced baseline counts as an unconditional
     # trigger, so every change-based test below self-skips on `not triggered`.
     triggered = force
-    reason = 'init baseline (interior-fed callable representation)' if force else ''
+    reason = 'forced, on the interior temperature' if force else ''
 
     # Mesh convergence trigger: bypasses normal floor when mesh is still
     # converging toward the true Zalmoxis solution after blending
@@ -3346,11 +3668,15 @@ def update_structure_from_interior(
     # Composition change: check dissolved volatile fractions.
     # When the binodal or CALLIOPE changes how much H2/H2O is dissolved,
     # the mantle density profile shifts, requiring a structure update.
-    comp_changed = False
+    comp_changed = volume_changed = False
     if not triggered:
         M_mantle = float(hf_row.get('M_mantle', 0.0))
         if M_mantle > 0:
             for species in _COMPOSITION_SENTINEL_SPECIES:
+                # The H2 of a CALLIOPE law has no volume in the structure, and in a dry one no mass
+                has_volume = species != 'H2' or config.outgas.module != 'calliope'
+                if config.interior_struct.zalmoxis.dry_mantle and not has_volume:
+                    continue
                 w_new = float(hf_row.get(f'{species}_kg_liquid', 0.0)) / M_mantle
                 w_old = hf_row.get(f'struct_ref_w_{species}_liquid', 0.0)
                 if w_old > 1e-6:
@@ -3359,6 +3685,7 @@ def update_structure_from_interior(
                     if dw >= dw_threshold:
                         triggered = True
                         comp_changed = True
+                        volume_changed = has_volume
                         reason = f'd_w_{species}={dw:.3f} >= {dw_threshold}'
                         break
 
@@ -3368,6 +3695,11 @@ def update_structure_from_interior(
     log.info('Updating structure from interior T(r) via Zalmoxis (trigger: %s)', reason)
 
     outdir = dirs['output']
+
+    if config.interior_energetics.module == 'aragog':
+        from proteus.interior_energetics.impact_structure import follow_structure
+
+        follow_structure(dirs, config, hf_row, interior_o)
 
     _r_asc, _T_asc, temperature_function = interior_temperature_handoff(config, interior_o)
     _T_cmb = float(_T_asc[0])
@@ -3389,8 +3721,6 @@ def update_structure_from_interior(
         float(hf_row.get('R_int', 0.0)),
     )
 
-    from proteus.interior_struct.zalmoxis import zalmoxis_solver
-
     # Save current mesh as baseline for blending
     prev_path = dirs.get('spider_mesh_prev')
     current_mesh = dirs.get('spider_mesh')
@@ -3398,7 +3728,9 @@ def update_structure_from_interior(
         if not prev_path:
             prev_path = current_mesh + '.prev'
             dirs['spider_mesh_prev'] = prev_path
-        shutil.copy2(current_mesh, prev_path)
+        # After a failed update the current mesh is the saved copy itself.
+        if os.path.abspath(current_mesh) != os.path.abspath(prev_path):
+            shutil.copy2(current_mesh, prev_path)
 
     # Atomically capture zalmoxis_output.dat -> .prev BEFORE the call.
     # zalmoxis_solver also writes .prev (zalmoxis.py:1888) but only if
@@ -3465,15 +3797,15 @@ def update_structure_from_interior(
         import time as _zalmoxis_time
 
         _zalmoxis_wall_t0 = _zalmoxis_time.monotonic()
-        _cmb_radius, spider_mesh_file = zalmoxis_solver(
+        _cmb_radius, spider_mesh_file, core_table = _solve_on_core_table(
             config,
             outdir,
             hf_row,
+            core_table,
             num_spider_nodes=num_spider_nodes,
             temperature_function=temperature_function,
             temperature_arrays=(_r_asc, _T_asc),
             seed_boundary_temperatures=False,
-            core_temperature_arrays=core_table,
         )
         _zalmoxis_wall = _zalmoxis_time.monotonic() - _zalmoxis_wall_t0
         # Mass-anchor check: enforce |M_int / M_int_target - 1| <
@@ -3512,20 +3844,16 @@ def update_structure_from_interior(
         _scalar_radius_up_step = R_int_prev > 0.0 and _R_int_new > R_int_prev * (
             1.0 + _MONOTONIC_RINT_REL_TOL
         )
-        # The scalar guard above compares only hf_row['R_int']. A re-solve can
-        # leave that at the running minimum yet write a zalmoxis_output.dat whose
-        # radial grid extends km beyond it (the extreme high-redox oxauth cases);
-        # the scalar check stays silent and the inconsistent mesh reaches Aragog,
-        # whose _validate_eos_radius_range then crashes on er[-1] > outer + atol.
-        # Reject that grid-extent up-step here through the identical restore path,
-        # so a single release closes both the scalar and the grid-extent artifact.
-        # _superliq is evaluated first so non-superliquidus runs, for which both
-        # guard branches below are unreachable, skip the zalmoxis_output.dat
-        # table read entirely.
+        # A re-solve can also leave R_int in place and write a mesh beyond it, which Aragog
+        # refuses. A forced solve follows no cooling step: such a mesh is a failed solve, and it
+        # has no earlier radius to compare with.
         _superliq = _use_superliquidus_adiabat_ic(config)
-        _grid_extent_up_step = _superliq and _eos_grid_extent_up_step(
+        _grid_extent_up_step = (_superliq or force) and _eos_grid_extent_up_step(
             _output_zalmoxis_path, hf_row
         )
+        if force and _grid_extent_up_step:
+            raise RuntimeError('Zalmoxis wrote a mesh that ends above R_int')
+        _superliq = _superliq and not force
         _is_up_step = _scalar_radius_up_step or _grid_extent_up_step
         # Runtime cooling discriminator. An up-step is a representation artifact
         # only while the interior is cooling. If active heating is re-inflating
@@ -3539,20 +3867,10 @@ def update_structure_from_interior(
             _Tmagma_now > last_Tmagma * (1.0 + _REINFLATE_TMAGMA_REL_TOL)
             or _Phi_now > last_Phi + _REINFLATE_PHI_ABS_TOL
         )
-        # Composition escape for the wet mantle. When the firing trigger of
-        # this re-solve was a dissolved-composition change and the mantle EOS
-        # carries the dissolved volatiles (dry_mantle = false), a radius
-        # up-step under cooling is a physical signal: more volatiles in the
-        # melt lower the mean mantle density while T_magma keeps falling.
-        # Without this escape the reject path below would also consume the
-        # composition sentinels, so the composition trigger could never
-        # re-fire and the structure would stay composition-frozen for the
-        # whole molten epoch. Inert for dry mantles by the short-circuit.
-        # Residual gap: comp_changed marks only the FIRING trigger, so a
-        # thermal trigger that fires on a step where composition also moved
-        # still rejects under cooling; that narrows the escape, it does not
-        # reopen the freeze.
-        _composition_driven = comp_changed and not config.interior_struct.zalmoxis.dry_mantle
+        # Composition escape: more dissolved gas with a volume makes a wet mantle larger while it
+        # cools. A reject would take the new content as reference, so this trigger would not fire
+        # again. A solve that a thermal trigger started has no escape.
+        _composition_driven = volume_changed and not config.interior_struct.zalmoxis.dry_mantle
         # Mass escape: the retained structure fails the mass anchor (its operator) against a larger
         # new target. Scalar up-step only; this escape never keeps a mesh beyond R_int.
         _M_retained = float(_saved_structure.get('M_int', 0.0) or 0.0)
@@ -3665,11 +3983,7 @@ def update_structure_from_interior(
                     'monotonic-radius no-op: %s',
                     _exc,
                 )
-            # Keep dirs['spider_mesh'] pointing at the retained previous mesh
-            # (mirror the mass-anchor fallback's mesh handling) and clear any
-            # in-flight convergence state so the next trigger evaluates cleanly.
-            if prev_path and os.path.isfile(prev_path):
-                dirs['spider_mesh'] = prev_path
+            # The super-liquidus guard excludes SPIDER, so there is no mesh to restore.
             dirs['mesh_shift_active'] = False
             dirs['mesh_convergence_steps'] = 0
             del _r_asc, _T_asc, temperature_function
@@ -3711,7 +4025,9 @@ def update_structure_from_interior(
         # It lives on interior_o (not hf_row) to stay out of the floats-only
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
+        interior_o.structure_core_table = core_table
         interior_o.write_structure_stale(dirs['output'])
+        check_structure(dirs, hf_row, config)
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
         log.info(
@@ -3721,6 +4037,8 @@ def update_structure_from_interior(
         )
         _clear_jax_caches_after_resolve(config)
     except RuntimeError as e:
+        if _start_sets_status(e):  # no other structure helps
+            raise
         interior_o.zalmoxis_fail_count += 1
         # -2 when the baseline solve of this row failed too
         hf_row['struct_converged'] = min(hf_row['struct_converged'], 0.0) - 1.0
@@ -3731,23 +4049,10 @@ def update_structure_from_interior(
             _ZALMOXIS_MAX_CONSECUTIVE_FAILS,
             str(e)[:200],
         )
-        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
-            log.error(
-                'Zalmoxis failed %d consecutive times. Aborting.',
-                interior_o.zalmoxis_fail_count,
-            )
-            raise
         # Restore previous structure values
         hf_row.update(_saved_structure)
         interior_o.structure_stale = True
         interior_o.write_structure_stale(dirs['output'])
-        # Prefer the .prev snapshot written before the failed Zalmoxis
-        # call (line ~1232) rather than dirs['spider_mesh'], which may
-        # point to the partial file Zalmoxis was writing when it
-        # raised. Falls back to dirs['spider_mesh'] only if no .prev
-        # exists (first Zalmoxis failure of the run before any
-        # snapshot was saved).
-        spider_mesh_file = prev_path or dirs.get('spider_mesh')
         _cmb_radius = float(hf_row.get('R_core', 0.0))
         # Also restore zalmoxis_output.dat from
         # its .prev backup when the wrapper-level mass-anchor check (or
@@ -3772,6 +4077,15 @@ def update_structure_from_interior(
                 'Could not restore zalmoxis_output.dat from .prev on fall-back: %s',
                 _exc,
             )
+        _restore_spider_mesh(dirs)
+        spider_mesh_file = None  # no new mesh to blend or to remap the entropy to
+        # Last, so the row and the files hold the accepted structure when the run ends here.
+        if interior_o.zalmoxis_fail_count >= _ZALMOXIS_MAX_CONSECUTIVE_FAILS:
+            log.error(
+                'Zalmoxis failed %d consecutive times. Aborting.',
+                interior_o.zalmoxis_fail_count,
+            )
+            raise
 
     if spider_mesh_file:
         dirs['spider_mesh'] = spider_mesh_file
@@ -3837,18 +4151,11 @@ def update_structure_from_interior(
         dirs['mesh_shift_active'] = still_converging
         dirs['mesh_convergence_steps'] = n_conv
 
-        # Update .prev for next iteration. Skip the copy when src and dst
-        # already point to the same file, which happens on the
-        # Zalmoxis-failure fallback path: the fallback sets
-        # `spider_mesh_file = prev_path`, so the usual "save current to
-        # .prev" becomes a self copy and shutil.copy2 raises
-        # SameFileError. The abspath guard below skips the copy in that
-        # case.
+        # Update .prev for next iteration
         if not prev_path:
             prev_path = spider_mesh_file + '.prev'
             dirs['spider_mesh_prev'] = prev_path
-        if os.path.abspath(spider_mesh_file) != os.path.abspath(prev_path):
-            shutil.copy2(spider_mesh_file, prev_path)
+        shutil.copy2(spider_mesh_file, prev_path)
 
         # Remap entropy in the latest SPIDER JSON to match the new mesh.
         # Without this, the old dS/dxi applied on the new xi grid produces
@@ -3888,7 +4195,7 @@ def update_structure_from_interior(
                     radius_phys=remap_radius,
                 )
     else:
-        # No mesh file produced: reset convergence state
+        # No new mesh: reset convergence state
         dirs['mesh_shift_active'] = False
         dirs['mesh_convergence_steps'] = 0
 

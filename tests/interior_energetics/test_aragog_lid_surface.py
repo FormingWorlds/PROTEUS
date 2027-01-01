@@ -449,6 +449,23 @@ def test_lid_flux_difference_is_zero_without_a_lid_in_grey_body_mode():
     assert res['lid_F_diff'] == pytest.approx(0.0, abs=1e-300)
 
 
+@pytest.mark.physics_invariant
+def test_a_flux_that_follows_the_surface_books_the_mean_of_the_step():
+    """The step integral over area and time, 15500 W/m2, and not the F_atm of 15000 at its start.
+    A state without a step keeps F_atm."""
+    from unittest.mock import patch
+
+    out, row = _lid_out_row(lid_weight=0.0), {'F_atm': 15000.0, 'Time': 30000.0}
+    assert _surface_flux_of_step(out, row, 'flux', None, True) == row['F_atm']
+    with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
+        for follows, F_int in ((True, 15500.0), (False, 15000.0)):
+            got = AragogRunner._build_helpfile_output(
+                out, row, surface_bc_mode='flux', t_end=30025.0, follows=follows
+            )
+            assert got['F_int'] == pytest.approx(F_int, rel=1e-12)
+            assert got['lid_F_diff'] == pytest.approx(0.0, abs=1e-9)  # no lid is on
+
+
 @pytest.mark.parametrize('end_weight', [float('nan'), 0.0])
 @pytest.mark.physics_invariant
 def test_a_step_that_starts_with_a_lid_books_its_integral_when_the_lid_ends(end_weight):
@@ -779,7 +796,11 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
         _solve_with_retry=solve_and_book,
         _correct_lid_cap=correct,
         _build_helpfile_output=build,
-        _config=SimpleNamespace(interior_energetics=SimpleNamespace(surface_bc_mode='flux')),
+        _config=SimpleNamespace(
+            interior_energetics=SimpleNamespace(
+                surface_bc_mode='flux', surface_flux_law='held', melt_viscosity='constant'
+            )
+        ),
     )
     io = SimpleNamespace(aragog_solver=solver, aragog_step_progress=list(start_window))
     with pytest.raises(_AfterSolve):

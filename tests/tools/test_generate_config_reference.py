@@ -117,6 +117,25 @@ def test_cross_field_validators_all_documented(schema):
         assert c['attached_to'], f'{c["validator"]} is attached nowhere'
 
 
+def test_the_rules_between_the_moist_convection_options_are_listed(schema):
+    """The reference lists the rule that ties the 2 options of moist convection in AGNI to the 4
+    options that must fit them, so a reader finds it without a failed config load."""
+    rules = [c for c in schema['constraints'] if 'agni.convection_kstop' in c['touches']]
+    assert len(rules) == 1
+    needs = {
+        'convection_moist': 'true',
+        'convection': 'true',
+        'rainout': 'true',
+        'latent_heat': 'false',
+        'mlt_criterion': '"s"',
+    }
+    assert {f'agni.{name}' for name in needs} <= set(rules[0]['touches'])
+    moist_rule, _, kstop_rule = rules[0]['doc'].partition('`convection_kstop`')
+    unstated = [n for n, v in needs.items() if f'`{n} = {v}`' not in moist_rule]
+    assert unstated == []
+    assert '`convection_moist = true`' in kstop_rule
+
+
 def test_post_init_cross_field_checks_are_listed(schema, monkeypatch):
     """The checks that run in __attrs_post_init__ are listed with the paths they read and
     reach the interior page; a table entry the source does not back is a SchemaError."""

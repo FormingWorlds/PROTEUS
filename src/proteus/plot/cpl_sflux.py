@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import glob
 import logging
 import os
 from typing import TYPE_CHECKING
@@ -10,8 +9,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
+from proteus.observe.common import read_spectrum
 from proteus.utils.constants import const_c, const_h, const_k
-from proteus.utils.helper import natural_sort
+from proteus.utils.helper import spectrum_files
 
 if TYPE_CHECKING:
     from proteus import Proteus
@@ -62,8 +62,8 @@ def plot_sflux(
     star_cmap = plt.get_cmap('Spectral')
 
     # Find and sort files
-    files_unsorted = glob.glob(output_dir + '/data/*.sflux')
-    files = natural_sort(files_unsorted)
+    files = [f for f in spectrum_files(output_dir + '/data') if f[0] >= 0]  # not the star today
+    found = len(files)
 
     if len(files) == 0:
         log.warning('Insufficient data to make plot_sflux')
@@ -79,33 +79,12 @@ def plot_sflux(
     if len(files) > 1000:
         files = files[::3]
 
-    if len(files) != len(files_unsorted):
+    if len(files) != found:
         log.debug('Downsampled data over time')
 
     # Arrays for storing data over time
-    time_t = []
-    wave_t = []
-    flux_t = []
-    for f in files:
-        # Load data
-        X = np.loadtxt(f, skiprows=1, delimiter='\t').T
-
-        # Parse data
-        time = int(f.split('/')[-1].split('.')[0])
-        if time < 0:
-            continue
-
-        wave = X[0]
-        flux = X[1]
-
-        # Save data
-        time_t.append(time)
-        wave_t.append(wave)
-        flux_t.append(flux)
-
-    time_t = np.array(time_t)
-    wave_t = np.array(wave_t)
-    flux_t = np.array(flux_t)
+    time_t = [time for time, _ in files]
+    wave_t, flux_t = zip(*(read_spectrum(path) for _, path in files))
 
     # Create figure
     N = len(time_t)
@@ -119,7 +98,7 @@ def plot_sflux(
         cax = divider.append_axes('right', size='3%', pad=0.05)
 
         vmin = max(time_t[0], 1.0)
-        vmax = time_t[-1]
+        vmax = max(time_t[-1], vmin + 1.0)
         norm = mpl.colors.LogNorm(vmin=vmin, vmax=vmax)
         sm = plt.cm.ScalarMappable(cmap=star_cmap, norm=norm)
         sm.set_array([])
@@ -149,8 +128,8 @@ def plot_sflux(
     if plt_modern:
         modern_fpath = os.path.join(output_dir, 'data', '-1.sflux')
         if os.path.isfile(modern_fpath):
-            X = np.loadtxt(modern_fpath, skiprows=2).T
-            ax.plot(X[0], X[1], color='black', label='Modern (1 AU)', lw=0.8, alpha=0.9)
+            wave, flux = read_spectrum(modern_fpath)
+            ax.plot(wave, flux, color='black', label='Modern (1 AU)', lw=0.8, alpha=0.9)
         else:
             log.warning(f'Could not find file {modern_fpath}')
 

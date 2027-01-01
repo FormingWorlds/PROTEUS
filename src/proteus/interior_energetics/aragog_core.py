@@ -110,7 +110,8 @@ def start_core_temperature(solver, core_bc: str) -> float | None:
 
 def config_core_params(core) -> dict:
     """The settings of a ``core_module`` config section as Aragog's flat keys: without the
-    diagnostics-only keys, and without the power-law parameters unless the mode is ``'power_law'``."""
+    diagnostics-only keys, and without the parameters of a law that is off: the power law of the
+    adiabat and the heat law of the solid iron."""
     import attrs
 
     params = attrs.asdict(core)
@@ -119,6 +120,9 @@ def config_core_params(core) -> dict:
     if params['adiabat_mode'] != 'power_law':
         params.pop('adiabat_exponent')
         params.pop('adiabat_pressure_shift')
+    if params['solid_creep'] == 'none':
+        params.pop('solid_creep')
+        params.pop('solid_viscosity')
     return params
 
 
@@ -293,7 +297,7 @@ def fitted_core_budget(solver, m_core: float, p_cen: float) -> tuple:
     from aragog.core import build_core_module_budget, fit_gaussian_core_profiles
 
     params = solver.parameters.boundary_conditions.core_module_params
-    r_cmb, p_cmb = float(solver._r_basic_flat[0]), float(solver._P_basic_flat[0])
+    r_cmb, p_cmb = float(solver._r_basic_flat[0]), solver.structure_pressure_cmb
     fit = fit_gaussian_core_profiles(
         m_core=m_core,
         p_cen=p_cen,
@@ -456,7 +460,7 @@ def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) ->
     old, t_old = before
     if old is None or t_old is None:
         return
-    r_cmb, p_cmb = float(solver._r_basic_flat[0]), float(solver._P_basic_flat[0])
+    r_cmb, p_cmb = float(solver._r_basic_flat[0]), solver.structure_pressure_cmb
     if (r_cmb, p_cmb) == (old.profiles.r_cmb, old.profiles.p_cmb):
         return
     m_core = getattr(interior_o, '_frozen_core_m_core', None)
@@ -505,6 +509,15 @@ def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) ->
         )
 
 
+def core_top_temperature(out, t_cmb: float) -> float:
+    """Temperature [K] at the top of the core in the Aragog state ``out``: the top shell cell of a
+    stratified core, the iron surface of a solid layer, else the core temperature ``t_cmb`` [K].
+    """
+    t_shell = getattr(out, 'core_T_shell', None)
+    top = t_shell[-1] if t_shell is not None else getattr(out, 'core_T_top', np.nan)
+    return float(top) if np.isfinite(top) else t_cmb
+
+
 def write_core_diagnostics(runner, output: dict, dt_actual_yr: float = 0.0, out=None) -> None:
     """Fill the ``core_*`` helpfile columns from the core evolution budget.
 
@@ -548,7 +561,7 @@ def write_core_diagnostics(runner, output: dict, dt_actual_yr: float = 0.0, out=
     output['core_strat_depth'] = (
         float(budget.profiles.r_cmb) - base if np.isfinite(base) else 0.0
     )
-    output['core_T_top'] = float(t_shell[-1]) if t_shell is not None else t_cmb
+    output['core_T_top'] = core_top_temperature(out, t_cmb)
 
 
 def write_core_columns(runner, output: dict, out, interior_o) -> None:

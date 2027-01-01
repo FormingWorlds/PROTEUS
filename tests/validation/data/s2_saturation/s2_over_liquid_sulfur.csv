@@ -1,0 +1,30 @@
+# Pressure of S2 gas over liquid sulfur, 653 to 1223 K
+# janaf: Chase (1998), NIST-JANAF tables S-012 (S2 gas) and S-004 (liquid S); p = exp(-dG/RT) of 2 S(liquid) = S2(gas), 1 bar standard state; https://doi.org/10.18434/T42S31
+# rau1973: derived, not printed in a paper. Rau et al. (1973), Tables 1 and 2 and Eqs. 6 to 11: equilibrium of S2 to S8 with real-gas correction; the last heat capacity term of Table 1 is 1e5 C / T^2; https://doi.org/10.1016/s0021-9614(73)80045-x
+# rau1973, total pressure: Peng and Zhao (2001), Eq. 11 and Table 2, 1 atm = 1.01325 bar; https://doi.org/10.1006/jcht.2001.0835
+# rau1973, fugacity coefficient of the mixture: Peng-Robinson equation of state, largest root, with T_crit = 1313 K, p_crit = 179.7 atm, acentric factor 0.2467 (from Eq. 11 at 0.7 T_crit); 0.98 at 773 K, 0.73 at 1223 K. Rau et al. took it from generalized tables (p. 838)
+# braune1951: Braune et al. (1951), Table 4, S2 in saturated vapour, mm Hg converted with 760 mm Hg = 1.01325 bar; https://doi.org/10.1515/zna-1951-0105
+# poulis1962: Poulis et al. (1962), magnetic measurement, ln(p / cm Hg) = 18.37 - 12500 / T, 673 to 873 K; https://doi.org/10.1039/tf9625800052
+source,T_K,p_S2_bar
+janaf,700,0.02072
+janaf,800,0.2213
+janaf,900,1.334
+janaf,1000,5.421
+janaf,1100,16.59
+janaf,1200,41.17
+rau1973,773,0.1033
+rau1973,873,0.7808
+rau1973,973,3.815
+rau1973,1073,13.57
+rau1973,1173,37.9
+rau1973,1223,58.75
+braune1951,653.15,0.004533
+braune1951,693.15,0.01467
+braune1951,733.15,0.0424
+braune1951,773.15,0.1059
+braune1951,813.15,0.245
+poulis1962,673,0.01088
+poulis1962,723,0.0393
+poulis1962,773,0.1202
+poulis1962,823,0.3211
+poulis1962,873,0.7664

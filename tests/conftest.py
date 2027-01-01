@@ -73,8 +73,7 @@ else:
     settings.load_profile('no_deadline')
 
 
-@pytest.fixture(autouse=True)
-def _restore_fwl_logger():
+def _undo_logger_setup():
     """Undo the logger setup that Proteus.start() leaves behind for later tests."""
     logger = logging.getLogger('fwl')
     level, handlers, hook = logger.level, list(logger.handlers), sys.excepthook
@@ -84,6 +83,19 @@ def _restore_fwl_logger():
     logger.setLevel(level)
     logger.handlers[:] = handlers
     sys.excepthook = hook
+
+
+@pytest.fixture(autouse=True)
+def _restore_fwl_logger():
+    """Restore the logger after a test that starts a run."""
+    yield from _undo_logger_setup()
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _restore_fwl_logger_of_module():
+    """Restore the logger after a module whose own fixture starts a run: pytest sets that
+    fixture up before `_restore_fwl_logger`, which then takes the changed logger as the old one."""
+    yield from _undo_logger_setup()
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +128,20 @@ def _default_fwl_data(monkeypatch, tmp_path_factory):
     test that builds Proteus depends neither on the environment nor on another test."""
     if 'FWL_DATA' not in os.environ:
         monkeypatch.setenv('FWL_DATA', str(tmp_path_factory.mktemp('fwl_data')))
+
+
+@pytest.fixture(autouse=True)
+def _restore_table_options():
+    """Restore the table options of the process even if a test replaces a Zalmoxis module."""
+    from proteus.interior_struct import table_options as opts
+
+    restore = [opts._setter(option, opts.selected_value(option)) for option in opts.OPTIONS]
+    if zal := sys.modules.get('proteus.interior_struct.zalmoxis'):
+        zal._ps_generator_identity.cache_clear()
+    yield
+    for setter in restore:
+        if setter is not None:
+            setter()
 
 
 @pytest.fixture(autouse=True)

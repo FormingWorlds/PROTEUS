@@ -45,6 +45,7 @@ def _config(source='from_O_budget', O_mode='ic_chemistry', module='calliope', se
     config.outgas.fO2_shift_IW = -4.0
     config.outgas.solver_rtol = 1e-4
     config.outgas.mass_thresh = 1e16
+    config.params.stop.escape.p_stop = 3.0
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
     return config
@@ -457,7 +458,7 @@ def test_seed_call_output_equals_the_buffered_call():
         config = _config(source=source)
         row = _row(T_magma=3000.0)
         _outgas(config, row, _Chemistry())
-        for key in ('O_kg_seed', 'T_O_seed'):  # seed bookkeeping, not solved state
+        for key in fo2_start.SEED_COLUMNS:  # seed bookkeeping, not solved state
             row.pop(key, None)
         rows.append(row)
     assert rows[0].keys() == rows[1].keys()

@@ -9,6 +9,20 @@ Symbols used here:
 - $G_\mathrm{skin} = k/d$: the skin conductance, and $G_\mathrm{lid}' = \min(G_\mathrm{lid}, G_\mathrm{skin})$: the capped lid conductance, both in W m$^{-2}$ K$^{-1}$;
 - $C$: the cap, in W m$^{-2}$; $F'$: the slope of `F_atm` with the surface temperature, in W m$^{-2}$ K$^{-1}$.
 
+## AGNI start temperatures
+
+In `atmos_clim/agni.py`, `_solve_energy` calls `_set_skin_retry` on attempt 2 only when `loops_total == 0` and the effective surface code is 2. The [skin estimate](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) uses positive `skin_d` (m), `skin_k` (W m$^{-1}$ K$^{-1}$) and `tmp_magma` (K). It sets `tmp_surf`, cell centres `tmp` and edges `tmpl` in K.
+
+Before the solve, `update_agni_atmos` interpolates temperatures in log pressure. If the pressure at the lowest cell centre falls, its new temperature cannot fall below the smallest of these 3 values.
+
+- the old temperature at that centre,
+- the input surface temperature,
+- the temperature cap, the larger of 1000 K and `T_magma`.
+
+A lower `p_top` also lowers the pressure at that centre when the surface pressure stays the same. After a resume with another `num_levels`, AGNI interpolates the stored profile onto the new levels before this step, so the bound does not act.
+
+This bound applies only to the initial estimate at that centre. It does not constrain the converged temperature or change the pressure threshold for a transparent atmosphere.
+
 ## Code that keeps Rule 1
 
 Every lid branch acts only for $w > 0$. With $w = 0$:
@@ -92,6 +106,7 @@ A helpfile written without the lid columns resumes with them read as zero, which
 - **T_magma clip.** The large-increase clip of `tmagma_atol` and `tmagma_rtol` in the interior wrapper acts on the row `T_magma`, not on the lid branch of the call. A clip in a step where a lid acts (weight above 0 at the start or the end of the step, or at an accepted state of the solver, column `lid_weight_max`) stops the run with an error that names the clipped value: a clipped lid step does not keep the energy rules. Without a lid the run goes on with the clipped value, and the column `T_magma_clipped` is 1 on each row whose step was clipped, else 0.
 - **prevent_warming.** `planet.prevent_warming = true` is refused with the lid at load: it raises `F_atm` to at least $10^{-8}$ W m$^{-2}$ and keeps `T_magma` from rising, so the two parts of the surface would lose a flux that the atmosphere did not solve.
 - **Saturation skin.** With `atmos_clim.surface_d = "saturation"` the skin is the stack of condensate layers, and it has no thickness while no layer has formed; a condensate layer over the lid is not modelled. A config with the lid and a saturation skin is refused at load. A live lid with a zero skin, as on a resume from a helpfile without `boundary_layer_conductivity`, stops the run with an error, because the open part then has no conductance to blend.
+- **Skin from convection.** With `atmos_clim.surface_d = "convection"` the thickness needs the heat loss of the open melt. Under a lid, `F_atm` is the mean over the lid and the open melt, so a config with both is refused at load.
 
 ## The lid conductance at the onset
 

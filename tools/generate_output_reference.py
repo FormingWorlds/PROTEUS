@@ -66,6 +66,9 @@ TOUCHED_PATTERNS: dict[tuple[str, str], str] = {
     ('src/proteus/interior_struct/common.py', 'warn_dry_gravity'): (
         '<element>_kg_liquid, <element>_kg_sealed'
     ),
+    ('src/proteus/interior_struct/dummy.py', 'rewrite_structure_profile'): (
+        'M_int_struct, M_int, M_core, R_core, R_int, core_density'
+    ),
     ('src/proteus/observe/petitRADTRANS.py', '_get_mix'): '<gas>_vmr',
     ('src/proteus/outgas/atmodeller.py', 'calc_surface_pressures_atmodeller'): (
         '<element>_kg_total'
@@ -80,6 +83,10 @@ TOUCHED_PATTERNS: dict[tuple[str, str], str] = {
 # module map's entry table does not name directly.
 FILE_CONDITIONS = {
     'interior_energetics/aragog_jax.py': 'interior_energetics.module = "aragog"',
+    'interior_energetics/impact_structure.py': (
+        'giant impact, interior_energetics.module = "aragog"'
+    ),
+    'interior_energetics/core_transition.py': 'interior_energetics.module = "aragog"',
     'interior_struct/zalmoxis.py': 'interior_struct.module = "zalmoxis"',
     'interior_struct/dummy.py': 'interior_struct.module = "dummy"',
     'outgas/lavatmos.py': 'outgas.vapourise = true',
@@ -92,11 +99,15 @@ FILE_CONDITIONS = {
 # Wrapper functions that run only under one module option; writes elsewhere
 # in shared wrapper files are unconditional at this granularity.
 FUNCTION_CONDITIONS = {
+    ('accretion/wrapper.py', 'apply_due_impacts'): 'giant impact',
     ('escape/wrapper.py', 'run_zephyrus'): 'escape.module = "zephyrus"',
     ('escape/wrapper.py', 'run_dummy'): 'escape.module = "dummy"',
-    ('interior_energetics/wrapper.py', '_remelt_aragog'): (
-        'giant impact, interior_energetics.module = "aragog"'
-    ),
+    **{
+        ('interior_energetics/wrapper.py', writer): (
+            'giant impact, interior_energetics.module = "aragog"'
+        )
+        for writer in ('_remelt_aragog', '_split_mantle_mass', 'write_melt_state')
+    },
     ('interior_energetics/wrapper.py', '_skip_aragog_call_energy'): (
         'interior_energetics.module = "aragog"'
     ),

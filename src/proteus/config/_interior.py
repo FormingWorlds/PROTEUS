@@ -4,12 +4,14 @@ import math
 import numbers
 import warnings
 
-from attrs import define, field, fields
+from attrs import asdict, define, field, fields
+from attrs.converters import pipe
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
 
 _TOL_UNSET = -1.0
+PHASE_BOUNDARY_MAX_STEP_YR = 100.0
 
 
 def default_rtol(module: str) -> float:
@@ -60,6 +62,15 @@ def _number_as_float(value):
     return value
 
 
+def _finite_or_inf(instance, attribute, value):
+    """Allow finite numbers and the constant-volume limit at positive infinity."""
+    if isinstance(value, float) and (math.isfinite(value) or value == math.inf):
+        return
+    raise ValueError(
+        f'`{attribute.name}` must be a positive pressure in Pa or unquoted inf, got {value!r}'
+    )
+
+
 def _gt0_or_unset(instance, attribute, value):
     """Allow the unset sentinel; otherwise require a finite number above 0."""
     _finite_number(instance, attribute, value)
@@ -96,8 +107,45 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+def _melt_viscosity_law_is_read(instance, attribute, value):
+    """Refuse melt_viscosity = 'mgsio3' with SPIDER, the boundary interior, and Aragog with const_properties."""
+    if value == 'constant':
+        return
+    if instance.module == 'spider':
+        why = 'SPIDER takes the constant melt_log10visc'
+    elif instance.module == 'boundary':
+        why = 'the boundary interior has viscosity models of its own (boundary.viscosity_model)'
+    elif instance.module == 'aragog' and instance.const_properties:
+        why = 'const_properties = true takes the viscosity from const_log10visc'
+    else:
+        return
+    raise ValueError(f'interior_energetics.{attribute.name} = {value!r} has no effect: {why}')
+
+
+CMB_TRANSITION_LEVELS_MAX = 200
+
+
+def _valid_melt_levels(instance, attribute, value):
+    """Require 0 (off) or a whole number from 2 to 200; refuse a bool, a float and a string."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f'`{attribute.name}` must be a whole number, got {value!r}')
+    if value != 0 and not 2 <= value <= CMB_TRANSITION_LEVELS_MAX:
+        raise ValueError(
+            f'`{attribute.name}` must be 0 or 2 to {CMB_TRANSITION_LEVELS_MAX}, got {value}'
+        )
+
+
+def _in_aragog_rheology_limits(instance, attribute, value):
+    """Check a value with aragog's own limits; the default passes without the import of aragog."""
+    if value != attribute.default:
+        from aragog.rheology import SolidRheologyParams
+
+        SolidRheologyParams(**{attribute.name: value})
+
+
 RA_CRIT_EQ16 = 'eq16'
 RA_CRIT_PHASE = 'phase'
+SOLID_CREEP_LAWS = ('none', 'nishihara2023', 'constant')
 
 
 def _ra_crit_cmb_number(value):
@@ -423,9 +471,23 @@ class AragogCoreModule:
         erosion of a layer does not run on CVODE at the default tolerances.
         Not available with accretion.
     k_core: float
-        Core thermal conductivity [W m-1 K-1] for conduction in the
-        stratified shell and the entropy and dynamo diagnostics; the default is the
-        Nimmo (2015)[^cite-nimmo2015] Table 2 value.
+        Core thermal conductivity [W m-1 K-1], finite and positive, for conduction in the
+        stratified shell and in the solid iron layer of solid_creep, and for the entropy and
+        dynamo diagnostics; the default is the Nimmo (2015)[^cite-nimmo2015] Table 2 value.
+    solid_creep: str
+        Heat law of an iron core that is frozen at the core-mantle boundary (CMB). With 'none'
+        (the default) the mantle touches iron at the core temperature also when it is frozen,
+        so the solid iron carries every heat flux. The other laws put a convecting boundary
+        layer of solid iron with the conductivity k_core between the core and the CMB, which
+        limits the CMB heat flux:
+        'nishihara2023' takes the dislocation creep of Nishihara et al.
+        (2023)[^cite-nishihara2023], 'constant' the viscosity solid_viscosity. The layer
+        appears over the 0.01 K above the melting temperature at the CMB; a core that is
+        warmer there has no layer. Used with core_bc = 'core_module', without stratification.
+    solid_viscosity: float | str | None
+        Dynamic viscosity of the solid iron [Pa s], finite and positive. Needed with
+        solid_creep = 'constant'; 'none' (the default) with the other laws, where a viscosity
+        has no effect and is refused.
     layer_base_fraction: float
         Base of the stratified shell as a fraction of the CMB radius, in (0, 1);
         the inner core must stay below it. Used with the experimental
@@ -486,7 +548,13 @@ class AragogCoreModule:
     c_light: float = field(default=0.0, validator=(ge(0), lt(1)))
     q_radio: float = field(default=0.0, validator=ge(0))
     stratification: bool = field(default=False)
-    k_core: float = field(default=130.0, validator=gt(0))
+    k_core: float = field(default=130.0, validator=(_finite_number, gt(0)))
+    solid_creep: str = field(default='none', validator=in_(SOLID_CREEP_LAWS))
+    solid_viscosity: float | str | None = field(
+        default=None,
+        converter=pipe(none_if_none, _number_as_float),
+        validator=optional((_finite_number, gt(0))),
+    )
     layer_base_fraction: float = field(default=0.4, validator=(gt(0), lt(1)))
     layer_k_mix: float = field(default=1.0e7, validator=gt(0))
     layer_g_mix: float = field(default=1.0e-3, validator=gt(0))
@@ -515,6 +583,18 @@ class AragogCoreModule:
                     f'interior_energetics.aragog.core_module.{setting.name} = {value} needs '
                     "adiabat_mode = 'power_law'."
                 )
+        if (self.solid_creep == 'constant') != (self.solid_viscosity is not None):
+            raise ValueError(
+                "interior_energetics.aragog.core_module: solid_creep = 'constant' needs a "
+                'solid_viscosity [Pa s], and the other laws take none; got '
+                f'{self.solid_creep!r} with {self.solid_viscosity}.'
+            )
+        if self.solid_creep != 'none' and self.stratification:
+            raise ValueError(
+                'interior_energetics.aragog.core_module.solid_creep = '
+                f'{self.solid_creep!r} needs stratification = false: both options set the '
+                'temperature at the top of the core.'
+            )
 
 
 @define
@@ -526,17 +606,119 @@ class Rheology:
     enabled : bool
         Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid
         closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every
-        other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``.
+        parameter that is not a field here. False uses the constant ``solid_log10visc``.
+    activation_energy : float or none
+        Energy barrier E for diffusion creep at zero pressure [J/mol]. A finite positive E
+        requires ``enabled = true``. With E set, ``10**solid_log10visc`` Pa s is the reference
+        viscosity at zero pressure and the Aragog reference temperature (default 1600 K),
+        before the smooth upper limit of 10^40 Pa s. With rheology enabled and E set to
+        ``"none"``, viscosity depends on the ratio of the local solidus temperature to the
+        rock temperature.
+    activation_volume : float
+        Finite, non-negative activation volume V0 at zero pressure [m^3/mol]. A positive V0
+        requires ``activation_energy``. At V0 = 0 the activation enthalpy is independent of pressure.
+    activation_volume_decay_pressure : float
+        Positive pressure scale Pd [Pa] for the activation volume V(P) = V0 exp(-P/Pd)
+        at pressure P [Pa]. A finite Pd requires ``activation_energy``. The activation enthalpy
+        H(P) = E + V0 Pd (1 - exp(-P/Pd)) [J/mol] includes the work over the full pressure
+        interval. Refit parameters derived for E + P V(P) before use. With unquoted ``inf``,
+        H(P) = E + V0 P. Pd has no effect on viscosity when V0 is zero.
     mlt_bottom_slope : float
         Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in
-        (0, 1]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was
-        calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
+        (0, 1]. ``s_top_inf``, ``c_theta`` and the default 1.0 are model defaults of Aragog.
+        Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of
         Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1
         is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.
+    g_homologous : float
+        Slope g [1] of the solid viscosity eta = 10**solid_log10visc * exp(g (T_sol(P) / T -
+        t_sol_0 / arrhenius_t_ref)), with T_sol(P) the local solidus of the EOS tables. Another
+        value than the default needs ``enabled``.
+    t_sol_0 : float
+        Solidus temperature of the reference state of that law [K]. Another value than the
+        default needs ``enabled``.
+    arrhenius_t_ref : float
+        Temperature [K] at which rock with a solidus of ``t_sol_0`` has the viscosity
+        10**solid_log10visc. A value equal to ``t_sol_0`` gives that viscosity at the local
+        solidus at every pressure. Another value than the default needs ``enabled``.
+    s_top_inf : float
+        End value [1] of the slope of the viscous-branch mixing length below the surface, l =
+        s_top (r_surf - r), in (0, 1], with s_top = s_top_inf + (1 - s_top_inf) exp(-c_theta
+        theta). Here theta >= 0 is the temperature drop from the convecting interior to the
+        surface over the rheological temperature scale; near conduction, Aragog blends it with
+        its value at the lowest interior node. The default is a model default of Aragog, not a
+        fit to named data. Another value than the default needs ``enabled``.
+    c_theta : float
+        Decay [1] of that slope with theta, 0 or more. With 0 the slope is 1 at every theta, not
+        ``s_top_inf``; a slope of ``s_top_inf`` at every theta above 0 needs a large value.
+        The default is a model default of Aragog, not a fit to named data. Another value
+        than the default needs ``enabled``.
     """
 
     enabled: bool = field(default=False, validator=_valid_bool)
+    activation_energy: float | str | None = field(
+        default=None,
+        converter=pipe(none_if_none, _number_as_float),
+        validator=optional((_finite_number, gt(0))),
+    )
+    activation_volume: float = field(
+        default=0.0, converter=_number_as_float, validator=(_finite_number, ge(0))
+    )
+    activation_volume_decay_pressure: float = field(
+        default=math.inf, converter=_number_as_float, validator=(_finite_or_inf, gt(0))
+    )
     mlt_bottom_slope: float | int = field(default=1.0, validator=(_valid_number, gt(0), le(1)))
+    g_homologous: float = field(
+        default=25.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    t_sol_0: float = field(
+        default=1400.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    arrhenius_t_ref: float = field(
+        default=1600.0, validator=(_finite_number, gt(0)), converter=_number_as_float
+    )
+    s_top_inf: float = field(
+        default=0.22,
+        validator=(_finite_number, _in_aragog_rheology_limits),
+        converter=_number_as_float,
+    )
+    c_theta: float = field(
+        default=0.15,
+        validator=(_finite_number, _in_aragog_rheology_limits),
+        converter=_number_as_float,
+    )
+
+    def __attrs_post_init__(self):
+        if (
+            self.activation_energy is not None
+            or self.activation_volume != 0
+            or self.activation_volume_decay_pressure != math.inf
+        ):
+            if not self.enabled:
+                raise ValueError(
+                    'activation_energy and its volume parameters require '
+                    'interior_energetics.aragog.rheology.enabled = true'
+                )
+
+            from aragog.rheology import SolidRheologyParams
+
+            SolidRheologyParams(**asdict(self))
+        if self.enabled:
+            return
+        own = fields(Rheology)
+        for setting in (
+            own.g_homologous,
+            own.t_sol_0,
+            own.arrhenius_t_ref,
+            own.s_top_inf,
+            own.c_theta,
+        ):
+            value = getattr(self, setting.name)
+            if value != setting.default:
+                raise ValueError(
+                    f'interior_energetics.aragog.rheology.{setting.name} = {value} needs '
+                    'interior_energetics.aragog.rheology.enabled = true; without it the solver '
+                    'does not read the setting.'
+                )
 
 
 @define
@@ -645,29 +827,45 @@ class Aragog:
     on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes
     regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes
     (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so
-    'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt
+    'solid' with separation_viscosity 'melt' and separation_heat 'interval' is the SPIDER setting. The melt
     drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
     takes the same buoyancy.
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
+    separation_subcell: bool = field(default=False, validator=_valid_bool)
+    """Melt fractions that set the separation flux at a cell face. False takes the means of
+    the 2 cells, so the error of the flux is proportional to the cell size. True takes the
+    profile inside the cells, with the height of a freezing front in its cell. It needs an
+    Aragog with this setting; the run stops at setup without it."""
+    separation_heat: str = field(
+        default='phase',
+        validator=in_(('phase', 'interval')),
+    )
+    """Heat [J/kg] that 1 kg of melt carries as it moves against crystals in the gravitational
+    separation (trans_grav_sep). 'phase' takes the heat of the phase change alone,
+    T(x) (S_l - S_s) - (T_l - T_s) [x c_l + (1 - x) c_s]. Here x is the melt mass fraction that sets
+    the flux between 2 cells, T [K], S [J/kg/K] and c [J/kg/K] are the temperature, the specific
+    entropy and the specific heat capacity at the solidus (s) and at the liquidus (l) at the pressure
+    between the cells, and T(x) = T_s + x (T_l - T_s). 'interval' takes the heat that brings the rock
+    from the solidus to the liquidus, (S_l - S_s) (T_s + T_l) / 2, so it also counts the warming of
+    crystals and melt. SPIDER does this: take 'interval' to compare with SPIDER or to repeat a run
+    made with it. Eddy mixing (trans_mixing) takes the heat of the whole interval with either value."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
-    """Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled,
-    lid_mush_base, interior_energetics.mixing_length or the core temperature law
-    (adiabat_mode, and with 'power_law' adiabat_exponent and adiabat_pressure_shift) from the
-    values in the run's init_coupler.toml, with one warning per switched law in the log. False
-    stops such a resume, because the changed law would act from the resume row on. A
-    resume compares the core temperature law with interior_struct.module = 'zalmoxis', for
-    every interior module and core_bc, the mixing length for Aragog and SPIDER, and the other
-    laws for Aragog. A separation law or a mixing length the record does not hold must be set
-    in the config file either way; a record that names the Aragog module and lacks
-    separation_viscosity counts as 'melt', and one that lacks the rheology or lid_mush_base
-    counts as off. A record that names any interior module or holds an Aragog table, and lacks
-    the core temperature law, counts as 'exact'. A SPIDER record holds only the mixing length
-    and the core temperature law, a record that names no module the mixing length and the laws
-    of its Aragog table; from a record of another interior module a resume reads only the core
-    temperature law. A missing record, or one that names no module and holds no Aragog table,
-    leaves the rheology, the lid and the core temperature law unchecked. init_coupler.toml
-    records false."""
+    """Allow a change of a recorded law on resume and log each change. False stops the
+    resume if a law differs. The comparison covers melt_viscosity and
+    interior_struct.zalmoxis.gas_pressure for all interiors, mixing_length for Aragog and
+    SPIDER, and separation_viscosity, separation_buoyancy, separation_subcell,
+    separation_heat (if trans_grav_sep is on in either run),
+    rheology.enabled and lid_mush_base for Aragog. It covers
+    the other rheology fields with the rheology on in both runs, and core_module.ra_crit_cmb,
+    solid_creep and solid_viscosity with core_bc = 'core_module' in both, k_core with a
+    solid_creep law in both. With Zalmoxis it
+    also covers adiabat_mode and the exponent and pressure shift of a power law. A nonempty
+    interior table without melt_viscosity means 'constant', an Aragog table without
+    separation_subcell means false. A record for Aragog without separation_heat means
+    'interval'. An absent or empty table leaves these laws unchecked. An
+    unreadable or malformed init_coupler.toml stops the resume. The run records false in
+    init_coupler.toml."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
@@ -746,37 +944,44 @@ class Aragog:
     infinity is rejected too."""
 
     phase_boundary_entropy_margin: float = field(default=200.0, validator=gt(0))
-    """Phase-boundary proximity band [J/kg/K] within which a staggered cell
-    counts as near a solidus or liquidus crossing, tightening the integrator
-    max_step so CVODE resolves the stiff two-phase RHS across the boundary.
-    This is a solver-accuracy control, not a cosmetic step-size setting: at the
-    default it reproduces the fixed band and the converged trajectory is
-    unchanged, but lowering it below the default can under-resolve a real
-    phase crossing and shift the converged state, because CVODE's local error
-    control can accept an over-large step across the near-discontinuous RHS.
-    Keeping the default reproduces current behaviour, and modestly widening the
-    band does not move a converged result because tighter steps only refine an
-    adaptive integrator; but a value orders of magnitude above the default makes
-    every cell count as near a boundary at all times, so every call runs under
-    the phase-boundary step control: with phase_boundary_cap = 'fixed' that clamps
-    the integrator to 1 yr steps (versus 100 yr otherwise) and stalls the run, and
-    with 'rate' every call runs as CVODE segments with max_step between 1 and
-    100 yr. Keep the band of order a few hundred J/kg/K. Default 200.0,
-    matching Aragog's own default;
-    a positive value is required (0 or negative is not a valid disabled state
-    for a proximity band)."""
+    """Entropy distance [J/kg/K] within which a cell counts as near the solidus
+    or liquidus. The default is 200 J/kg/K. If the band is too narrow, CVODE
+    can step over a phase change. If it is too wide, the solver can apply
+    the phase boundary policy on every call, even far from a transition."""
 
     phase_boundary_cap: str = field(
         default='rate',
         validator=in_(('fixed', 'rate')),
     )
-    """Phase-boundary step-size policy: 'fixed' tightens max_step to 1 yr
-    whenever any cell is near or inside the two-phase band; 'rate' (default) uses
-    event-driven CVODE segments with max_step scaled by approach time to the
-    nearest phase boundary, clipped to [1, 100] yr. 'rate' needs the CVODE solver
-    and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its
-    accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above
-    1e-7."""
+    """Step policy near or inside the two-phase band. With 'fixed', the limit
+    is 1 yr. With 'rate' (default), Aragog estimates the time to a phase boundary
+    at the start of each CVODE segment. The limit is 10% of that time, with
+    a minimum of 1 yr. If any cell is above its solidus, phase_boundary_max_step_yr
+    also bounds the estimate from above.
+    Without CVODE, or with core_bc = 'gradient', Aragog logs the fallback to 1 yr.
+    The accuracy tests use rtol 1e-8 and the default upper bound. Aragog warns
+    once per solver for rtol above 1e-7."""
+
+    phase_boundary_max_step_yr: float = field(
+        default=PHASE_BOUNDARY_MAX_STEP_YR,
+        converter=_number_as_float,
+        validator=[_finite_number, ge(100), le(10000)],
+    )
+    """Upper bound [yr] for the CVODE phase-boundary rate policy with melt present.
+    It also limits increases between events, which require an initial limit below
+    90 yr. A fully solid column can start a segment above this bound. Calls outside
+    the rate policy keep their own limits, including 1 yr for the fixed policy.
+    Only the default of 100 yr works with Aragog versions that lack this option.
+    The accuracy tests for the rate policy use the default."""
+
+    cmb_transition_levels: float | int = field(default=32, validator=_valid_melt_levels)
+    """Number of equal melt intervals between the liquidus and the solidus of the lowest mantle
+    cell, a whole number from 2 to 200, or 0 for none. An Aragog call ends when the falling melt
+    fraction of this cell reaches the next level, 1/32 of the melting interval apart by default.
+    PROTEUS writes a row and its snapshot files there, whatever `params.out.write_mod` says, and
+    the next step takes the rest of the step that was cut. After 2 (n + 1) such rows without a
+    giant impact between them the levels are off until the next impact. They have no effect with
+    core_bc = 'gradient' and in the other interior modules."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute tolerance [m] on the change between successive radius estimates
@@ -1199,14 +1404,20 @@ class Interior:
         by more than 1e-10 W/kg. The smaller of this limit and the limit from
         tmagma_atol and tmagma_rtol applies.
     param_utbl: bool
-        Enable the ultra-thin boundary layer parameterisation.
+        Take the drop over the ultra-thin boundary layer inside the interior model:
+        T_interior = T_surf + param_utbl_const * T_surf^3, in Aragog only with surface_bc_mode
+        = 'grey_body'. Incompatible with atmos_clim.surface_d = 'convection' in both.
     param_utbl_const: float
-        Ultra-thin boundary layer scaling constant [K-1].
+        Coefficient of T_surf^3 [K] in the drop over the ultra-thin boundary layer [K-2].
     surface_bc_mode: str
         Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed
         F_atm from the atmosphere module) or 'grey_body' (native grey-body
         boundary condition computed inside the interior solver).
-        Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.
+        'grey_body' is incompatible with interior_energetics.aragog.top_cell_dt_limit = true
+        and with atmos_clim.surface_d = 'convection'.
+    surface_flux_law: str
+        Heat loss of the mantle inside an Aragog step in the 'flux' mode: 'held' keeps F_atm,
+        'follow' moves it with the surface temperature along the slope of the AGNI column.
     const_properties: bool
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
@@ -1337,8 +1548,22 @@ class Interior:
     interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1
     -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The
     atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct,
-    R_obs), but its F_atm output is not used by the interior. Incompatible with
-    interior_energetics.aragog.top_cell_dt_limit = true."""
+    R_obs), but its F_atm output is not used by the interior. 'grey_body' is incompatible with
+    interior_energetics.aragog.top_cell_dt_limit = true and with atmos_clim.surface_d =
+    'convection'."""
+
+    surface_flux_law: str = field(default='held', validator=in_(('held', 'follow')))
+    """Heat loss at the top of the mantle inside an Aragog step.
+    'held' keeps F_atm over the whole step. 'follow' takes F_atm + F_atm_slope *
+    (T - F_atm_T_magma) [W m-2], with T the magma temperature at each moment of the step,
+    F_atm_slope [W m-2 K-1] the slope of the converged AGNI column and F_atm_T_magma
+    [K] the T_magma it was solved for. A step ends after a change of 100 K, or of less where the
+    line reaches zero within 333 K; a change of 5 K is always free. 'follow' needs module = 'aragog'
+    with surface_bc_mode = 'flux', const_properties = false, aragog.solver_method = 'cvode',
+    aragog.core_bc = 'quasi_steady', 'energy_balance' or 'core_module' and
+    aragog.lid_mush_base = false; atmos_clim.module = 'agni' with surf_state = 'skin' and
+    surface_d other than 'saturation'; planet.prevent_warming = false.
+    See docs/Explanations/surface_heat_loss.md."""
 
     # -----------------------------------------------------------------
     # EOS and rheology parameters exposed to config. Defaults match
@@ -1371,9 +1596,21 @@ class Interior:
     passes a positive value."""
 
     # Phase viscosities (log10 Pa s).
-    melt_log10visc: float = field(default=2.0)
-    """log10 viscosity of molten silicate [Pa s]. Matches SPIDER
-    -melt_log10visc (2.0 = 1e2 Pa s)."""
+    melt_viscosity: str = field(
+        default='constant',
+        validator=(in_(('constant', 'mgsio3')), _melt_viscosity_law_is_read),
+    )
+    """Viscosity of molten silicate: 'constant' takes melt_log10visc everywhere, 'mgsio3' a law
+    in temperature and pressure for liquid MgSiO3. The law acts in the mantle, in the boundary
+    layer above the core (aragog.core_bc = 'core_module'), in the surface layer
+    (atmos_clim.surface_d = 'convection', at the magma temperature), in the drainage of the
+    trapped volatiles and in the tides. With the dummy interior it acts in the surface layer
+    only. SPIDER, the boundary interior and Aragog with const_properties = true refuse it."""
+
+    melt_log10visc: float = field(default=2.0, validator=(_finite_number, ge(-6), le(30)))
+    """log10 of the viscosity of molten silicate in Pa s (2.0 = 1e2 Pa s), used with
+    melt_viscosity = 'constant'. Matches SPIDER -melt_log10visc. Sets the skin thickness as well
+    with atmos_clim.surface_d = 'convection'."""
 
     solid_log10visc: float = field(default=22.0)
     """log10 viscosity of solid silicate [Pa s]. Matches SPIDER
@@ -1570,6 +1807,7 @@ DOC_GROUPS = {
                 'atol',
                 'flux_guess',
                 'surface_bc_mode',
+                'surface_flux_law',
             ),
         ),
         (
@@ -1644,6 +1882,7 @@ DOC_GROUPS = {
             'Phase material properties',
             None,
             (
+                'melt_viscosity',
                 'melt_log10visc',
                 'solid_log10visc',
                 'melt_cond',

@@ -108,6 +108,36 @@ timesteps, by limiting the overall tidal response:
 
 ---
 
+## The surface temperature swings from row to row
+
+If `F_atm` and `T_surf` jump up and down from row to row, the time step can be longer than the response time of the surface. [Heat loss of the mantle during a step](../Explanations/surface_heat_loss.md) explains why. There are 2 remedies.
+
+**Let the heat loss follow the magma temperature.** Set:
+
+```toml
+[interior_energetics]
+    surface_flux_law = "follow"
+```
+
+With `"follow"`, the config loads only if all of these hold:
+
+- `interior_energetics.module = "aragog"`
+- `interior_energetics.surface_bc_mode = "flux"`
+- `interior_energetics.const_properties = false`
+- `interior_energetics.aragog.solver_method = "cvode"`
+- `interior_energetics.aragog.core_bc = "quasi_steady"`, `"energy_balance"` or `"core_module"`
+- `interior_energetics.aragog.lid_mush_base = false`
+- `atmos_clim.module = "agni"`, with `surf_state = "skin"`
+- `atmos_clim.surface_d`: a number or `"convection"`
+- `planet.prevent_warming = false`
+
+The [tutorial](../Tutorials/surface_heat_loss_steps.md) runs a planet with `"follow"` and with `"held"`.
+
+**Or shorten the steps.** With the held loss, set `params.dt.maximum`, and set `params.dt.maximum_rel` to 0. Its default of 1 adds the model time to `maximum`, so the steps of an old planet stay long. How short the step must be depends on the layer that responds:
+
+- A thin molten layer on top of a mush answers in about 10 yr. In a coupled run with such a layer, steps of 50 yr still swung and steps of 10 yr did not.
+- A planet that gains heat needs even shorter steps. The top cell of the mantle then [no longer mixes with the magma below](../Explanations/surface_heat_loss.md#why-can-the-heat-loss-stay-near-zero-for-a-long-time) and answers alone. A cell of 1 km answers in about 3 yr, and steps of 10 yr swung.
+
 ## General tips
 
 **Use the `--deterministic` flag**

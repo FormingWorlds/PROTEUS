@@ -36,6 +36,7 @@ for the test framework.
 from __future__ import annotations
 
 import functools
+import math
 from types import SimpleNamespace
 
 import numpy as np
@@ -236,6 +237,42 @@ def test_the_drainage_passes_its_buoyancy_to_the_solver_mobility(monkeypatch, bu
     w = darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, 100.0, buoyancy=buoyancy)
     assert w == pytest.approx(400.0 * 9.8 * real(0.3, 1.0e-3, buoyancy) / 100.0, rel=1e-12)
     assert seen == [buoyancy]
+
+
+@pytest.mark.physics_invariant
+def test_the_percolation_speed_takes_one_viscosity_per_node():
+    """The speed goes with 1 / viscosity for each node, for 1 porosity as for an array of them."""
+    eta = np.array([0.02, 0.1, 100.0])
+    for porosity in (0.3, np.full(3, 0.3)):
+        w = darcy_velocity(porosity, 1.0e-3, 400.0, 9.8, eta, buoyancy='mixture')
+        one = darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, 1.0, buoyancy='mixture')
+        assert w.shape == eta.shape
+        np.testing.assert_allclose(w * eta, one, rtol=1e-12)
+
+
+@pytest.mark.parametrize('bad', [0.0, -1.0, math.inf, math.nan])
+def test_the_percolation_speed_refuses_a_viscosity_that_is_not_finite_and_above_zero(bad):
+    """An infinite viscosity would give a speed of 0 in silence, alone or at 1 node of an array."""
+    with pytest.raises(ValueError, match='melt viscosity'):
+        darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, bad, buoyancy='mixture')
+    with pytest.raises(ValueError, match='melt viscosity'):
+        darcy_velocity(0.3, 1.0e-3, 400.0, 9.8, np.array([0.02, bad, 0.1]), buoyancy='mixture')
+
+
+@pytest.mark.parametrize('bad', [np.ones((3, 1)), np.ones(2), np.array([])])
+def test_darcy_speed_pairs_a_viscosity_with_each_node(bad):
+    """A column times a row would produce a grid of speeds for one column of nodes."""
+    phi = np.array([0.1, 0.3, 0.4])
+    eta = [0.02, 0.1, 100.0]
+
+    def speed(porosity, viscosity):
+        """Percolation speed [m/s] for the specified porosity and viscosity [Pa s]."""
+        return darcy_velocity(porosity, 1e-3, 400.0, 9.8, viscosity, buoyancy='mixture')
+
+    np.testing.assert_allclose(speed(phi, eta), [speed(p, v) for p, v in zip(phi, eta)])
+    np.testing.assert_allclose(speed(0.3, eta), [speed(0.3, v) for v in eta])
+    with pytest.raises(ValueError, match='node'):
+        speed(phi, bad)
 
 
 def test_a_buoyancy_that_names_no_mode_is_refused():

@@ -33,6 +33,7 @@ from aragog.parser import (
 from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
 from proteus.config._config import skin_lid_onset
+from proteus.config._interior import PHASE_BOUNDARY_MAX_STEP_YR
 from proteus.atmos_clim.common import (
     lid_acts,
     lid_flux_cap,
@@ -51,11 +52,24 @@ from proteus.interior_energetics.aragog_phase import (
     BuoyancyMismatchError,
     build_jax_phase_params,
     build_mixed_phase_params,
+    separation_subcell_kwargs,
     solid_rheology_kwargs,
     check_solver_buoyancy,
 )
 from proteus.interior_energetics.common import Interior_t, finish_snapshot
+from proteus.interior_energetics.core_transition import (
+    is_level_row,
+    levels_of_call,
+    step_end_of_level,
+    write_transition_columns,
+)
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
+from proteus.interior_energetics.surface_flux_law import check_step_heat, start_flux_law
+from proteus.interior_struct.gas_pressure import (
+    check_gas_pressure,
+    row_of_last_step,
+    surface_pressure_now,
+)
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -68,8 +82,10 @@ from proteus.utils.data import (
 )
 from proteus.utils.helper import MissingDataError, energetics_eos_key, generates_paleos_tables
 from proteus.utils.helper import (
+    NETCDF_DIGEST,
     atomic_target,
     format_subyear_time,
+    netcdf_digest,
     parse_subyear_time,
     snapshot_path_for_time,
 )
@@ -78,7 +94,7 @@ log = logging.getLogger('fwl.' + __name__)
 
 # Core boundary conditions for which a resume replays a pending structure update:
 # the modes with a test and a run of the replay.
-_REPLAY_CORE_BCS = ('energy_balance',)
+_REPLAY_CORE_BCS = ('energy_balance', 'core_module')
 
 # The effective step caps are fixed by the config, so record them once per
 # process at INFO for provenance rather than on every per-step solve.
@@ -318,10 +334,12 @@ def _effective_entropy_step_cap(config: Config) -> float:
 
 _OPTIONAL_ENERGY_FIELDS = frozenset(
     {
+        'cmb_transition_levels',
         'temperature_step_cap',
         'entropy_step_cap',
         'phase_boundary_entropy_margin',
         'phase_boundary_cap',
+        'phase_boundary_max_step_yr',
     }
 )
 
@@ -335,10 +353,35 @@ def _unsupported_energy_fields() -> set[str]:
     to Aragog defaults. The config snapshot calls this too, so it records a
     not-applied marker for a dropped step cap and the fixed policy for a dropped
     phase-boundary cap. The margin has no such marker, so a dropped non-default
-    margin is reported through a setup warning instead.
+    margin is reported through a setup warning instead. If the upper rate limit
+    is unsupported, ``_check_energy_fields`` rejects any change to its default.
     """
     accepted = set(inspect.signature(_EnergyParameters).parameters)
     return set(_OPTIONAL_ENERGY_FIELDS) - accepted
+
+
+def _melt_level(out) -> float:
+    """Melt level [1] of the lowest cell at which a call ended; NaN elsewhere or without the field."""
+    return float(getattr(out, 'cmb_melt_level', np.nan))
+
+
+def _check_energy_fields(config: Config) -> set[str]:
+    """Reject an unsupported rate limit before a run and return the fields to omit at setup."""
+    unsupported = _unsupported_energy_fields()
+    max_step_yr = config.interior_energetics.aragog.phase_boundary_max_step_yr
+    if (
+        'phase_boundary_max_step_yr' in unsupported
+        and max_step_yr != PHASE_BOUNDARY_MAX_STEP_YR
+    ):
+        from aragog import __version__
+
+        raise ValueError(
+            f'Installed Aragog {__version__} does not support '
+            f'phase_boundary_max_step_yr = {max_step_yr} yr. '
+            f'Use the default of {PHASE_BOUNDARY_MAX_STEP_YR:g} yr or an Aragog version '
+            'that accepts this option.'
+        )
+    return unsupported
 
 
 def _is_plausible_core_density(rho_core: float) -> bool:
@@ -666,6 +709,17 @@ def lid_resolve_skip(tangent: float, secant: float) -> bool:
     return abs(secant - tangent) <= LID_RESOLVE_RTOL * max(abs(secant), abs(tangent))
 
 
+def phase_temperature(config: Config, solver) -> np.ndarray | None:
+    """Phase temperature [K] at each staggered node of the state the solver evaluated last.
+
+    A law of the melt viscosity reads it. Aragog smooths it near the solidus and the liquidus,
+    where it differs from the EOS temperature ``T_stag``. ``None`` for the constant viscosity.
+    """
+    if config.interior_energetics.melt_viscosity == 'constant':
+        return None
+    return solver.state.phase_staggered.temperature()
+
+
 def _call_start(solver, interior_o=None) -> dict:
     """State of the solver that a call starts from and a second solve of it must see again,
     with the stall window of ``interior_o`` (a second solve of the step books it once)."""
@@ -698,7 +752,7 @@ def _restore_call_start(solver, snap: dict, interior_o=None) -> None:
 
 
 def _surface_flux_of_step(
-    out, hf_row: dict, surface_bc_mode: str, t_end: float | None
+    out, hf_row: dict, surface_bc_mode: str, t_end: float | None, follows: bool = False
 ) -> float:
     """Surface flux [W/m^2] of a step that the row books as ``F_int``.
 
@@ -710,24 +764,27 @@ def _surface_flux_of_step(
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
         ``'grey_body'`` books the surface node; ``'flux'`` books ``F_atm``, unless a lid acts
-        at the start or at the end of the step.
+        at the start or at the end of the step or the flux follows the surface.
     t_end : float or None
         End of the step [yr]; None for a state with no step.
+    follows : bool
+        True when the flux followed the surface temperature inside the step.
 
     Returns
     -------
     float
-        With a live lid at the start or the end of the step in flux mode, the flux of the step
-        integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own surface flux from the
-        temperature of the atmosphere, and it differs from ``F_atm`` inside the step. The test
-        reads the weight alone, not :func:`lid_acts`: the step integral is the loss of the step
-        in any case, so a weight without a conductance books it too.
+        With a flux that follows the surface, and with a live lid at the start or the end of the
+        step, the flux of the step integral ``-step_dE_F_int_J / (A dt)``. In both cases the flux
+        differs from ``F_atm`` inside the step: it moves with the surface, or the lid sets it
+        from the temperature of the atmosphere. The test of the lid reads the weight alone, not
+        :func:`lid_acts`: the step integral is the loss of the step in any case, so a weight
+        without a conductance books it too.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
     dt_yr = 0.0 if t_end is None else float(t_end) - float(hf_row['Time'])
     lid = _lid_out(out, 'lid_weight') > 0.0 or float(hf_row.get('lid_weight', 0.0)) > 0.0
-    if not lid or dt_yr <= 0.0:
+    if not (lid or follows) or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
     return -float(out.step_dE_F_int_J) / (area * dt_yr * secs_per_year)
@@ -777,6 +834,33 @@ class RetryLadderExhaustedError(RuntimeError):
     """Every attempt of the retry ladder of one Aragog call failed."""
 
 
+def _report_eos_limit(config: Config, hf_row: dict, error: Exception) -> None:
+    """Report transport and available EOS data without replacing the solver exception."""
+    kind = getattr(error, 'limit_kind', None)
+    if kind == 'nonfinite':
+        log.warning('Check the solver state for non-finite pressure or entropy.')
+        return
+    if kind == 'missing':
+        log.warning('Check the EOS pressure columns and the validity mask for this phase.')
+        return
+    if kind == 'cold':
+        interior = config.interior_energetics
+        if (
+            hf_row.get('Phi_global') == 0
+            and not interior.aragog.rheology.enabled
+            and interior.kappah_floor > 0
+        ):
+            log.warning(
+                'The mantle is solid with solid rheology off. The diffusivity floor '
+                '(kappah_floor=%g m^2/s) can cause unphysical cooling.',
+                interior.kappah_floor,
+            )
+    elif kind != 'hot':
+        log.warning('Check the entropy profile against the EOS table range.')
+        return
+    log.warning('Use EOS data with a wider temperature range at this pressure.')
+
+
 class AragogRunner:
     def __init__(
         self,
@@ -800,17 +884,17 @@ class AragogRunner:
             )
             is True
         )
-        # On resume with top_cell_dt_limit, compute dt once after setup populates aragog_solver.
+        # On resume with top_cell_dt_limit, dt needs the solver, so the set-up computes it.
         dt = (
-            0.0
+            None
             if defer_dt
             else AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
         )
         self.setup_or_update_solver(config, hf_row, interior_o, dt, dirs, hf_all=hf_all)
-        if defer_dt and getattr(interior_o, 'aragog_solver', None) is not None:
-            dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
-            interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
         self.aragog_solver = getattr(interior_o, 'aragog_solver', None)
+        if self.aragog_solver is not None:
+            energy = self.aragog_solver.parameters.energy
+            energy.cmb_transition_levels = levels_of_call(config, hf_all, interior_o)
 
         self._config = config
 
@@ -865,10 +949,14 @@ class AragogRunner:
         config: Config,
         hf_row: dict,
         interior_o: Interior_t,
-        dt: float,
+        dt: float | None,
         dirs: dict,
         hf_all: pd.DataFrame | None = None,
     ):
+        """Build the solver, or move it to the next step of length ``dt`` [yr]. ``dt = None``
+        takes the step from the restored state, when a resume builds the solver."""
+        if dt is None and not (config.params.resume and interior_o.aragog_solver is None):
+            raise ValueError('dt = None needs a resume that builds the solver')
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
@@ -877,20 +965,25 @@ class AragogRunner:
             # A resume builds the solver on the structure of its snapshot; the update to
             # the structure of the row follows once the snapshot state is restored.
             pending = AragogRunner._pending_structure_update(config, hf_row, hf_all, dirs)
+            replays = config.interior_energetics.aragog.core_bc in _REPLAY_CORE_BCS
+            last_step = row_of_last_step(config, hf_row, hf_all) if replays else None
+            replay = pending is not None or last_step is not None
+            build_row = last_step or hf_row
             if pending is None:
-                AragogRunner.setup_solver(config, hf_row, interior_o, dirs['output'])
+                AragogRunner.setup_solver(config, build_row, interior_o, dirs['output'])
             else:
                 keys = aragog_resume.STRUCTURE_ROW_KEYS
-                build_row = {**hf_row, **{k: pending[0][k] for k in keys}}
+                build_row = {**build_row, **{k: pending[0][k] for k in keys}}
                 AragogRunner.setup_solver(
                     config, build_row, interior_o, dirs['output'], mesh_file=pending[1]
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt or 0.0, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
+            check_gas_pressure(config, build_row, interior_o.aragog_solver)
             check_solver_buoyancy(config, solver=interior_o.aragog_solver)
             if config.interior_energetics.aragog.core_bc == 'core_module':
                 aragog_core.freeze_core_profile(interior_o)
@@ -909,11 +1002,12 @@ class AragogRunner:
                 )
             S_last = getattr(interior_o, '_last_entropy', None)
             n_stag = getattr(interior_o.aragog_solver, '_n_stag', None)
-            if pending is not None and (S_last is None or len(S_last) != n_stag):
+            finite = 0 if S_last is None else np.count_nonzero(np.isfinite(S_last))
+            if replay and (np.shape(S_last) != (n_stag,) or finite != n_stag):
                 raise RuntimeError(
                     'Resume: the solver is on the structure of the interior snapshot, and the '
-                    f'snapshot entropy ({None if S_last is None else len(S_last)} values) does '
-                    f'not fit its {n_stag} cells. Run again from t = 0.'
+                    f'snapshot entropy ({finite} finite values) does not fit its {n_stag} cells. '
+                    'Run again from t = 0.'
                 )
             if config.params.resume and getattr(interior_o, '_last_entropy', None) is not None:
                 # Restore the evolved entropy field from the last NetCDF
@@ -958,9 +1052,9 @@ class AragogRunner:
                         solver.set_initial_dSdr_cmb(dSdr_cmb)
                     if config.interior_energetics.aragog.core_bc == 'core_module':
                         aragog_core.restore_core_start(hf_row, interior_o, solver)
-                        # The structure of the resumed row is not always the snapshot's.
+                        # The structure the solver is built on is not always the snapshot's.
                         aragog_core.carry_core_across_update(
-                            hf_row,
+                            build_row,
                             interior_o,
                             solver,
                             aragog_core.snapshot_core_state(interior_o, solver),
@@ -973,10 +1067,6 @@ class AragogRunner:
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
                         float(np.mean(S_snap)),
                     )
-                    if pending is not None:
-                        AragogRunner._replay_structure_update(
-                            config, hf_row, interior_o, dt, hf_all=hf_all
-                        )
             else:
                 # Fresh run: set entropy IC from Zalmoxis T(r) profile
                 AragogRunner._set_entropy_ic(config, interior_o, dirs['output'], hf_row)
@@ -985,6 +1075,13 @@ class AragogRunner:
                     interior_o,
                     dirs['output'],
                     hf_row=hf_row,
+                )
+            if dt is None:  # on the mesh of the last step, as in a running loop
+                dt = AragogRunner.compute_time_step(config, dirs, hf_row, hf_all, interior_o)
+                interior_o.aragog_solver.parameters.solver.end_time = hf_row['Time'] + dt
+            if replay:
+                AragogRunner._replay_structure_update(
+                    config, hf_row, interior_o, dt, hf_all=hf_all
                 )
         else:
             # Track how long Aragog has been integrating on a stale
@@ -1051,6 +1148,7 @@ class AragogRunner:
             if remelted:
                 solver._solution = None
         interior_o.remelt_pending_reset = False
+        check_gas_pressure(config, hf_row, solver)
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -1109,11 +1207,12 @@ class AragogRunner:
         dt: float,
         hf_all: pd.DataFrame | None = None,
     ):
-        """Apply the structure update that was pending when the resumed run stopped.
+        """Apply the update of the structure or the surface pressure that was pending when the
+        resumed run stopped.
 
-        The solver is on the structure of its snapshot, with the snapshot state as
-        its start vector. It moves to the structure of ``hf_row`` through the update
-        a running loop makes, which carries the entropy by mass parcel from the
+        The solver is on the structure and the surface pressure of its snapshot, with the
+        snapshot state as its start vector. It moves to those of ``hf_row`` through the
+        update a running loop makes, which carries the entropy by mass parcel from the
         earlier mesh. That update measures the compression work [J] only from a
         solution, so the start vector is handed to the solver as one for the length
         of the update. The private solver names used are ``_solution`` and ``_S0``,
@@ -1127,7 +1226,7 @@ class AragogRunner:
         finally:
             solver._solution = previous
         log.info(
-            'Resume: applied the structure update that was pending at the stop '
+            'Resume: applied the pressure or structure update that was pending at the stop '
             '(compression work %.6e J).',
             solver._last_compression_J,
         )
@@ -1268,21 +1367,16 @@ class AragogRunner:
             surface_pressure=float(hf_row.get('P_surf', 0.0)) * 1e5,
         )
 
-        # Use the external mesh file when available (dummy or Zalmoxis).
-        # The dummy structure writes spider_mesh.dat with uniform
-        # rho_mantle from Noack & Lasbleis 2020. SPIDER reads this file
-        # directly. Without eos_method=2, Aragog builds its own A-W
-        # exponential profile which gives 7.5% more mass (rho varies
-        # 4079-6044 vs uniform 4432). Using the same mesh file ensures
-        # identical cell masses, pressure, gravity, and domain geometry.
+        # Zalmoxis and the dummy structure write their mantle profile to zalmoxis_output.dat;
+        # the SPIDER structure takes a stored spider_mesh.dat, else Adams-Williamson (1).
         spider_mesh = os.path.join(outdir, 'data', 'spider_mesh.dat')
-        if config.interior_struct.module in ('spider', 'dummy') and os.path.isfile(spider_mesh):
+        if config.interior_struct.module in ('zalmoxis', 'dummy'):
+            mesh.eos_method = 2
+            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+            mesh.gas_pressure_now = surface_pressure_now(config, hf_row)
+        elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
             mesh.eos_method = 2
             mesh.eos_file = spider_mesh
-        elif config.interior_struct.module == 'zalmoxis':
-            mesh.eos_method = 2  # User-defined EOS based on Zalmoxis
-            # Zalmoxis output file with mantle parameters, or the given copy of one.
-            mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
 
         # Per-cell step caps: each is a SUNDIALS root function that ends the
         # interior sub-solve when a cell's per-step change reaches the cap. On a
@@ -1307,6 +1401,7 @@ class AragogRunner:
             conduction=config.interior_energetics.trans_conduction,
             convection=config.interior_energetics.trans_convection,
             gravitational_separation=(config.interior_energetics.trans_grav_sep),
+            separation_heat=ar.separation_heat,
             mixing=config.interior_energetics.trans_mixing,
             radionuclides=config.interior_energetics.heat_radiogenic,
             tidal=config.interior_energetics.heat_tidal,
@@ -1326,16 +1421,19 @@ class AragogRunner:
             phase_boundary_entropy_margin=float(ar.phase_boundary_entropy_margin),
             # 'rate' is Aragog's default; passing it unset keeps its fallback notes at INFO.
             phase_boundary_cap='fixed' if ar.phase_boundary_cap == 'fixed' else None,
+            **separation_subcell_kwargs(config),
+            cmb_transition_levels=ar.cmb_transition_levels,
+            phase_boundary_max_step_yr=ar.phase_boundary_max_step_yr,
         )
-        # The optional stepping controls need a paired Aragog. An older Aragog drops them and
-        # falls back to its defaults (no caps, 200 J/kg/K margin, fixed cap); a warning names
-        # each dropped step cap or margin the config sets away from that default.
-        _unsupported = _unsupported_energy_fields()
+        # Reject an unsupported change to the rate limit. Warn about other active
+        # controls that the installed Aragog omits.
+        _unsupported = _check_energy_fields(config)
         _active = {
             'temperature_step_cap': temperature_step_cap > 0.0,
             'entropy_step_cap': entropy_step_cap > 0.0,
             'phase_boundary_entropy_margin': float(ar.phase_boundary_entropy_margin)
             != _ARAGOG_DEFAULT_PHASE_BOUNDARY_MARGIN,
+            'cmb_transition_levels': ar.cmb_transition_levels > 0,
         }
         _dropped_active = {k for k in _unsupported if _active.get(k)}
         if _dropped_active:
@@ -1628,7 +1726,7 @@ class AragogRunner:
             )
 
     @staticmethod
-    def _store_profiles(interior_o: Interior_t, out) -> None:
+    def _store_profiles(interior_o: Interior_t, out, temp_melt) -> None:
         """Store the profiles of a solver state on ``interior_o`` for the other modules.
 
         Parameters
@@ -1642,6 +1740,8 @@ class AragogRunner:
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
+        temp_melt : array_like or None
+            :func:`phase_temperature` of the same solver state [K].
         """
         # Only the trapping step reads these, and it falls back when one is absent.
         interior_o.phi_b = getattr(out, 'phi_basic', None)
@@ -1656,6 +1756,7 @@ class AragogRunner:
         interior_o.radius = out.r_basic
         interior_o.mass = out.mass_stag
         interior_o.temp = out.T_stag
+        interior_o.temp_melt = None if temp_melt is None else np.array(temp_melt).ravel()
         interior_o.pres = out.P_stag
 
     @staticmethod
@@ -1823,6 +1924,8 @@ class AragogRunner:
                     # param_utbl=True is set.
                     param_utbl=bool(getattr(bc_cfg, 'param_utbl', False)),
                     param_utbl_const=float(getattr(bc_cfg, 'param_utbl_const', 0.0)),
+                    surface_flux_slope=bc_cfg.surface_flux_slope,
+                    surface_flux_reference_temperature=bc_cfg.surface_flux_reference_temperature,
                 )
                 # ── A2: per-step radio + frozen tidal ──
                 # The static heating array carries only the time-
@@ -2403,10 +2506,11 @@ class AragogRunner:
         """Refresh the Aragog mesh with current planet structure.
 
         Called at every coupling timestep to keep the mesh consistent with
-        the evolving planet radius, core radius, and surface gravity,
+        the evolving planet radius, core radius, and surface gravity, and with
+        the surface pressure where ``zalmoxis.gas_pressure = 'follow'``,
         matching SPIDER's behavior of re-reading R_int / R_core / gravity
-        at each call. The EOS file (zalmoxis_output.dat for Zalmoxis,
-        spider_mesh.dat for SPIDER/dummy) is re-read inside
+        at each call. The profile file (zalmoxis_output.dat of a Zalmoxis or
+        dummy structure, spider_mesh.dat of a SPIDER structure) is re-read inside
         solver.reset(), which is called by setup_or_update_solver
         immediately after this update. Together this propagates any
         mid-run structure update (e.g. a Zalmoxis re-solve inside
@@ -2446,6 +2550,7 @@ class AragogRunner:
                 solver.parameters.mesh.inner_radius = (
                     config.interior_struct.core_frac * hf_row['R_int']
                 )
+            solver.parameters.mesh.gas_pressure_now = surface_pressure_now(config, hf_row)
 
         # Echo-back: refresh core_density from the on-disk Zalmoxis mesh
         # plus the live hf_row['M_core'] so a Zalmoxis re-solve that
@@ -2556,8 +2661,10 @@ class AragogRunner:
         S0_entry, written = solver._S0.copy(), None
         snap = _call_start(solver, interior_o)
         try:
+            follows = start_flux_law(solver, hf_row, self._config)
             out = self._solve_with_retry(hf_row, interior_o, S0_entry)
             out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            temp_melt = phase_temperature(self._config, solver)
 
             # The actual integration endpoint, not the requested end_time (dt_actual is
             # shorter when the solver exits early); a step aimed at an impact ends on it,
@@ -2574,6 +2681,15 @@ class AragogRunner:
                 surface_d=hf_row['boundary_layer_thickness'],
                 surface_bc_mode=self._config.interior_energetics.surface_bc_mode,
                 t_end=sim_time,
+                follows=follows,
+            )
+            if follows and out.dt_actual > 0.0:
+                dt_booked = sim_time - hf_row['Time']  # [yr], up to an impact in the step
+                check_step_heat(solver, output['F_int'] * dt_booked / out.dt_actual)
+            rfront_loc = self._config.interior_energetics.rfront_loc
+            write_transition_columns(output, solver, out, rfront_loc)
+            output['cmb_cut_step_end'] = step_end_of_level(
+                _melt_level(out), hf_row['Time'], snap['end_time'], sim_time
             )
 
             core_bc = self._config.interior_energetics.aragog.core_bc
@@ -2582,8 +2698,8 @@ class AragogRunner:
             elif core_bc == 'energy_balance':
                 aragog_core_balance.write_core_columns(output, interior_o)
 
-            # Write output to a file (skipped when dt_write suppresses this step)
-            if write_data:
+            # Write output to a file (dt_write can suppress it, but not at a melt level)
+            if write_data or is_level_row(output):
                 written = sim_time
                 self._write_output_ncdf(
                     dirs['output'],
@@ -2612,7 +2728,7 @@ class AragogRunner:
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
-        self._store_profiles(interior_o, out)
+        self._store_profiles(interior_o, out, temp_melt)
 
         return sim_time, output
 
@@ -2723,6 +2839,9 @@ class AragogRunner:
         AcceptedStateRangeError
             When the last attempt still leaves the EOS tables at an accepted state; earlier
             such attempts count as failures of the dt-halving branch.
+        SurfaceChangeError
+            The same for a surface that passed its limit of change without a stop. The caller
+            then skips the step.
 
         Notes
         -----
@@ -2747,7 +2866,7 @@ class AragogRunner:
         follow-up; the relaxation is measured-safe on this recovery path and the
         guard only fires on a stall.
         """
-        from aragog.solver.entropy_solver import AcceptedStateRangeError
+        from aragog.solver.entropy_solver import AcceptedStateRangeError, SurfaceChangeError
 
         solver = self.aragog_solver
         max_attempts = 6
@@ -2833,28 +2952,31 @@ class AragogRunner:
                 _t0 = time.perf_counter()
                 try:
                     solver.solve()
-                except AcceptedStateRangeError as exc:
-                    # An accepted state outside the EOS tables: never accept it; retry with
-                    # half the step, and on the last attempt pass the error up (status 21).
+                except (AcceptedStateRangeError, SurfaceChangeError) as exc:
+                    # An accepted state outside the EOS tables or past the surface limit: never
+                    # accept it; retry with half the step, on the last attempt pass the error up.
+                    outside = isinstance(exc, AcceptedStateRangeError)
+                    fault = 'left the EOS tables' if outside else 'passed the surface limit'
                     if attempt >= max_attempts:
                         log.error(
-                            'Aragog left the EOS tables at an accepted state on every attempt '
-                            '(%d); stopping. %s',
+                            'Aragog %s at an accepted state on every attempt (%d). %s',
+                            fault,
                             attempt,
-                            str(exc)[:200],
+                            exc,
                         )
+                        if outside:
+                            _report_eos_limit(self._config, hf_row, exc)
                         raise
                     other_seen += 1
-                    dt_new = min(
-                        dt_requested * (0.5**other_seen),
-                        float(solver.parameters.solver.end_time) - t_start,
-                    )
+                    # half of the failed step, which stiff attempts can have shortened before
+                    dt_new = 0.5 * (float(solver.parameters.solver.end_time) - t_start)
                     log.warning(
-                        'Aragog attempt %d/%d left the EOS tables at an accepted state (%s). '
+                        'Aragog attempt %d/%d %s at an accepted state (%s). '
                         'Retrying with dt=%.3e yr.',
                         attempt,
                         max_attempts,
-                        str(exc)[:200],
+                        fault,
+                        exc,
                         dt_new,
                     )
                     # a shorter step at the base controls, not looser ones of an earlier attempt
@@ -2935,10 +3057,14 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls.
+                        # Score progress against dt_requested, not the halved retry interval,
+                        # to see a stall. The end of a call at a melt level is no stall.
                         self._track_step_progress(
-                            interior_o, float(out.dt_actual), dt_requested, hf_row
+                            interior_o,
+                            float(out.dt_actual),
+                            dt_requested,
+                            hf_row,
+                            at_level=np.isfinite(_melt_level(out)),
                         )
                         if attempt > 1:
                             log.info(
@@ -3094,7 +3220,9 @@ class AragogRunner:
 
         return out
 
-    def _track_step_progress(self, interior_o, dt_actual, dt_attempted, hf_row) -> None:
+    def _track_step_progress(
+        self, interior_o, dt_actual, dt_attempted, hf_row, at_level=False
+    ) -> None:
         """Refuse to keep taking steps that leave the run where it started.
 
         A step the terminal event cuts short is a valid solve, and one of them
@@ -3131,6 +3259,9 @@ class AragogRunner:
             shortening the retry ladder applied.
         hf_row : dict
             Current helpfile row, read for the time to report.
+        at_level : bool
+            Whether a melt level of the lowest cell ended the call. The interval is then a part
+            of a cut step, and joins the entry before it as covered time.
 
         Raises
         ------
@@ -3142,6 +3273,11 @@ class AragogRunner:
         if window is None:
             window = []
             interior_o.aragog_step_progress = window
+        if at_level:
+            if window:
+                advanced, requested = window[-1]
+                window[-1] = (advanced + dt_actual, requested + dt_actual)
+            return
         window.append((float(dt_actual), float(dt_attempted)))
         del window[:-_STEP_PROGRESS_WINDOW]
 
@@ -3197,6 +3333,7 @@ class AragogRunner:
         surface_d: float = 0.0,
         surface_bc_mode: str = 'flux',
         t_end: float | None = None,
+        follows: bool = False,
     ) -> dict:
         """Build the PROTEUS helpfile dict from SolverOutput.
 
@@ -3213,12 +3350,14 @@ class AragogRunner:
         surface_bc_mode : str, optional
             Interior surface boundary condition. In ``'flux'`` mode Aragog
             is driven by ``F_atm``, so its integrated surface flux equals
-            ``F_atm``. In ``'grey_body'`` mode Aragog computes its own
+            ``F_atm`` unless ``follows``. In ``'grey_body'`` mode Aragog computes its own
             surface flux, so ``F_int`` is taken from the surface heat-flux
             node instead.
         t_end : float, optional
-            End of the step [yr] for the mean surface flux through a lid.
-            Omit for a state without a step.
+            End of the step [yr] for the mean surface flux through a lid or of a
+            flux that follows the surface. Omit for a state without a step.
+        follows : bool, optional
+            True when the flux followed the surface temperature inside the step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3231,7 +3370,8 @@ class AragogRunner:
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
         F_radio = out.Q_radio_total / area_surf
         F_tidal = out.Q_tidal_total / area_surf
-        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
+        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
+        lid_can_act = surface_bc_mode == 'flux' and not follows
 
         return {
             'M_mantle': out.M_mantle,
@@ -3245,17 +3385,13 @@ class AragogRunner:
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
             'lid_weight_max': _lid_out(out, 'lid_weight_max'),
-            # the lid booking exists only in flux mode; grey_body books the surface node
-            'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
+            # booked only under a lid in flux mode: grey_body books the surface node, and a flux
+            # that follows the surface has no lid
+            'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
-            # In flux mode Aragog is driven by F_atm, so its integrated
-            # surface flux equals F_atm. In grey_body mode Aragog computes
-            # its own surface flux from emissivity*sigma*(T_surf^4 - T_eqm^4);
-            # report the surface basic-node heat flux it actually integrated
-            # so this column reflects the interior solver rather than the
-            # atmosphere. out.heat_flux is positive-outward (W/m^2), the same
-            # sign convention as F_atm.
+            # positive outward [W m-2]: the held F_atm or the mean of the step in flux mode, the
+            # flux at the surface node in grey_body mode, see _surface_flux_of_step
             'F_int': F_int,
             'M_mantle_liquid': out.M_mantle_liquid,
             'M_mantle_solid': out.M_mantle_solid,
@@ -3428,6 +3564,8 @@ class AragogRunner:
                 ds.createDimension('shell', len(t_shell))
                 _add('core_T_shell_state', t_shell, 'shell', 'K')
 
+            ds.setncattr(NETCDF_DIGEST, netcdf_digest(ds))
+
 
 def earlier_snapshot_exists(output_dir: str, time: float) -> bool:
     """Whether an interior snapshot older than a simulation time is on disk.
@@ -3507,7 +3645,7 @@ def read_last_Sfield(output_dir: str, time: float):
     fpath = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
     ds = nc.Dataset(fpath)
     try:
-        S_stag = np.array(ds['entropy_s'][:])
+        S_stag = np.ma.filled(ds['entropy_s'][:], np.nan)  # NaN in an unwritten cell
     except (KeyError, IndexError):
         # Fallback: older output format without entropy; read T and convert
         log.warning('No entropy_s in %s; falling back to temp_s', fpath)

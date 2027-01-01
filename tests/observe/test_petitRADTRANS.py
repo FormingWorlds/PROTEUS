@@ -69,6 +69,8 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
 
     fake_helper = types.ModuleType('proteus.utils.helper')
     fake_helper.eval_gas_mmw = lambda gas: {'H2': 2.0e-3, 'He': 4.0e-3}[gas]
+    real_helper = importlib.import_module('proteus.utils.helper')
+    fake_helper.parse_subyear_time = real_helper.parse_subyear_time
 
     fake_observe = types.ModuleType('proteus.observe')
     fake_observe.__path__ = []
@@ -1020,13 +1022,17 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     mod = _import_backend(monkeypatch)
     data_dir = tmp_path / 'data'
     data_dir.mkdir()
-    _write_helpfile(tmp_path, [0.0, 1.0, 50.0, 100.0], [4000.0, 3000.0, 2000.0, 1000.0])
+    _write_helpfile(
+        tmp_path, [0.0, 1.0, 50.0, 99.9, 100.0], [4000.0, 3000.0, 2000.0, 1600.0, 1000.0]
+    )
     now = {'F_ins': 1000.0}
 
     (data_dir / '-1.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.25, rel=1e-12)
     (data_dir / '60.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
+    (data_dir / '99p999.sflux').write_text('400 1\n500 1\n')
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.625, rel=1e-12)
     (data_dir / '100.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(1.0, rel=1e-12)
 
@@ -1090,7 +1096,7 @@ def test_instellation_ratio_skips_the_rescale_with_a_warning_when_undefined(
 
 @pytest.mark.physics_invariant
 def test_instellation_ratio_uses_the_spectrum_time_not_the_cut_file_name(monkeypatch, tmp_path):
-    """A spectrum written at t = 10.6 yr is stored as 10.sflux; the ratio takes the row of
+    """An older run stored the spectrum of t = 10.6 yr as 10.sflux; the ratio takes the row of
     10.6 yr from `star_spec_time`, not the row of 0 yr before the cut file time.
     """
     mod = _import_backend(monkeypatch)

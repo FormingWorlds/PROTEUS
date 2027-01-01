@@ -7,10 +7,13 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
+from proteus.atmos_clim.flux_slope import SETTLED_DT_MAGMA, follows_surface
 from proteus.utils.constants import R_earth
-from proteus.utils.helper import UpdateStatusfile
+from proteus.utils.helper import UpdateStatusfile, format_subyear_time
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from proteus import Proteus
     from proteus.config import Config
 
@@ -55,12 +58,34 @@ def _msg_termination(msg: str):
     log.info('')
 
 
+def _interior_failed(row: dict | pd.Series) -> bool:
+    """Tell if the interior solve of a helpfile row failed."""
+    return row.get('interior_converged', 0.0) == -1.0
+
+
+def _report_interior_stop(
+    handler: Proteus, code: int, message: str, criterion: str, failed: bool
+) -> None:
+    """Report a stop with ``code``, or with 21 and the criterion after a failed interior solve."""
+    if failed:
+        message = f'{criterion} reached after a failed interior solve'
+        UpdateStatusfile(handler.directories, 21, reason=message)
+    else:
+        UpdateStatusfile(handler.directories, code)
+    _msg_termination(message)
+
+
 # Solidified condition
 def _check_solid(handler: Proteus) -> bool:
     log.debug('Check solidification')
-    if handler.hf_row['Phi_global'] <= handler.config.params.stop.solid.phi_crit:
-        UpdateStatusfile(handler.directories, 10)
-        _msg_termination('Planet solidified!')
+    phi_crit = handler.config.params.stop.solid.phi_crit
+    if handler.hf_row['Phi_global'] <= phi_crit:
+        failed = _interior_failed(handler.hf_row)
+        if failed and handler.finished_prev:
+            # Strict mode: a solved first row at the limit decides.
+            first = handler.hf_all.iloc[-2]
+            failed = _interior_failed(first) or not first['Phi_global'] <= phi_crit
+        _report_interior_stop(handler, 10, 'Planet solidified!', 'Solidification limit', failed)
         return True
     return False
 
@@ -73,20 +98,39 @@ def _check_radeqm(handler: Proteus) -> bool:
     if handler.hf_row.get('atm_converged', 1.0) == -1.0:
         log.debug('    skipped: the atmosphere solve of this row did not converge')
         return False
+    # The next row puts the gas onto the shell of the column: other pressure, other heat loss
+    if handler.hf_row.get('atm_mass_unsettled', 0.0):
+        log.debug('    skipped: the gas mass of this row does not fit its column')
+        return False
+    # Without an interior step F_int is the loss of the row before.
+    row = handler.hf_row
+    follows = follows_surface(row)
+    if follows and row['interior_converged'] == -1.0:
+        log.debug('    skipped: the interior step of this row failed')
+        return False
 
-    # Radiative equilibrium nominally occurs when F_atm is zero.
-    # However, with tidal heating included, this is offset by the interior
-    #   heat production of the planet. Energy balance is instead achieved
-    #   when F_atm and F_tidal are equal.
-
-    F_eps = handler.hf_row['F_atm'] - handler.hf_row['F_tidal'] - handler.hf_row['F_radio']
+    # Balance: the heat loss equals the tidal and radiogenic heat. A loss that follows the surface
+    # settles inside the step, so its step mean F_int is the loss. F_atm, of the mantle after the
+    # step, can then differ from the sources by its change over SETTLED_DT_MAGMA.
+    F_loss = row['F_int'] if follows else row['F_atm']
+    F_eps = F_loss - row['F_tidal'] - row['F_radio']
     F_ref = (
-        abs(handler.hf_row['F_atm']) * handler.config.params.stop.radeqm.rtol
+        abs(F_loss) * handler.config.params.stop.radeqm.rtol
         + handler.config.params.stop.radeqm.atol
     )
     log.debug('    val, req = %.3e, %.3e  W m-2' % (F_eps, F_ref))
 
-    if abs(F_eps) <= F_ref:
+    balanced = abs(F_eps) <= F_ref
+    if follows:
+        F_eps_next = row['F_atm'] - row['F_tidal'] - row['F_radio']
+        F_ref_next = max(F_ref, row['F_atm_slope'] * SETTLED_DT_MAGMA)
+        log.debug('    next step: val, req = %.3e, %.3e  W m-2' % (F_eps_next, F_ref_next))
+        # A mantle at rest passes on the heat of its core. While the core gives heat that F_int does
+        # not hold, the mantle still changes below a still top layer.
+        F_core = row['F_cmb'] * (row['R_core'] / row['R_int']) ** 2
+        log.debug('    heat of the core: val, req = %.3e, %.3e  W m-2' % (F_core, F_ref))
+        balanced &= abs(F_eps_next) <= F_ref_next and abs(F_core) <= F_ref
+    if balanced:
         UpdateStatusfile(handler.directories, 14)
         _msg_termination('Planet has reached global energy balance')
         return True
@@ -126,7 +170,11 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     the dropped step (``<year>_obliqua.nc``) moves aside too, unless it has the whole-year
     name of the kept row.
     """
-    from proteus.utils.coupler import set_aside_after, set_aside_interior_after
+    from proteus.utils.coupler import (
+        set_aside_after,
+        set_aside_interior_after,
+        spectrum_time,
+    )
 
     log.warning(
         'The O budget the solve sees (the total less trapped mass, and less held '
@@ -144,8 +192,8 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     handler.finished_both = True
     data, kept = handler.directories['output/data'], handler.hf_row['Time']
     set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
-    spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
-    set_aside_after(data, spec, '.sflux', ['%d.sflux' % spec])
+    spec = spectrum_time(handler.hf_row)
+    set_aside_after(data, spec, '.sflux', [format_subyear_time(spec) + '.sflux'])
     set_aside_after(data, kept, '_obliqua.nc', ['%.0f_obliqua.nc' % kept])
 
 
@@ -234,8 +282,8 @@ def _check_maxtime(handler: Proteus) -> bool:
     log.debug('Check maximum time')
 
     if handler.hf_row['Time'] >= handler.config.params.stop.time.maximum:
-        UpdateStatusfile(handler.directories, 13)
-        _msg_termination('Target time reached')
+        failed = _interior_failed(handler.hf_row)
+        _report_interior_stop(handler, 13, 'Target time reached', 'Target time', failed)
         return True
     return False
 

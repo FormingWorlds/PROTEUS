@@ -6,16 +6,18 @@ import os
 import sys
 from typing import Literal, Union
 
-from attrs import define, field
+from attrs import define, field, fields
 from attrs.validators import ge, gt, in_, le
 
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
-from ._interior import _number_as_float
+from ._interior import _finite_number, _number_as_float
 from ._outgas import _finite_nonnegative, _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
+
+KSTOP_RANGE = (1e-8, 1e8)  # mixing coefficients above 0 that AGNI accepts [m2/s]
 
 
 def warn_if_dummy(instance, attribute, value):
@@ -82,12 +84,23 @@ def valid_p_obs(instance, attribute, value):
 
 
 def valid_surface_skin(instance, attribute, value):
-    """surface_d and surface_k are each a positive number, or both 'saturation'.
+    """surface_d and surface_k are each a positive number, or both 'saturation'; surface_d
+    can also be 'convection'.
 
     'saturation' derives the skin from the saturated condensate layers and needs
     `surf_state = 'skin'`, which then falls back to 'fixed' while no layer has formed.
+    'convection' derives the thickness from the heat flux of the magma ocean. It needs
+    `surf_state = 'skin'`, a finite number for `surface_k`, and an atmosphere that solves
+    the balance of the skin, so not the dummy with `fixed_flux > 0`.
     """
     name = attribute.name
+    if name == 'surface_d' and value == 'convection':
+        if instance.surf_state != 'skin':
+            raise ValueError("`surface_d='convection'` requires `surf_state='skin'`")
+        _finite_positive(instance, fields(AtmosClim).surface_k, instance.surface_k)
+        if instance.module == 'dummy' and instance.dummy.fixed_flux > 0:
+            raise ValueError("`surface_d='convection'` requires `dummy.fixed_flux = 0`")
+        return
     if value == 'saturation':
         other = 'surface_k' if name == 'surface_d' else 'surface_d'
         if getattr(instance, other) != 'saturation':
@@ -96,7 +109,8 @@ def valid_surface_skin(instance, attribute, value):
             raise ValueError(f"`{name}='saturation'` requires `surf_state='skin'`")
         return
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
-        raise ValueError(f"`{name}` must be a positive number or 'saturation', got {value!r}")
+        derived = "'convection' or 'saturation'" if name == 'surface_d' else "'saturation'"
+        raise ValueError(f'`{name}` must be a positive number or {derived}, got {value!r}')
 
 
 def surf_state_to_int(surf_state: str) -> int:
@@ -116,7 +130,19 @@ def check_overlap(instance, attribute, value):
         raise ValueError('Overlap type must be one of ' + str(_overlaps))
 
 
-def _check_agni_pressure_grid(top: float, levels: int, limit: float):
+def valid_surf_level_density(instance, attribute, value):
+    """surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module."""
+    _finite_number(instance, attribute, value)
+    if not 1 <= value <= 20:
+        raise ValueError(f'`{attribute.name}` must be from 1 to 20, got {value}')
+    if value != 1 and instance.module != 'agni':
+        raise ValueError(
+            f"`{attribute.name} = {value}` needs module = 'agni'; '{instance.module}' has no "
+            'such setting. Remove it.'
+        )
+
+
+def _check_agni_pressure_grid(top: float, levels: int, limit: float, density: float = 1.0):
     """Check that the AGNI grid fits between p_top and psurf_thresh.
 
     Parameters
@@ -127,6 +153,8 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         ``num_levels``, number of layers
     limit : float
         ``agni.psurf_thresh``, lowest surface pressure of a full column [bar]
+    density : float
+        ``surf_level_density``, density of the levels at the surface relative to the top
 
     Raises
     ------
@@ -140,7 +168,8 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
         raise ValueError('AGNI needs a finite positive p_top and at least 15 levels')
     if limit <= 0:
         raise ValueError(f'AGNI needs agni.psurf_thresh above 0 bar and p_top, got {limit:g}')
-    log_top, log_gap = math.log10(top), math.log10(1.0001)
+    # A layer at the surface can be thinner than the mean one by the density.
+    log_top, log_gap = math.log10(top), density * math.log10(1.0001)
     # generate_pgrid! compresses the bottom two cells in log10(P / Pa).
     span = 10 * log_gap * (levels - 2) / (1 - 0.4 / (levels - 1))
     min_from_first_centre = (log_top + 5 + span) / 0.9999 - 5
@@ -148,14 +177,16 @@ def _check_agni_pressure_grid(top: float, levels: int, limit: float):
     minimum = max(min_from_first_centre, min_from_spacing)
     if minimum > math.log10(sys.float_info.max) - 5:
         raise ValueError(
-            'AGNI pressure grid exceeds the range in Pa. Lower p_top or num_levels.'
+            'AGNI pressure grid exceeds the range in Pa. Lower p_top, num_levels or '
+            'surf_level_density.'
         )
     if math.log10(limit) < minimum:
         raise ValueError(
             'Must set `p_top` to be less than `agni.psurf_thresh`. '
-            f'For p_top = {top:g} bar and {levels} levels, {limit:g} bar leaves too little '
-            f'room for the pressure grid. Lower p_top or set agni.psurf_thresh above '
-            f'{10**minimum:.8g} bar.'
+            f'For p_top = {top:g} bar, {levels} levels and surf_level_density = {density:g}, '
+            f'{limit:g} bar leaves too little room for the pressure grid. Lower p_top, '
+            'num_levels or surf_level_density, or set agni.psurf_thresh above '
+            f'{10**minimum * (1 + 1e-7):.8g} bar.'  # rounded up, so the check accepts it
         )
 
 
@@ -164,7 +195,12 @@ def valid_agni(instance, attribute, value):
     if instance.module != 'agni':
         return
 
-    _check_agni_pressure_grid(instance.p_top, instance.num_levels, instance.agni.psurf_thresh)
+    # attrs checks this field after `agni`, but the grid needs it here
+    density = instance.surf_level_density
+    valid_surf_level_density(instance, fields(AtmosClim).surf_level_density, density)
+    _check_agni_pressure_grid(
+        instance.p_top, instance.num_levels, instance.agni.psurf_thresh, density
+    )
 
     # ensure p_obs is greater than p_top
     if instance.p_obs is not None and instance.p_top > instance.p_obs:
@@ -183,6 +219,11 @@ def valid_agni(instance, attribute, value):
     if instance.agni.latent_heat and not instance.agni.rainout:
         raise ValueError(
             '`atmos_clim.agni`: Must set `rainout=true` if setting `latent_heat=true`'
+        )
+
+    if instance.agni.helium_table and not instance.agni.real_gas:
+        raise ValueError(
+            '`atmos_clim.agni`: Must set `real_gas=true` if setting `helium_table=true`'
         )
 
     # set spectral files?
@@ -217,6 +258,57 @@ def valid_agni(instance, attribute, value):
             raise EnvironmentError(
                 'Chemistry is enabled but environment variable `FC_DIR` is not set'
             )
+
+
+def valid_moist_convection(instance, attribute, value):
+    """AGNI combines `convection_moist = true` only with `convection = true`, `rainout = true`,
+    `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with
+    `convection_moist = true`."""
+    if instance.module != 'agni':
+        return
+    if not instance.agni.convection_moist:
+        if instance.agni.convection_kstop is not None:
+            raise ValueError(
+                '`atmos_clim.agni.convection_kstop` requires `convection_moist = true`'
+            )
+        return
+    needs = {
+        'convection = true': instance.agni.convection,
+        'rainout = true': instance.agni.rainout,
+        'latent_heat = false': not instance.agni.latent_heat,
+        'mlt_criterion = "s"': instance.agni.mlt_criterion == 's',
+    }
+    missing = [option for option, met in needs.items() if not met]
+    if missing:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist = true` requires {" and ".join(missing)}'
+        )
+
+
+def _moist_convection_valid(instance, attribute, value):
+    """`convection_moist` is true or false."""
+    if type(value) is not bool:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_moist` must be true or false, got {value!r}'
+        )
+
+
+def _kstop_valid(instance, attribute, value):
+    """`convection_kstop` is 'none' or a number from 1e-8 to 1e8 m2/s. Zero is refused."""
+    if value is None:
+        return
+    low, high = KSTOP_RANGE
+    if type(value) is float and value == 0:
+        raise ValueError(
+            '`atmos_clim.agni.convection_kstop = 0` leaves layers without any heat transport but '
+            'radiation, and some atmospheres then have no steady state. Use a weak mixing such as '
+            '0.03 m2/s, or "none" for convection that never stops.'
+        )
+    if type(value) is not float or not low <= value <= high:
+        raise ValueError(
+            f'`atmos_clim.agni.convection_kstop` must be "none" or a number from {low:g} to '
+            f'{high:g} m2/s, got {value!r}'
+        )
 
 
 @define
@@ -256,6 +348,10 @@ class Agni:
         Account for latent heat from condense/evap when solving temperature profile. Requires `rainout=true`.
     convection: bool
         Account for convective heat transport, using MLT.
+    convection_moist: bool
+        Include the heat of condensation of all gases that rain out in the convection. Requires `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`.
+    convection_kstop: float | None
+        Mixing coefficient [m2/s] in layers where heavy vapour makes warm gas denser than cold gas, so that convection stops. From 1e-8 to 1e8, and 0 is refused. With 'none' convection never stops. Requires `convection_moist = true`.
     conduction: bool
         Account for conductive heat transport, using Fourier's law. On by default,
         for a more stable temperature in the optically thin upper atmosphere.
@@ -263,6 +359,10 @@ class Agni:
         Include sensible heat flux at surface
     real_gas: bool
         Use real gas equations of state in atmosphere, where possible.
+    helium_table: bool
+        Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the
+        Van der Waals equation. Requires ``real_gas=true``, the table in ``He.nc`` and an AGNI version
+        that accepts ``helium_table`` in ``atmosphere.setup!``, as the pinned AGNI does.
     thermo_functions: bool
         Use temperature-dependent thermodynamic properties.
     psurf_thresh: float
@@ -363,9 +463,14 @@ class Agni:
     oceans: bool = field(default=True)
     latent_heat: bool = field(default=False)
     convection: bool = field(default=True)
+    convection_moist: bool = field(default=False, validator=_moist_convection_valid)
+    convection_kstop: float | int | None = field(
+        default=None, converter=[none_if_none, _number_as_float], validator=_kstop_valid
+    )
     conduction: bool = field(default=True)
     sens_heat: bool = field(default=True)
     real_gas: bool = field(default=False)
+    helium_table: bool = field(default=False)
     thermo_functions: bool = field(default=True)
     psurf_thresh: float = field(
         default=1e-4, converter=_number_as_float, validator=[_finite_nonnegative, ge(0)]
@@ -513,6 +618,8 @@ class AtmosClim:
         a stellar spectrum. None disables the cache and every run builds its own.
     num_levels: int
         Number of vertical atmosphere levels.
+    surf_level_density: float
+        Number of AGNI levels per decade of pressure at the surface, relative to the top, 1 to 20. 1 spaces the levels evenly. For a surface pressure below about 100 bar, 5.5 with `num_levels = 72` resolves the gas just above the surface.
     p_top: float
         Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the
         XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen,
@@ -525,10 +632,15 @@ class AtmosClim:
     overlap_method: str
         Gas overlap method. Choices: 'ro', 'rorr', 'ee'.
     surface_d: float | str
-        Conductive skin thickness [m], or 'saturation' (together with `surface_k`)
-        to use the total thickness of the saturated condensate layers, such as
-        graphite, that float on the surface. 'saturation' needs `surf_state='skin'`;
-        while the layers are negligible the surface is fixed (T_surf = T_magma).
+        Conductive skin thickness [m], or 'convection' to derive it at each step from the
+        heat flux of the convecting magma ocean, the melt viscosity
+        (`interior_energetics.melt_viscosity`) and `surface_convection_coefficient`, or
+        'saturation' (together with `surface_k`) to use the total thickness of the
+        saturated condensate layers, such as graphite, that float on the surface.
+        'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface
+        is fixed (T_surf = T_magma) while the layers are negligible.
+    surface_convection_coefficient: float
+        Coefficient C [1] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015].
     surface_k: float | str
         Conductive skin thermal conductivity [W m-1 K-1], or 'saturation' to combine
         the conductivities of the stacked condensate layers in series,
@@ -561,7 +673,7 @@ class AtmosClim:
 
     module: str = field(default='agni', validator=in_(('dummy', 'agni', 'janus')))
 
-    agni: Agni = field(factory=Agni, validator=valid_agni)
+    agni: Agni = field(factory=Agni, validator=(valid_agni, valid_moist_convection))
     janus: Janus = field(factory=Janus, validator=valid_janus)
     dummy: Dummy = field(factory=Dummy)
 
@@ -570,6 +682,9 @@ class AtmosClim:
     spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
+    surf_level_density: float = field(
+        default=1.0, converter=_number_as_float, validator=valid_surf_level_density
+    )
     p_top: float = field(default=1e-10, validator=gt(0))
     p_obs: Union[float, Literal['none']] = field(
         default=20e-3, validator=valid_p_obs, converter=none_if_none
@@ -579,6 +694,9 @@ class AtmosClim:
     # Radiative and surface properties
     surf_state: str = field(default='skin', validator=(in_(('mixed_layer', 'fixed', 'skin')),))
     surface_d = field(default=0.01, validator=valid_surface_skin)
+    surface_convection_coefficient: float = field(
+        default=0.089, validator=(_finite_number, ge(0.05), le(0.2))
+    )
     surface_k = field(default=2.0, validator=valid_surface_skin)
     aerosols_enabled: bool = field(default=False, validator=valid_aerosols_enabled)
     cloud_enabled: bool = field(default=False, validator=warn_if_dummy)
@@ -615,6 +733,7 @@ DOC_GROUPS = {
                 'spectral_bands',
                 'spectral_cache',
                 'num_levels',
+                'surf_level_density',
                 'p_top',
                 'p_obs',
                 'overlap_method',
@@ -633,7 +752,11 @@ DOC_GROUPS = {
                 'surf_greyalbedo',
             ),
         ),
-        ('Surface boundary condition', None, ('surf_state', 'surface_d', 'surface_k')),
+        (
+            'Surface boundary condition',
+            None,
+            ('surf_state', 'surface_d', 'surface_k', 'surface_convection_coefficient'),
+        ),
         ('Solver limits', None, ('tmp_minimum',)),
     ),
     'Agni': (
@@ -643,12 +766,15 @@ DOC_GROUPS = {
             (
                 'solve_energy',
                 'convection',
+                'convection_moist',
+                'convection_kstop',
                 'conduction',
                 'sens_heat',
                 'rainout',
                 'oceans',
                 'latent_heat',
                 'real_gas',
+                'helium_table',
                 'thermo_functions',
                 'chemistry',
                 'mlt_criterion',

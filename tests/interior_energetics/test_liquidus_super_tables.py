@@ -1391,7 +1391,9 @@ def test_proteus_start_clears_the_superliquidus_caches(monkeypatch, tmp_path):
     # makes the run use its output folder, so no temporary folder is made.
     runner = object.__new__(Proteus)
     runner.config = SimpleNamespace(
-        interior_energetics=SimpleNamespace(module='aragog'),
+        interior_energetics=SimpleNamespace(
+            module='aragog', aragog=SimpleNamespace(phase_boundary_max_step_yr=100.0)
+        ),
         params=SimpleNamespace(out=SimpleNamespace(logging='DEBUG')),
     )
     runner.directories = {'output': str(tmp_path)}

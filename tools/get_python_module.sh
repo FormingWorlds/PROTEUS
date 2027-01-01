@@ -1,7 +1,7 @@
 #!/bin/bash
-# Usage: get_python_module.sh <RepoName> [--force]. Clones FormingWorlds/<RepoName> into ./<RepoName>/
-# at the release tag of its fwl-<lowercase name> floor and installs it editable; an existing folder is
-# installed as it is. --force replaces it; PROTEUS_MODULE_GIT_BASE sets the URL prefix.
+# Usage: get_python_module.sh <RepoName> [--force]. Clones FormingWorlds/<RepoName> into ./<RepoName>/ on the
+# branch named like the PROTEUS feature branch, else at the release tag of its floor, and installs it editable;
+# an existing folder is installed as it is. --force replaces it; PROTEUS_MODULE_GIT_BASE sets the URL prefix.
 
 set -euo pipefail
 
@@ -34,11 +34,12 @@ if [ -z "$dist" ] || [ "$names" -ne 1 ]; then
 fi
 
 echo "Set up $repo..."
+get_pairs_branch=true
 workpath="$proteus_root/$repo"
 
 install_existing_clone "$dist" "$workpath" "get_python_module.sh $repo"
 
-# The new clone replaces the checkout only once it is at the release tag.
+# The new clone replaces the checkout only once it is on its branch or release tag.
 tmp_clone="$workpath.tmp.$$"
 rm -rf "$tmp_clone"
 trap 'rm -rf "$tmp_clone"' EXIT
@@ -55,7 +56,7 @@ uri="${base}FormingWorlds/$repo.git"
 echo "Cloning $uri -> $tmp_clone"
 git clone "$uri" "$tmp_clone" ||
     { echo "ERROR: git clone failed$(unchanged_note "$workpath")" >&2; exit 1; }
-checkout_floor_tag "$dist" "$tmp_clone"
+checkout_paired_or_floor "$dist" "$tmp_clone" "$repo"
 
 swap_in_checkout "$tmp_clone" "$workpath" || exit 1
 trap - EXIT

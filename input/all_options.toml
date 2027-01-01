@@ -50,7 +50,7 @@ config_version = "3.4"
         initial               = 3e1          # initial step size [yr]
         maximum_rel           = 1.0          # time-fraction allowance added to the maximum step; 0 disables
         impact_maximum        = 0.0          # max dt [yr] for the step landing on a scheduled giant impact; 0 = disabled
-        starspec              = 1e8          # recalculate stellar spectrum interval [yr]
+        starspec              = 1e8          # a new stellar spectrum at the first step after this interval [yr]
         starinst              = 1e2          # recalculate instellation interval [yr]
         method                = "adaptive"   # proportional | adaptive | maximum
         propconst             = 52.0         # proportionality constant (proportional method)
@@ -230,9 +230,10 @@ config_version = "3.4"
         star_name             = "none"       # named star for solar/muscles (e.g. "sun", "trappist-1")
         star_path             = "none"       # custom spectrum file; overrides spectrum_source
 
-        # PHOENIX synthetic spectra (only used when spectrum_source = "phoenix")
+        # PHOENIX composition (every spectrum_source; sets the change with age)
         phoenix_FeH           = 0.0          # metallicity [Fe/H]; 0.0 = solar
         phoenix_alpha         = 0.0          # alpha enhancement [alpha/Fe]; 0.0 = solar
+        # Star of the spectrum of today (only used when spectrum_source = "phoenix")
         phoenix_radius        = "none"       # stellar radius [R_sun]; none = from MORS tracks
         phoenix_log_g         = "none"       # surface gravity [log10 cgs]; none = from MORS tracks
         phoenix_Teff          = "none"       # effective temperature [K]; none = from MORS tracks
@@ -383,9 +384,13 @@ config_version = "3.4"
         # Equation of state
         core_eos              = "PALEOS:iron"    # "<source>:<material>"
         mantle_eos            = "PALEOS:MgSiO3"  # "<source>:<material>"
-        ice_layer_eos         = "none"       # "none" = 2-layer model (core + mantle)
+        ice_layer_eos         = "none"       # only "none": a run with an ice layer is refused
         mushy_zone_factor     = 0.8          # solidus/liquidus ratio [0.7-1.0] (PALEOS only)
-        mantle_mass_fraction  = 0            # 0 = auto (1 - core_frac) for 2-layer models
+        brg_entropy           = "debye893"   # bridgmanite entropy: debye893 | paleos (as in the PALEOS files)
+        melt_heat             = "paleos"     # heat of the MgSiO3 melt: paleos (as in the files) | twostate (2-phase mantle_eos)
+        liquidus_curve        = "flat"       # liquidus of the P-S tables: flat (smooth, not falling with P) | exact
+        mantle_melting_curve  = "paleos"     # MgSiO3 liquidus: paleos (published) | equilibrium (equal Gibbs energies of the tables)
+        mantle_mass_fraction  = 0            # keep 0: the mantle is all rock above the core
 
         # Grid
         num_levels            = 150          # radial grid levels (full interior)
@@ -428,6 +433,10 @@ config_version = "3.4"
         # production outgassing chemistry; see the interior_struct docs).
         dry_mantle            = true         # false enables wet-mantle volatile mixing
 
+        # Mantle pressure between two structure solves, with Aragog. "follow" adds the
+        # change of the surface pressure since the last solve to every mantle pressure.
+        gas_pressure          = "last_solve" # last_solve | follow
+
         # P-S entropy lookup table resolution (derived from PALEOS EOS at
         # runtime, cached). These tables size the inputs consumed by the
         # interior energetics solvers (Aragog/SPIDER), not Zalmoxis itself.
@@ -451,6 +460,7 @@ config_version = "3.4"
     atol                      = 1.0e-10      # absolute ODE solver tolerance
     flux_guess                = -1           # initial F_atm guess [W/m2]; <0 = sigma*T_magma^4
     surface_bc_mode           = "flux"       # flux (F_atm from the atmosphere) | grey_body (native BC)
+    surface_flux_law          = "held"       # held (F_atm over the whole step) | follow (F_atm moves with T_magma inside the step; Aragog and AGNI only)
 
     # Constant-properties mode: bypass EOS tables, use analytical T(S) = T_ref * exp((S - S_ref) / Cp)
     const_properties          = false
@@ -508,7 +518,8 @@ config_version = "3.4"
     adiabatic_bulk_modulus    = 260.0e9            # adiabatic bulk modulus [Pa]
 
     # Phase material properties
-    melt_log10visc            = 2.0          # log10 molten-silicate viscosity [Pa s]
+    melt_viscosity            = "constant"   # "constant" (melt_log10visc) | "mgsio3" (law in temperature and pressure)
+    melt_log10visc            = 2.0          # log10 molten-silicate viscosity [Pa s], with "constant"
     solid_log10visc           = 22.0         # log10 solid-silicate viscosity [Pa s]
     melt_cond                 = 4.0          # molten-silicate thermal conductivity [W/m/K]
     solid_cond                = 4.0          # solid-silicate thermal conductivity [W/m/K]
@@ -536,7 +547,9 @@ config_version = "3.4"
         phase_smoothing               = "tanh"   # phase-boundary smoothing: tanh | cubic_hermite
         separation_viscosity          = "mixture" # gravitational-separation drag viscosity: melt (SPIDER parity) | mixture (keeps the CMB temperature from collapsing in coupled caps-off runs)
         separation_buoyancy           = "mixture" # buoyancy of the separation velocity: mixture (McKenzie 1984) | solid (Abe 1995, SPIDER parity)
-        allow_resume_law_change       = false     # let a resume change a law that the run's init_coupler.toml records, such as the 2 separation laws above
+        separation_subcell            = false    # melt fractions of the separation flux at a cell face: false = means of the 2 cells | true = profile inside the cells, with the height of a freezing front
+        separation_heat               = "phase"   # heat that moving melt carries: phase (of the phase change at the local melt fraction) | interval (of the whole melting interval, SPIDER parity)
+        allow_resume_law_change       = false     # let a resume change a law that the run's init_coupler.toml records, such as the 3 separation laws above
         core_bc                       = "energy_balance"  # CMB condition: energy_balance | quasi_steady | gradient | bower2018 | core_module
         tolerance_struct              = 100      # absolute mass tolerance [kg] for the radius secant solver
         scalar_gravity_override       = false    # replace the mesh gravity column with a uniform surface scalar
@@ -546,14 +559,25 @@ config_version = "3.4"
 
         # Band [J/kg/K] near a solidus/liquidus that arms the phase-boundary step control; a lower
         # value can under-resolve a crossing, a value far above the default puts every call under
-        # it (1 yr steps with "fixed", which can stall a run; 1 to 100 yr segments with "rate").
+        # it. The fixed policy then limits every step to 1 yr, which can stall a run.
         phase_boundary_entropy_margin = 200.0    # phase-boundary max_step band [J/kg/K]
         phase_boundary_cap            = "rate"     # phase-boundary max_step policy: "rate" (default) | "fixed"
+        phase_boundary_max_step_yr    = 100.0      # longest step for "rate" with melt present [yr], 100 to 10000
+        cmb_transition_levels         = 32       # rows while the lowest mantle cell freezes, one per 1/n of its melting interval; 2 to 200, or 0 for none
         rheology.enabled              = false    # temperature- and pressure-dependent solid viscosity; Aragog only
+        rheology.activation_energy    = "none"   # diffusion creep [J/mol], positive or "none" for the solidus law
+        rheology.activation_volume    = 0.0      # volume at zero pressure [m^3/mol], non-negative
+        rheology.activation_volume_decay_pressure = inf  # decay scale [Pa] for the integral of V(P), inf keeps V constant
         rheology.mlt_bottom_slope     = 1.0      # viscous mixing length above the CMB, l = slope (r - r_cmb); in (0, 1]
+        # solid viscosity 10^solid_log10visc * exp(g (T_sol(P)/T - t_sol_0/arrhenius_t_ref)); all 3 values need rheology.enabled
+        rheology.g_homologous         = 25.0     # slope g of the viscosity law [1]
+        rheology.t_sol_0              = 1400.0   # solidus of the reference state [K]
+        rheology.arrhenius_t_ref      = 1600.0   # temperature [K] with viscosity 10^solid_log10visc where the solidus is t_sol_0; equal to t_sol_0: viscosity at the local solidus
+        rheology.s_top_inf            = 0.22     # end value of the slope below the surface under a stiff lid; in (0, 1]
+        rheology.c_theta              = 0.15     # decay of that slope from 1 with the temperature drop below the surface; >= 0, 0 keeps it at 1
         lid_mush_base                 = false    # sub-grid lid with its base at the solidus; needs rheology.enabled and the skin surface of AGNI or the dummy (not fixed_flux), not with prevent_warming
         lid_delta_on                  = "none"   # lid onset thickness [m]; none = solid_cond * surface_d / surface_k (0.02 m for the default skin)
-        top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma, T_surf, and Phi_global unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain
+        top_cell_dt_limit             = false    # bound dt by tau_drain (down to dt.minimum * escape.step_dt_floor_frac) and keep T_magma unclipped by tmagma_atol/tmagma_rtol when tau_drain is finite and the step does not exceed tau_drain
         top_cell_dt_rel_dT            = 0.08     # relative surface-temperature change allowance in the mushy regime (phi_s[-1] >= 0.40); in (0, 0.15]
         top_cell_dt_rel_dT_solid      = 0.08     # relative surface-temperature change allowance at a fully solid top cell (phi_s[-1] = 0); in (0, top_cell_dt_rel_dT]
 
@@ -577,7 +601,9 @@ config_version = "3.4"
             c_light                = 0.0       # light-element mass fraction of the outer core
             q_radio                = 0.0       # core radiogenic power [W], constant over a run
             stratification         = false     # experimental: resolve the outer core as a shell in which a stable layer forms when the CMB heat flow is subadiabatic
-            k_core                 = 130.0     # core thermal conductivity [W m-1 K-1] for conduction in the shell and the entropy and dynamo diagnostics
+            k_core                 = 130.0     # core thermal conductivity [W m-1 K-1] for conduction in the shell and in the solid iron layer (solid_creep), and for the entropy and dynamo diagnostics
+            solid_creep            = "none"    # heat law of iron that is frozen at the CMB: none (no limit in the iron) | nishihara2023 (dislocation creep) | constant (solid_viscosity)
+            solid_viscosity        = "none"    # viscosity of the solid iron [Pa s] for solid_creep = "constant", else "none"
             layer_base_fraction    = 0.4       # shell base as a fraction of the CMB radius, in (0, 1)
             layer_k_mix            = 1.0e7     # eddy diffusivity of shell mixing [m2 s-1]
             layer_g_mix            = 1.0e-3    # reference superadiabatic gradient of shell mixing, fraction of the CMB adiabatic gradient
@@ -645,6 +671,7 @@ config_version = "3.4"
     solver_rtol               = 1e-4         # relative mass/equilibrium tolerance
     solver_atol               = 1e-6         # absolute mass/equilibrium tolerance
     prevent_desaturation      = false        # true: condensates never re-vapourise, so a condensed layer only grows (its activity can still fall below 1); holds nothing unless atmodeller forms condensates (include_condensates)
+    spherical_mass            = true         # true: gas mass per surface pressure of the hydrostatic shell of the last AGNI column; false: of a flat layer
 
     # Solid-phase volatile trapping during mantle crystallisation
     trap_mode                 = "none"       # none | front | layers (needs interior_energetics.module = "aragog")
@@ -690,6 +717,8 @@ config_version = "3.4"
 
         # Solver
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
+        solubility_H2         = "none"       # H2 in the melt: none | basalt_chaudhari25 | basalt_gilmore26
+        melt_oxygen           = "sulfide_nitride"  # O set free by S and N in the melt: none | sulfide | sulfide_nitride
         nguess                = 1000         # initial guesses, retried once at 10 times the limit on exhaustion
         nsolve                = 3000         # max function evaluations per fsolve call
         p_guess_max           = 1e5          # upper bound [bar] for each random partial pressure guess
@@ -752,6 +781,7 @@ config_version = "3.4"
     spectral_bands            = "64"         # wavenumber bands in k-table
     spectral_cache            = "none"       # reuse prepared spectral files across runs with the same star; none = off
     num_levels                = 50           # vertical atmosphere levels (min 15)
+    surf_level_density        = 1.0          # levels per decade at the surface relative to the top, 1 to 20 (AGNI)
     p_top                     = 1.0e-10      # top-of-atmosphere pressure [bar]
     p_obs                     = "none"       # observation pressure level [bar] (transit radius)
     overlap_method            = "ee"         # gas overlap: ro | rorr | ee (equivalent extinction)
@@ -767,8 +797,9 @@ config_version = "3.4"
 
     # Surface boundary condition
     surf_state                = "skin"       # energy balance: mixed_layer | fixed | skin
-    surface_d                 = 0.01         # conductive skin thickness [m]
-    surface_k                 = 2.0          # conductive skin conductivity [W/m/K]
+    surface_d                 = 0.01         # conductive skin thickness [m], or "convection" | "saturation"
+    surface_k                 = 2.0          # conductive skin conductivity [W/m/K], or "saturation"
+    surface_convection_coefficient = 0.089   # heat flux coefficient [1] (surface_d = "convection")
 
     # Solver limits (agni, janus only)
     tmp_minimum               = 0.5          # temperature floor [K]
@@ -777,6 +808,8 @@ config_version = "3.4"
         # Physics switches
         solve_energy          = true         # iterative energy-conserving T(p) profile
         convection            = true         # convective adjustment (MLT)
+        convection_moist      = false        # include the heat of condensation in convection
+        convection_kstop      = "none"       # mixing where heavy vapour stops convection [m2/s]; none = it never stops
         conduction            = true         # conductive heat transport (Fourier)
         sens_heat             = true         # sensible heat flux at surface
         rainout               = true         # volatile condensation and evaporation
@@ -787,6 +820,7 @@ config_version = "3.4"
         grey_opacity_lw       = 10.0         # grey longwave opacity [m2/kg] (spectral_file = "greygas")
         grey_opacity_sw       = 1e-4         # grey shortwave opacity [m2/kg] (spectral_file = "greygas")
         real_gas              = false        # real-gas EOS where available
+        helium_table          = false        # needs real_gas, the table in He.nc and AGNI support for helium_table
         chemistry             = "none"       # atmospheric chemistry: none | eq (FastChem)
         mlt_criterion         = "s"          # convection criterion: s (Schwarzschild) | l (Ledoux)
 

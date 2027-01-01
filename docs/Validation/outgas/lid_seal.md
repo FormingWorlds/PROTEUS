@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-The tutorial cases here use rows of the [tutorial](../../Tutorials/lid_seal.md) runs, stored in `tests/data/lid_seal/`. Only the check of the spread over 6 starts uses older runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
-
 This page checks the lid seal (`proteus.outgas.lid_seal`). It is the part of the model that holds the volatiles dissolved in the magma ocean once a crust closes over it. While the seal holds, the volatiles reach the atmosphere only by a slow leak. The leak stops at a floor: the mass that the melt holds in equilibrium with the atmosphere; with front trapping the floor also counts the solid formed since closure, as trapping buries it. [Volatiles held under a closed crust](../../Explanations/lid_seal.md) explains the model.
+
+The tutorial cases read rows of the runs of the [lid seal tutorial](../../Tutorials/lid_seal.md), stored in `tests/data/lid_seal/`.
 
 Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the atmosphere gets the held volatiles too early, too late or in the wrong amount, or more than the melt would release, and the mass of an element is not conserved.
 
@@ -23,20 +23,20 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/outgas/test_lid_seal_smoke.py::test_equilibrium_fractions_are_the_dissolved_fractions_of_a_solved_row` | Real CALLIOPE solve | The floor fractions against the dissolved fractions of solved rows. | 2026-12-28 |
+| `tests/outgas/test_lid_seal_smoke.py::test_equilibrium_fractions_are_the_dissolved_fractions_of_a_solved_row` | Real CALLIOPE solve | The floor fractions against the dissolved fractions of solved rows. | 2026-11-11 |
 | `tests/outgas/test_lid_seal.py::test_relaxation_matches_the_exponential_and_not_the_step_length` | Analytical solution of $dM/dt = -(M - M_\mathrm{eq})/\tau$ | The held mass at a constant floor against the exponential, for steps of 1, 10 and 100 kyr. | 2026-11-11 |
 | `tests/outgas/test_lid_seal.py::test_volcanic_rate_closes_the_mass_balance_of_the_sealed_reservoir` | Schaefer & Sasselov (2015)[^cite-schaefer2015], Eq. 14 and Eq. 17; mass balance | The volcanic rate against its closed form over the global melt fraction. | 2026-11-12 |
-| `tests/outgas/test_lid_seal_convergence.py::test_leak_step_converges_to_the_continuous_law` | Radau integration of the continuous law | The end state of 120 and 480 steps against the reference, for $\tau$ from 100 yr to 10 Myr. | 2026-12-26 |
-| `tests/outgas/test_lid_seal.py::test_leak_relaxes_toward_the_floor_of_the_end_state` | Exact step at the floor of the end state | Held water and CO$_2$ after one step, with and without volcanism. | 2026-12-28 |
-| `tests/outgas/test_lid_seal.py::test_with_front_trapping_the_floor_leaves_out_the_crystals_formed_before_closure` | Mass balance on the solid formed since closure | The floor under front trapping, with the solid formed since closure and after a remelt past closure. | 2026-12-28 |
+| `tests/outgas/test_lid_seal_convergence.py::test_leak_step_converges_to_the_continuous_law` | Radau integration of the continuous law | The end state of 120 and 480 steps against the reference, for $\tau$ from 100 yr to 10 Myr. | 2026-12-28 |
+| `tests/outgas/test_lid_seal.py::test_leak_relaxes_toward_the_floor_of_the_end_state` | Exact step at the floor of the end state | Held water and CO$_2$ after one step, with and without volcanism. | 2026-11-12 |
+| `tests/outgas/test_lid_seal.py::test_with_front_trapping_the_floor_leaves_out_the_crystals_formed_before_closure` | Mass balance on the solid formed since closure | The floor under front trapping, with the solid formed since closure and after a remelt past closure. | 2026-11-12 |
 | `tests/outgas/test_lid_seal.py::test_a_front_trapping_floor_counts_what_the_open_scheme_buries_over_the_same_steps` | Burial of the open front scheme (`trapped_mass`, Sim et al. (2024)[^cite-sim2024], Eq. 6) | The floor reservoir over held steps at a trapped melt fraction that changes per step. | 2026-11-12 |
 | `tests/outgas/test_lid_seal.py::test_a_held_remelt_returns_the_youngest_crystals_with_their_trapped_melt` | Hand sums over the layers, youngest first | The crystals and trapped melt left after a held remelt. | 2026-11-12 |
 | `tests/outgas/test_lid_seal.py::test_a_sealed_front_row_below_its_closing_melt_fraction_needs_its_crystals` | Definition of the crystal columns | The resume refusal of a sealed row without crystals, and its edges. | 2026-11-12 |
-| `tests/outgas/test_lid_seal.py::test_a_short_tau_gives_the_equilibrium_partition` | Gas-melt equilibrium, solved independently | The end state of a step with $\tau$ = $10^{-3}\,\Delta t$. | 2026-12-28 |
+| `tests/outgas/test_lid_seal.py::test_a_short_tau_gives_the_equilibrium_partition` | Gas-melt equilibrium, solved independently | The end state of a step with $\tau$ = $10^{-3}\,\Delta t$. | 2026-11-12 |
 | `tests/outgas/test_lid_seal.py::test_finite_tau_lies_between_the_frozen_and_the_open_atmosphere` | Open equilibrium and held state, solved in the test | Atmospheric water over a falling melt fraction. | 2026-11-11 |
 | `tests/outgas/test_lid_seal_tutorial.py::test_the_closing_row_of_the_tutorial_sits_on_its_floor` | Dissolved masses of the closing solve | The closing row and first held steps of the stored tutorial run. | 2026-12-28 |
-| `tests/outgas/test_lid_seal_tutorial.py::test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run` | Stored tutorial runs with and without the seal | The held span of the tutorial run replayed through the code, against the run, its floor and the 2 limits. | 2026-12-28 |
-| `tests/outgas/test_lid_seal_tutorial.py::test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts` | Stored PALEOS v1 data | Spread over 6 pairs on the same mesh. This check reads the CSV only. | 2026-12-19 |
+| `tests/outgas/test_lid_seal_tutorial.py::test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run` | Stored tutorial runs with and without the seal | The held span of the tutorial run replayed through the code, against the run, its floor and the 2 other runs. | 2026-12-28 |
+| `tests/outgas/test_lid_seal_tutorial.py::test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts` | Stored tutorial runs | Spread over 6 pairs on the same mesh. This check reads the CSV only. | 2026-12-28 |
 
 ## The floor uses the dissolved fractions of the chemistry solve
 
@@ -126,11 +126,11 @@ This case has no plot: it checks one step against an identity.
 
 **Why this check exists.** Within a step the floor moves, because the melt fraction falls and because the leak fills the atmosphere, but the step takes the floor of its end state. The result is then first order in the step length. This check measures how large that error is, and that it falls with the step as a first-order method must.
 
-**What it tests.** Held water, CO$_2$ and N$_2$ start at the melt equilibrium of a closing state, with escape off. The global melt fraction falls linearly from 0.19 to 0.135 over 43 kyr, a part of the range from 0.212 to 0.041 that the [tutorial](../../Tutorials/lid_seal.md) freezes through under its seal in 114 kyr. The leak step runs this path in 120 and in 480 equal steps, for $\tau$ from 100 yr to 10 Myr. Each atmospheric and held mass at the end is compared with the reference, as a fraction of the inventory of its species: the held mass plus the atmospheric mass. That error must be below $10^{-4}$. Where the step is short against the leak ($\lambda \Delta t < 0.1$), 4 times more steps must cut the largest error by at least 3.5 times.
+**What it tests.** Held water, CO$_2$ and N$_2$ start at the melt equilibrium of a closing state, with escape off. The global melt fraction falls linearly from 0.19 to 0.135 over 43 kyr. This path is made for the test; in the [tutorial](../../Tutorials/lid_seal.md) the melt fraction falls faster, from 0.216 to 0.097 in the first 43 kyr after closure. The leak step runs this path in 120 and in 480 equal steps, for $\tau$ from 100 yr to 10 Myr. Each atmospheric and held mass at the end is compared with the reference, as a fraction of the inventory of its species: the held mass plus the atmospheric mass. That error must be below $10^{-4}$. Where the step is short against the leak ($\lambda \Delta t < 0.1$), 4 times more steps must cut the largest error by at least 3.5 times.
 
 **How we know the right answer.** A stiff ODE solver (Radau, relative tolerance $10^{-11}$) integrates the same law in continuous time. The test writes the solubility laws out itself, without the CALLIOPE classes.
 
-**Why it matters.** The adaptive step of a PROTEUS run changes from step to step; in the held part of the tutorial run it is 77 to 356 yr, not longer than the steps of the 120-step path (358 yr). The error of the step must stay small against the gas each species holds.
+**Why it matters.** The adaptive step of a PROTEUS run changes from step to step; in the held part of the tutorial run it is 14 to 348 yr, shorter than the 358 yr steps of this test. The error of the step must stay small against the gas each species holds.
 
 This case has no plot; the table gives its result. Each error is the largest over the 6 masses, as a fraction of the inventory of its species, except the last column. The error cut is the error of 120 steps over that of 480 steps; 4 is the first-order value.
 
@@ -252,9 +252,9 @@ This case has no plot: it checks one end state.
 
 **How we know the right answer.** The open state is the equilibrium on the melt alone, which is also the floor without trapping; a finite $\tau$ lags behind it. The test computes the open state with its own root find.
 
-**Why it matters.** This is the simple limit of a full run, and the band holds for this one-species state only: in a full run the held gas keeps its species and the open run does not, and the case with $\tau$ = 100 yr in the [comparison of the tutorial atmospheres](#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run) ends with more water in the atmosphere than the open run.
+**Why it matters.** This is the simple limit of a full run, and the band holds for this one-species state only: in a full run the held gas keeps its species and the open run does not, and the tutorial case below shows a run whose seal leaves more water in the atmosphere than the open run.
 
-This case has no plot: the [comparison of the tutorial atmospheres](#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run) shows the band on a full run.
+The [tutorial comparison](#the-tutorial-atmosphere-lies-above-the-held-run-and-the-open-run) shows how the atmosphere can exceed that band in a coupled run.
 
 ??? info "Test details"
     - Reference: the open equilibrium on the melt alone and the held state, both solved in the test.
@@ -266,7 +266,7 @@ This case has no plot: the [comparison of the tutorial atmospheres](#the-tutoria
 
 **Why this check exists.** Without trapping the floor has the reservoir of the chemistry solve, the melt. At closure each held species is the dissolved mass of the closing solve, so it must equal its floor. A floor on another reservoir would hold the gas back or let it leak at closure.
 
-**What it tests.** The test takes the closing row of the tutorial run, stored in `tests/data/lid_seal/tutorial_closing_rows.csv`. The floor of water, CO$_2$, CO and CH$_4$ at that row must equal the held mass to a relative $10^{-15}$. The test then replays the next 13 rows with escape off; all 4 species must leak from the first held step.
+**What it tests.** The test takes the closing row of the tutorial run, stored in `tests/data/lid_seal/tutorial_closing_rows.csv`. The floor of water, CO$_2$, CO and CH$_4$ at that row must equal the held mass to a relative $10^{-15}$. The test then replays the next 13 rows with escape off; all 4 species must leak from the first held step, as they do in the stored run.
 
 **How we know the right answer.** The floor $X_\mathrm{eq} \Phi M_\mathrm{mantle}$ and the dissolved mass of the closing solve use the same solubility law at the same partial pressures and the same melt mass. When $\Phi$ falls, the floor falls below the held mass.
 
@@ -276,34 +276,34 @@ This case has no plot: it checks the floor at closure and the row of the first l
 
 ??? info "Test details"
     - Reference: the dissolved masses of the closing solve, from stored rows of the tutorial run.
-    - Tolerance: relative $10^{-15}$ at closure; exact row numbers of the first leak.
+    - Tolerance: relative $10^{-15}$ at closure; exact row numbers of the closing row (683) and of the first leak (684).
     - Test id: `tests/outgas/test_lid_seal_tutorial.py::test_the_closing_row_of_the_tutorial_sits_on_its_floor`
     - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`
 
-## The tutorial atmosphere lies between the held run and the open run
+## The tutorial atmosphere lies above the held run and the open run
 
 **Why this check exists.** The leak law must keep the floor on every row of a full PROTEUS run, with escape, all species and the adaptive step. A run that leaks past the floor, or code that no longer gives the numbers of that run, fails this check.
 
-**What it tests.** The 3 stored runs are the tutorial with the seal and $\tau$ = 100 kyr, with the seal and $\tau$ infinite, and without the seal. Rows of these runs are stored in `tests/data/lid_seal/`. The test replays the held span of the run with $\tau$ = 100 kyr from its closing row through the escape and leak code, with the stored escape and melt fraction of each step. The replay must give the held water, its floor `H2O_kg_eq` and the atmospheric water of the run on every row; it compares water only, so the IW offset, which the water law does not take, is checked by `tests/outgas/test_lid_seal.py::test_the_floor_takes_the_closing_iw_offset_and_the_surface_pressure`, and the closing temperature of the CO$_2$ law by `tests/outgas/test_lid_seal.py::test_leak_relaxes_toward_the_floor_of_the_end_state`. On every held row where the held water fell, it must end at or above its floor. From the closing row on, the atmospheric water must lie at or above the run with $\tau$ infinite, and at the end at 10 times it or more. It must lie below the open run on every held step and end 0.82 % below it. The same path with $\tau$ = 100 yr must stay within 0.2 % of the open run, cross it once and end 0.19 % above it. These values pin this run only.
+**What it tests.** The 3 stored runs are the planet of the tutorial with the seal and $\tau$ = 100 kyr, with the seal and $\tau$ infinite, and without the seal. Rows of these runs are stored in `tests/data/lid_seal/`. The test replays the held span of the run with $\tau$ = 100 kyr from its closing row through the escape and leak code, with the stored escape and melt fraction of each step. The replay must give the held water, its floor `H2O_kg_eq` and the atmospheric water of the run on every row; it compares water only, so the IW offset, which the water law does not take, is checked by `tests/outgas/test_lid_seal.py::test_the_floor_takes_the_closing_iw_offset_and_the_surface_pressure`, and the closing temperature of the CO$_2$ law by `tests/outgas/test_lid_seal.py::test_leak_relaxes_toward_the_floor_of_the_end_state`. On every held row where the held water fell, it must end at or above its floor. From the closing row on, the atmospheric water must lie at or above the run with $\tau$ infinite, and at the end above 10 times it. It must equal the open run up to the closing row, lie above it on every later row, and end 2 to 4 % above it; this order pins this run only. The test replays the same path once more with $\tau$ = 100 yr. There the held water must stay at or above its floor on every row. Its largest lag must be a relative $1.62 \times 10^{-6}$, within 5 % (half of this $\tau$ gives $4.1 \times 10^{-7}$). The atmospheric water must lie above the open run on every row after closure and end 4.27 % above it.
 
-**How we know the right answer.** The stored run is the reference for the replay. The floor check follows from the law. The run with $\tau$ infinite leaks nothing, so a run that leaks lies at or above it. The open run is no bound: the held gas keeps the species of the closing row and the open run does not. With $\tau$ = 100 yr the held water stays within $10^{-5}$ of its floor and the atmosphere stays close to the open run. With $\tau$ = 100 kyr the held water ends 0.46 % above its floor. On this path the longer leak time is enough to turn the difference from 0.19 % above to 0.82 % below the open run.
+**How we know the right answer.** The stored run is the reference for the replay. The floor check follows from the law. The run with $\tau$ infinite leaks nothing, so a run that leaks lies at or above it. Before closure the seal does nothing, so the 2 runs are the same to the last digit. After it the open run is no bound; the run with the seal ends 3.51 % above it. A leak that is short against the step puts the held water on its floor, which gives the check with $\tau$ = 100 yr.
 
-A separate check gives the spread over 6 older pairs of runs with PALEOS v1, on a mesh with a 3000 m cell at the core boundary. It includes 5 starts with changes of about $2.5 \times 10^{-9}$ K or less in the initial superheat. In each of the 6 pairs in `tests/data/lid_seal/tutorial_ensemble.csv`, the atmosphere holds 1.730 % more water at 140 kyr with the seal than without it; the sign is opposite to that of the tutorial runs above, which use PALEOS v2 and other solubility laws. Across the starts the closure times span 2.5 yr. The range in atmospheric water as a fraction of the mean is 0.00072 % with the seal and 0.00096 % without it.
+A separate check reads only the stored end values of 6 pairs of runs. Its spread applies only to the mesh with a 3000 m cell at the core boundary. It includes 5 starts with changes of about $2.5 \times 10^{-9}$ K or less in the initial superheat. In each of the 6 pairs in `tests/data/lid_seal/tutorial_ensemble.csv`, the atmosphere holds 3.51 % more water at the end with the seal than without it. Across the starts the closure times span 0.015 yr. The range in atmospheric water as a fraction of the mean is 0.00055 % with the seal and 0.00052 % without it.
 
-**Known limit.** The held gas keeps its species, while the open run solves the equilibrium again at each step with the oxygen that remains. The stored water columns cannot test how the gas composition changes ([Limits of the leak](../../Explanations/lid_seal.md#limits-of-the-leak)).
+**Known limit.** The held gas keeps its species, while the open run takes oxygen from the redox buffer of the melt as the magma cools. At the end the atmosphere of the run with the seal has 1.76 times the CO and 0.86 times the CO$_2$ of the open run; the replay compares water only and does not test this difference ([Limits of the leak](../../Explanations/lid_seal.md#limits-of-the-leak)).
 
 **Why it matters.** The stored runs show how much water this planet releases through a closed crust.
 
 ![Water in the atmosphere of the 3 tutorial runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water.svg#only-light){ width="80%" }
 ![Water in the atmosphere of the 3 tutorial runs against time, and the distance of the held water to its floor](../../assets/validation/outgas_lid_seal_tutorial_water_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The upper panel shows the water in the atmosphere, in units of $10^{15}$ kg, against time in kyr for the open run, the seal with $\tau$ = 100 kyr, and the seal with $\tau$ infinite. The first 2 curves differ by less than 0.82 %, so they lie on each other. The seal closes at 26 kyr. The lower panel shows, for the seal with $\tau$ = 100 kyr, how far the held water lies above its floor, as a fraction of the held water. Below the dotted zero line the held water is below its floor and does not leak. A pass means that the seal curve lies between the curve with $\tau$ infinite and the open curve, and the lower curve is at or above zero on every row where the held water fell.
+**How to read the plot.** The upper panel shows the water in the atmosphere, in units of $10^{15}$ kg, against time in kyr for the open run, the seal with $\tau$ = 100 kyr, and the seal with $\tau$ infinite. The seal closes at 24 kyr. The runs end at 115.5 kyr, when the mantle holds less than 5 % of melt. The lower panel shows, for the seal with $\tau$ = 100 kyr, how far the held water lies above its floor, as a fraction of the held water. Below the dotted zero line the held water is below its floor and does not leak. A pass means that the seal curve lies at or above the curve with $\tau$ infinite and, after closure, above the open curve, and the lower curve is at or above zero on every row where the held water fell.
 
 ??? info "Test details"
-    - Reference: stored tutorial runs with the seal ($\tau$ = 100 kyr and infinite) and without it, with the PALEOS v2 tables and the laws of CALLIOPE 26.12.28; for the spread, runs with PALEOS v1 and CALLIOPE 26.11.8.
-    - Tolerance: relative 1e-12 for the replay and for the floor; inequalities on every row; the atmospheric water at the end at least 10 times that of the run with $\tau$ infinite; the 2 differences from the open run at the end ($-$0.818 % and 0.190 %) within 0.005 percentage points; for $\tau$ = 100 yr every difference below 0.2 %.
-    - Stored data: `tests/data/lid_seal/tutorial_ensemble.csv`. The seal effect must lie within 0.0005 percentage points of 1.730 %. The ranges in atmospheric water must match the values above within 0.00005 percentage points and the range in closure time within 0.05 yr.
-    - Test ids: `tests/outgas/test_lid_seal_tutorial.py::test_the_tutorial_atmosphere_lies_between_the_held_run_and_the_open_run`, `tests/outgas/test_lid_seal_tutorial.py::test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts`
+    - Reference: stored tutorial runs with the seal ($\tau$ = 100 kyr and infinite) and without it, on the PALEOS v2 tables, with CALLIOPE 26.12.28.
+    - Tolerance: relative 1e-12 for the replay and for the floor; inequalities on every row; the atmospheric water equal to the open run up to closure; at the end more than 10 times that of the run with $\tau$ infinite and 2 to 4 % above the open run. With $\tau$ = 100 yr: the largest lag of the held water behind its floor within 5 % of a relative $1.62 \times 10^{-6}$, and 4.27 % above the open run at the end, within 0.005 percentage points.
+    - Stored data: `tests/data/lid_seal/tutorial_ensemble.csv`. The seal effect must lie within 0.0001 percentage points of 3.5083 %. The ranges must be 0.000547 % with the seal and 0.000523 % without it, within 0.000001 percentage points, and 0.0153 yr in closure time, within 0.0005 yr.
+    - Test ids: `tests/outgas/test_lid_seal_tutorial.py::test_the_tutorial_atmosphere_lies_above_the_held_run_and_the_open_run`, `tests/outgas/test_lid_seal_tutorial.py::test_the_seal_effect_of_the_tutorial_lies_in_one_band_over_round_off_starts`
     - Command: `pytest tests/outgas/test_lid_seal_tutorial.py`. Add `--validation-plots` to make the plot.
 
 ## Invariants checked alongside

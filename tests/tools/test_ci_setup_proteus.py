@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -204,7 +205,7 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         (ROOT / 'src/proteus/utils/data.py').read_text(),
     )
     warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
-    assert (len(failures), len(warnings)) == (6, 2)
+    assert (len(failures), len(warnings)) == (6, 3)
     phoenix = (ROOT / 'tools/ci_phoenix_window.py').read_text()
     (warning,) = re.findall(r"print\(f'(::warning::[^']+)'\)", phoenix)
     warnings.append(warning)
@@ -225,3 +226,75 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
         )
         assert output.read_text() == ('complete=true\n' if message == '' else ''), message
         assert ('::warning::' in result.stdout) == bool(message)
+
+
+def test_full_data_step_fetches_every_track_family_of_the_manifest(monkeypatch, capsys):
+    """The step fetches the Spada and the Baraffe tracks, which the slow tests read offline. A
+    failed fetch prints the warning that stops the save of the cache."""
+    import proteus.utils.data as data
+
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Download full integration data']
+    (script,) = re.findall(r"<<'PY'[^\n]*\n(.*?)^PY$", run, re.S | re.M)
+    monkeypatch.chdir(ROOT)
+    for name in ('download_sufficient_data', 'download_eos_dynamic'):
+        monkeypatch.setattr(data, name, Mock())
+    tracks = Mock()
+    monkeypatch.setattr(data, 'download_stellar_tracks', tracks)
+    exec(script, {})
+    assert sorted(call.args for call in tracks.call_args_list) == [('Baraffe',), ('Spada',)]
+    assert 'warning:' not in capsys.readouterr().out
+    tracks.reset_mock()
+    tracks.side_effect = [OSError('no route'), None]
+    exec(script, {})
+    assert tracks.call_count == 2
+    assert capsys.readouterr().out == 'warning: download_stellar_tracks(Spada) -> no route\n'
+
+
+def test_the_star_light_test_runs_on_both_systems():
+    """One slow shard per runner system lists the test that reads the tracks of both families."""
+    nightly = yaml.safe_load((ROOT / '.github/workflows/ci-nightly.yml').read_text())
+    slow = nightly['jobs']['slow-tier']['strategy']['matrix']['include']
+    shards = [s for s in slow if 'tests/star/test_slow_star_light.py' in s['files'].split()]
+    assert sorted(s['os'] for s in shards) == ['macos-latest', 'ubuntu-latest']
+    assert all('select' not in s for s in shards)
+
+
+def test_paired_branch_step_installs_modules_whose_script_follows_the_branch():
+    """The step that installs module branches named like the PROTEUS branch lists Aragog, Zalmoxis,
+    MORS and ZEPHYRUS, each with a script of ``tools/`` that checks out that branch and not only a
+    tag. A later step prints the commit of each module."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    names = [s.get('name') for s in steps]
+    show = names.index('Show the version and the commit of each module')
+    assert steps[show]['run'] == 'python tools/show_module_versions.py'
+    assert not any('pip install' in s.get('run', '') for s in steps[show:])
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Install paired-branch submodules']
+    specs = re.findall(r'"(\w+)\|(https://\S+?)\|(tools/[^"]+)"', run)
+    assert [name for name, _, _ in specs] == ['aragog', 'Zalmoxis', 'MORS', 'ZEPHYRUS']
+    for name, url, command in specs:
+        assert url == f'https://github.com/FormingWorlds/{name}.git'
+        path, *arguments = command.split()
+        script = (ROOT / path).read_text()
+        known = re.findall(r'^modules="(.*)"$', script, re.M)
+        assert arguments == ([name] if known else []), name
+        assert not known or name in known[0].split(), name
+        assert 'get_pairs_branch=true' in script and 'checkout_paired_or_floor' in script, name
+    assert 'bash $script --force' in run
+
+
+def test_paired_branch_step_finds_only_the_branch_of_exactly_that_name(tmp_path):
+    """The branch lookup of the step finds `tl/x` and exits with 2 (absent) for `x`, the end of
+    that name, and for a branch that does not exist."""
+    steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
+    (run,) = [s['run'] for s in steps if s.get('name') == 'Install paired-branch submodules']
+    ((command, status),) = re.findall(r'^\s*(git ls-remote .*?) >/dev/null 2>&1(.*)', run, re.M)
+    git = ['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@t.t']
+    subprocess.run([*git, 'init', '-q', '-b', 'main'], check=True)
+    subprocess.run([*git, 'commit', '-q', '--allow-empty', '-m', 'one'], check=True)
+    subprocess.run([*git, 'branch', 'tl/x'], check=True)
+    for branch, code, found in (('tl/x', 0, ['refs/heads/tl/x']), ('x', 2, []), ('y', 2, [])):
+        script = f'url={tmp_path} branch={branch} rc=0; {command}{status}; exit $rc'
+        out = subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+        assert out.returncode == code, branch
+        assert out.stdout.split()[1:] == found

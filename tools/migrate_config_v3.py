@@ -6,7 +6,7 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
 - 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum by default. If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing for it and prints a notice that AGNI results change.
 - 3.2 to 3.3: pin the fixed IW offset with ``planet.fO2_source = "user_constant"``.
-- 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
+- 3.3 to 3.4: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar. It also writes ``outgas.spherical_mass = false``, the gas mass of a flat layer, which every earlier version used. For Aragog it writes ``interior_energetics.aragog.separation_heat = "interval"``, the heat of the whole melting interval; new files take ``"phase"``, the heat of the phase change.
 
 The tool pins the settings above where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
@@ -14,7 +14,8 @@ The tool also removes the keys that are no longer read (``RETIRED``), which the 
 
 A grid file (one with ``ref_config``) only has its ``config_version`` updated,
 since the grid manager does not read the key and the pins belong in the
-reference config.
+reference config. A grid that varies a retired key is refused, since its cases
+change without that dimension.
 
 Usage
 -----
@@ -40,7 +41,15 @@ STEPS = (
         {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
     ),
     ('3.2', '3.3', {'planet.fO2_source': 'user_constant'}),
-    ('3.3', '3.4', {'atmos_clim.agni.psurf_thresh': 0.1}),
+    (
+        '3.3',
+        '3.4',
+        {
+            'atmos_clim.agni.psurf_thresh': 0.1,
+            'outgas.spherical_mass': False,
+            'interior_energetics.aragog.separation_heat': 'interval',
+        },
+    ),
 )
 OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
@@ -98,9 +107,15 @@ def migrate(doc) -> list[str]:
     """Translate a parsed 3.x document in place and return what was pinned.
 
     A document of the current version takes no pins. The ``RETIRED`` keys are left to
-    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
+    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`,
+    and a grid with a retired key as a dimension also raises ``ValueError``.
     """
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
+    if varied := [path for path in RETIRED if path in doc]:
+        raise ValueError(
+            f'the file has the quoted key {", ".join(varied)}, which PROTEUS no longer reads. '
+            'Remove it by hand: a grid without this dimension has other cases.'
+        )
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:
         return []
@@ -200,6 +215,13 @@ def main(argv: list[str] | None = None) -> int:
 
     text = args.input.read_text()
     doc = tomlkit.parse(text)
+    if 'version' in doc and 'config_version' not in doc:
+        print(
+            f'{args.input}: a file with version and without config_version is from before 3.0. '
+            'Run tools/migrate_config_v2_to_v3.py first. Nothing was written.',
+            file=sys.stderr,
+        )
+        return 1
     version = str(doc.get('config_version', OLDEST_VERSION))
     if problem := wrong_type(doc):
         print(f'{args.input}: {problem}. Nothing was written.', file=sys.stderr)
@@ -212,11 +234,14 @@ def main(argv: list[str] | None = None) -> int:
     dropped = drop_retired(doc)
     problems = check(text, tomlkit.dumps(doc))
     if problems:
+        keys = [path.split('.') for path in pins_from(version)]
+        tables = ', '.join(
+            sorted({'.'.join(key[:n]) for key in keys for n in range(1, len(key))})
+        )
         print(
             f'{args.input}: the translation would change the file, so nothing was written. '
-            'Write planet, escape, escape.zephyrus, and atmos_clim as [section] '
-            'tables, not dotted keys or inline tables, and put config_version first. '
-            + '. '.join(problems),
+            f'Write {tables} as [section] tables, not dotted keys or inline tables, and put '
+            'config_version first. ' + '. '.join(problems),
             file=sys.stderr,
         )
         return 1

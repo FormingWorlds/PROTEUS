@@ -246,7 +246,8 @@ on `PATH`); the argument `0` skips the AGNI tests. It runs the AGNI setup with
 `LD_LIBRARY_PATH` empty, because a conda `lib/` folder on that path makes Julia
 load the conda zstd in place of its own, and the Julia registry download then fails.
 Run it again to update AGNI
-and its data files. AGNI must be available at `./AGNI/` inside your PROTEUS
+and its data files; it stops at a clone with
+[work of your own](doctor.md#agni-with-work-of-your-own). AGNI must be available at `./AGNI/` inside your PROTEUS
 folder (either a symbolic link or the true location).
 
 Set the FastChem environment variable:

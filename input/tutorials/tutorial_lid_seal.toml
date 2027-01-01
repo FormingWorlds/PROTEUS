@@ -17,7 +17,7 @@ config_version = "3.4"
     [params.stop.escape]
         enabled = false
     [params.stop.solid]
-        phi_crit = 0.03              # melt fraction at which the mantle counts as solid; below the melt left at 140 kyr
+        phi_crit = 0.05              # melt fraction at which the mantle counts as solid
 
 [orbit]
     semimajoraxis = 1.0              # [AU]
@@ -25,6 +25,7 @@ config_version = "3.4"
 [planet]
     mass_tot      = 1.0              # [M_earth]
     volatile_mode = "elements"
+    fO2_source    = "user_constant"  # hold the offset fO2_shift_IW of [outgas]
     [planet.elements]
         O_mode   = "ic_chemistry"
         O_budget = 0.0
@@ -49,6 +50,8 @@ config_version = "3.4"
 [outgas]
     module       = "calliope"
     fO2_shift_IW = 2                 # [log10 units] above IW
+    [outgas.calliope]
+        melt_oxygen = "none"         # the seal moves S and N out of the melt without their O
     [outgas.lid_seal]
         enabled = true
         tau_leak = 1.0e5             # [yr]; delta_close stays at its default, 10 km

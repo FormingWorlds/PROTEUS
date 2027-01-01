@@ -49,7 +49,7 @@ from proteus.atmos_clim.agni import (
 )
 from proteus.atmos_clim.common import get_spfile_path
 from proteus.atmos_clim.dummy import RunDummyAtm
-from proteus.star.wrapper import write_spectrum
+from proteus.star.wrapper import update_equilibrium_temperature, write_spectrum
 from proteus.utils.constants import const_sigma
 from proteus.utils.coupler import ZeroHelpfileRow
 
@@ -223,7 +223,7 @@ def _sweep_transparent(runner, t_surf_grid=T_SURF_GRID):
 
     activate_julia(dirs, 0)
     # Only the banded case reads the spectrum, which it writes at t = 0 yr
-    star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+    star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
     atmos = init_agni_atmos(dirs, cfg, _make_hf_row(t_surf_grid[0]), star_file)
     assert bool(atmos.is_alloc), 'AGNI atmosphere struct was not allocated'
 
@@ -460,10 +460,14 @@ def test_the_continuum_switch_reaches_the_live_agni_atmosphere(continua):
         if not os.path.isfile(get_spfile_path(dirs['fwl'], runner.config)):
             pytest.skip('spectral file not present in FWL_DATA')
         os.makedirs(dirs['output/data'], exist_ok=True)
-        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+        write_spectrum(
+            *_stellar_spectrum(),
+            {'star_spec_time': 0.0, 'star_spec_age': 4.6e9},
+            dirs['output'],
+        )
 
         activate_julia(dirs, 0)
-        star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+        star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
         atmos = init_agni_atmos(dirs, runner.config, _make_hf_row(1000.0), star_file)
         assert bool(atmos.spectrum.Basic.l_present[19])
         assert bool(atmos.control.l_cont_gen) is (continua is None)
@@ -480,14 +484,15 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
 
     Physical scenario: the same transparent surface, solved with the
     spectral file and the SOCRATES two-stream solver that coupled runs use.
-    The band integration evaluates the Planck function at band centres and
-    truncates outside the spectral range, so the recovered flux is close to
-    but not identical with `sigma * T_surf**4`. Pinning that agreement
-    validates the spectral file, the band integration, and the surface
+    SOCRATES reads the light of each band from a table with 1196 temperatures
+    between 25 K and 6000 K, in equal steps of log(T), and is linear between
+    them. For `T**4` that adds between 0 and 1.5 * (ln(240) / 1195)**2 = 3.2e-5.
+    Its older values of h and k lower sigma by 1.02e-5. The test asserts the
+    sum of the two, so it checks the spectral file, the table, and the surface
     boundary condition together.
 
     Analytical limit: Stefan-Boltzmann law with unit emissivity, recovered
-    to better than 1e-4 relative across 1000 K to 3000 K.
+    between -1.1e-5 and +2.2e-5 relative across 1000 K to 3000 K.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         runner = _make_runner(tmpdir, spectral_file=None, surf_greyalbedo=0.0)
@@ -500,7 +505,7 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
         # blocks, which needs a stellar spectrum in the output tree.
         os.makedirs(runner.directories['output/data'], exist_ok=True)
         wl_arr, fl_arr = _stellar_spectrum()
-        spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+        spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}
         write_spectrum(wl_arr, fl_arr, spectrum_row, runner.directories['output'])
 
         results = _sweep_transparent(runner)
@@ -511,10 +516,8 @@ def test_transparent_banded_olr_recovers_blackbody_emission(validation_plot):
 
         _assert_blackbody_limit(results, rtol=RTOL_SOCRATES)
 
-        # The band discretisation is a deficit, never a surplus: truncation
-        # and midpoint evaluation only lose flux against the exact integral.
         for t_surf, output, _ in results:
-            assert output['F_olr'] < _grey_law(t_surf)
+            assert -1.1e-5 < output['F_olr'] / _grey_law(t_surf) - 1 < 2.2e-5
 
         _plot_olr(validation_plot, results, 'atmos_clim_agni_banded_blackbody')
 
@@ -564,10 +567,10 @@ def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plo
             if not os.path.isfile(get_spfile_path(dirs['fwl'], cfg)):
                 pytest.skip('spectral file not present in FWL_DATA')
             os.makedirs(dirs['output/data'], exist_ok=True)
-            spectrum_row = {'Time': 0.0, 'age_star': 4.6e9}
+            spectrum_row = {'star_spec_time': 0.0, 'star_spec_age': 4.6e9}
             write_spectrum(*_stellar_spectrum(), spectrum_row, dirs['output'])
             activate_julia(dirs, 0)
-            star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+            star_file = os.path.join(dirs['output'], 'data', '0p000.sflux')
             atmos = init_agni_atmos(dirs, cfg, dict(row), star_file)
             try:
                 atmos = update_agni_atmos(atmos, dict(row), dirs, cfg)
@@ -601,10 +604,11 @@ def test_dummy_atmosphere_keeps_the_light_of_a_transparent_column(validation_plo
 )
 def test_real_agni_grid_at_transparency_limit(tmp_path):
     """At 10 Pa the full grid reaches both boundaries. Only lower pressures collapse."""
+
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     dirs, cfg = runner.directories, runner.config
     activate_julia(dirs, 0)
-    star = os.path.join(dirs['output'], 'data', '0.sflux')
+    star = os.path.join(dirs['output'], 'data', '0p000.sflux')
     for pressure in (np.nextafter(1e-4, 1), 1e-4, np.nextafter(1e-4, 0)):
         row = _make_hf_row(800.0, pressure)
         column = init_agni_atmos(dirs, cfg, row, star)
@@ -621,3 +625,75 @@ def test_real_agni_grid_at_transparency_limit(tmp_path):
                 assert column.pl[-1] == pytest.approx(1e5 * pressure, rel=1e-12)
         finally:
             deallocate_atmos(column)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE,
+    reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
+)
+def test_absorbed_starlight_equals_the_equilibrium_emission(validation_plot):
+    """AGNI absorbs `sigma * T_eqm**4` of starlight at the top of the atmosphere.
+
+    The star step writes `T_eqm` and AGNI scales the stellar beam on its own, both from
+    `orbit.zenith_angle` and `orbit.s0_factor`. A black surface under a transparent column
+    absorbs the whole beam, 1361 W m-2 at an albedo of 0.3.
+    """
+    angles = (0.0, 48.19, 54.74, 75.0)  # [deg]
+    absorbed, emitted = {}, {}
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        runner = _make_runner(tmpdir, spectral_file='greygas', surf_greyalbedo=0.0)
+        cfg, dirs = runner.config, runner.directories
+        cfg.atmos_clim.albedo_pl = 0.3
+        activate_julia(dirs, 0)
+
+        def solve(angle, s0_factor):
+            """Net downward starlight at the top in AGNI, and `sigma * T_eqm**4` [W m-2]."""
+            cfg.orbit.zenith_angle, cfg.orbit.s0_factor = angle, s0_factor
+            hf_row = _make_hf_row(300.0) | {'F_ins': 1361.0, 'albedo_pl': 0.3}
+            star_row = dict(hf_row)  # AGNI does not see this T_eqm
+            update_equilibrium_temperature(star_row, cfg)
+            atmos = init_agni_atmos(dirs, cfg, hf_row, '')
+            try:
+                atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
+                assert atmos.transparent
+                atmos, _ = run_agni(atmos, 1, dirs, cfg, hf_row, write_data=False)
+                return atmos.flux_d_sw[0] - atmos.flux_u_sw[0], _grey_law(star_row['T_eqm'])
+            finally:
+                deallocate_atmos(atmos)
+
+        for s0 in (0.375, 0.25):
+            absorbed[s0], emitted[s0] = np.transpose([solve(a, s0) for a in angles])
+
+    for s0 in absorbed:
+        # The constant of PROTEUS is 2.4e-5 above CODATA.
+        np.testing.assert_allclose(emitted[s0], absorbed[s0], rtol=3e-5)
+        assert np.all(np.diff(absorbed[s0]) < 0.0)
+    # A quarter of 952.7 W m-2 for the planet mean; 357.3 W m-2 without the cosine.
+    assert absorbed[0.375][angles.index(48.19)] == pytest.approx(952.7 / 4, rel=1e-5)
+    assert absorbed[0.25][angles.index(54.74)] == pytest.approx(137.4955, rel=1e-5)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fine = np.linspace(0.0, 85.0, 86)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        for s0, marker in zip(absorbed, 'os', strict=True):
+            (line,) = ax.plot(
+                fine,
+                952.7 * s0 * np.cos(np.radians(fine)),
+                label=f'$\\cos$ law, s0_factor = {s0}',
+            )
+            style = dict(ls='none', color=line.get_color())
+            ax.plot(angles, absorbed[s0], marker, mfc='none', ms=10, label='AGNI', **style)
+            ax.plot(angles, emitted[s0], '.', label='$\\sigma T_\\mathrm{eqm}^4$', **style)
+        ax.set_xlabel('Zenith angle [deg]')
+        ax.set_ylabel('Absorbed stellar flux [W m$^{-2}$]')
+        ax.set_ylim(0.0, 400.0)
+        ax.legend(fontsize=8, loc='lower left')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'atmos_clim_agni_absorbed_starlight')

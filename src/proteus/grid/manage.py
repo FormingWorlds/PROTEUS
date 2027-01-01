@@ -482,9 +482,9 @@ class Grid:
         Raises
         ------
         ValueError
-            If a value is refused when it is set, as 'Grid case i (key = value): reason',
-            or if a written case does not load, as 'Grid case i (key = value, ...): ' and
-            the loader's message, which names the case file without its folder.
+            If a case value cannot be set, the case fails to load or the installed
+            Aragog lacks a required option. The message names the case and the
+            affected grid values. Loader errors show the file name without its folder.
         """
         log.info('Writing config files')
         base_config = read_config_object(self.conf)
@@ -525,7 +525,11 @@ class Grid:
             thisconf.write(case_path)
             os.sync()
             try:
-                read_config_object(case_path)
+                case = read_config_object(case_path)
+                if case.interior_energetics.module == 'aragog':
+                    from proteus.interior_energetics.aragog import _check_energy_fields
+
+                    _check_energy_fields(case)
             except ValueError as exc:
                 where = ', '.join(f'{k} = {v!r}' for k, v in gp.items())
                 reason = str(exc).replace(case_path, os.path.basename(case_path))

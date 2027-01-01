@@ -45,16 +45,15 @@ dependencies = [
     "attrs",
     "cattrs>=23.1.2",
     "fwl-janus>=26.12.19",
-    "fwl-mors>=26.10.6",
+    "fwl-mors>=26.12.25",
     "fwl-calliope>=26.12.28",
     "fwl-zephyrus>=26.11.14",
-    # 26.12.28: cell mass from the structure (#175) and separation flux between 2 cells (#178).
     "fwl-aragog>=26.12.28",
 
-    # 26.12.28: higher entropy of bridgmanite in the P-S tables (Debye temperature 893 K); 26.12.10: the SPIDER phase tables
-    # hold PALEOS states at the written liquidus and solidus (#143); 26.11.22: core_temperature_arrays (#135);
-    # 26.11.14: adiabat_seed, the full-adiabat check (#133), the liquid EOS table (#79), JAX for unified PALEOS (#78).
-    "fwl-zalmoxis>=26.12.28",
+    # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
+    # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
+    # the full-adiabat start-up check (#133), the liquid EOS table (#79) and JAX for unified PALEOS (#78).
+    "fwl-zalmoxis>=26.12.10",
     # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
     # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds admit later patches.
     # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
@@ -270,17 +269,17 @@ directory = "htmlcov"
 
 [tool.proteus.modules.agni]
 # Radiative-convective atmosphere module (Julia, with juliacall bridge).
-# Commit on branch tl/proteus-pin: AGNI main with the faster rainout loop of
-# nichollsh/AGNI#266. After #266 merges, pin a commit of AGNI main again.
+# Branch tl/january-coupled-interior: tl/january-thin-gas with moist convection and its stop, the
+# helium density table and levels concentrated at the surface. Pin main once all merge.
 url = "https://github.com/nichollsh/AGNI.git"
-ref = "ecf205c50b742fa8ebdd8f77dd0dc747416caa3c"
+ref = "f96cb9d1a13f20e6cf3157878bf63b9b01019af3"
 
 [tool.proteus.modules.socrates]
 # Spectral radiative transfer library (Fortran). Compiled in-place
-# under socrates/ by tools/get_socrates.sh; the build output is what
-# the AGNI / JANUS atmosphere modules link against at runtime.
+# under socrates/ by tools/get_socrates.sh; AGNI and JANUS link against the build output.
+# Branch tl/opacity-lines, which counts all gases of a layer in its gas fraction. Pin main once it merges.
 url = "https://github.com/FormingWorlds/SOCRATES.git"
-ref = "c32965865c2c6bb1ba27b94e958a36982d74b0bf"
+ref = "4073f54471735ec320f02315bf19c33743934110"
 
 [tool.proteus.modules.spider]
 # Interior thermal evolution module (C, requires PETSc). Cloned and

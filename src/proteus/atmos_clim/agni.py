@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import glob
 import logging
+import math
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,6 +13,7 @@ from juliacall import Main as jl
 from juliacall import convert
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
 
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
@@ -19,6 +21,9 @@ from proteus.atmos_clim.common import (
     lid_boundary,
     require_spfile_path,
 )
+from proteus.atmos_clim.flux_slope import solved_flux_slope
+from proteus.atmos_clim.gas_shell import agni_mass_factor
+from proteus.atmos_clim.rayleigh import fill_dark_bands, spectrum_temperature
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
 from proteus.atmos_clim.surface_skin import (
     agni_sol_type,
@@ -30,7 +35,8 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
-from proteus.utils.constants import gas_list, noble_gases
+from proteus.outgas.mass_factor import flat_layer_reason
+from proteus.utils.constants import const_sigma, gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
@@ -46,6 +52,7 @@ from proteus.utils.julia_common import make_log_syncer
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from proteus.atmos_clim.common import Atmos_t
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -69,7 +76,10 @@ _REQUIRED_ATMOS_FIELDS = (
     # Pressure-temperature state
     'tmp',
     'tmpl',
+    'p',
     'pl',
+    # Mass density of the cells, read for the gas mass of the shell
+    'layer_ρ',
     'p_boa',
     'p_oboa',
     'p_toa',
@@ -89,6 +99,8 @@ _REQUIRED_ATMOS_FIELDS = (
     'flux_tot',
     # Per-band optical depth [nlev_l x nbands], longwave all-sky
     'tau_band',
+    # Spectral data of SOCRATES, with the Rayleigh coefficients
+    'spectrum',
     # Diagnostics computed by AGNI's prescribed-T solver path and
     # available on the struct after the radiative calc. Energy-solver
     # path leaves the arrays at their zero-initialised state.
@@ -105,11 +117,15 @@ _REQUIRED_ATMOS_FIELDS = (
     'ocean_tot',
     # Stellar / transit
     'instellation',
+    'toa_heating',
     'transspec_p',
     'transspec_r',
     'transspec_tmp',
     # Chemistry workspace
     'fastchem_work',
+    # Gas data: folder of the files and the loaded structs
+    'THERMO_DIR',
+    'gas_dat',
 )
 
 
@@ -140,6 +156,33 @@ def _check_agni_schema(atmos, dirs) -> None:
         f'{", ".join(missing)}. The AGNI pin in pyproject.toml may have '
         'moved past a PROTEUS-known schema; update _REQUIRED_ATMOS_FIELDS '
         'and the matching reads in atmos_clim/agni.py.'
+    )
+
+
+def _log_gas_data(atmos) -> None:
+    """Log where AGNI read its gas data, how old the files are, and up to where S2 condenses.
+
+    The critical temperature of S2 [K] is the one that AGNI holds, because AGNI extends the
+    saturation curve of the S2 file when it loads it.
+
+    Parameters
+    ----------
+        atmos : AGNI.atmosphere.Atmos_t
+            AGNI atmosphere struct, allocated
+    """
+    paths = [os.path.join(str(atmos.THERMO_DIR), f'{gas}.nc') for gas in atmos.gas_names]
+    created = set()  # YYYYMMDD
+    for path in filter(os.path.isfile, paths):
+        with Dataset(path) as ds:
+            created.add(int(ds['created'][...]))
+    s2 = 'S2 not loaded'
+    if 'S2' in atmos.gas_dat:
+        s2 = f'critical temperature of S2: {float(atmos.gas_dat["S2"].T_crit):.2f} K'
+    log.info(
+        'AGNI gas data: %s, created: %s, %s',
+        atmos.THERMO_DIR,
+        ', '.join(map(str, sorted(created))) or 'no files',
+        s2,
     )
 
 
@@ -822,6 +865,7 @@ def init_agni_atmos(
     # Build the AGNI setup! kwargs.
     setup_kwargs = dict(
         IO_DIR=io_dir,
+        surf_level_density=config.atmos_clim.surf_level_density,
         # radtrans
         flag_rayleigh=config.atmos_clim.rayleigh,
         flag_gcontinuum=config.atmos_clim.continua,
@@ -877,10 +921,27 @@ def init_agni_atmos(
     )
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
 
+    if config.atmos_clim.agni.helium_table:
+        if not jl.seval(
+            'any(m -> :helium_table in Base.kwarg_decl(m), methods(AGNI.atmosphere.setup!))'
+        ):
+            UpdateStatusfile(dirs, 22)
+            raise RuntimeError(
+                'atmos_clim.agni.helium_table=true requires an AGNI version that accepts '
+                'the helium_table keyword in atmosphere.setup!'
+            )
+        setup_kwargs['helium_table'] = True
+
     # Surface CBL; setup! refuses a zero skin, so a fixed surface keeps AGNI's defaults
     if hf_row['boundary_layer_thickness'] > 0:
         setup_kwargs['skin_d'] = float(hf_row['boundary_layer_thickness'])
         setup_kwargs['skin_k'] = float(hf_row['boundary_layer_conductivity'])
+
+    # Moist convection, which never stops for an infinite mixing coefficient
+    if config.atmos_clim.agni.convection_moist:
+        kstop = config.atmos_clim.agni.convection_kstop
+        setup_kwargs['mlt_moist'] = True
+        setup_kwargs['mlt_kstop'] = float('inf') if kstop is None else kstop
 
     succ = jl.AGNI.atmosphere.setup_b(
         atmos,
@@ -924,10 +985,15 @@ def init_agni_atmos(
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects
     _check_agni_schema(atmos, dirs)
+    _log_gas_data(atmos)
 
     # Stored spectral file is now valid, so store it in the cache if requested.
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
+
+    # The spectral file, cached or new, holds the coefficient 0 where the star has no flux
+    if config.atmos_clim.rayleigh and spectral_file is None:
+        fill_dark_bands(atmos.spectrum, base_sf, spectrum_temperature(hf_row))
 
     # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
@@ -1054,6 +1120,42 @@ def deallocate_atmos(atmos):
     """
     jl.AGNI.atmosphere.deallocate_b(atmos)
     safe_rm(str(atmos.fastchem_work))
+
+
+# Sets the fields of the struct ``to`` to those of ``from``, all but the SOCRATES objects
+_COPY_FIELDS = """
+(from, to) -> for name in fieldnames(typeof(to))
+    in_socrates = nameof(parentmodule(fieldtype(typeof(to), name))) === :SOCRATES
+    if isdefined(from, name) && !in_socrates
+        setfield!(to, name, getfield(from, name))
+    end
+end
+"""
+
+
+# Opacity switches of the SOCRATES object ``control``; AGNI turns them off in a transparent column
+_OPACITY_SWITCHES = ('l_gas', 'l_continuum', 'l_cont_gen', 'l_rayleigh', 'l_cloud')
+
+
+def keep_column(atmos_o: Atmos_t) -> dict:
+    """Copy the last AGNI solve: the records of ``atmos_o``, the fields of its struct and, under
+    ``switches``, the opacity switches."""
+    control = atmos_o._atm.control
+    switches = {name: getattr(control, name) for name in _OPACITY_SWITCHES}
+    return vars(atmos_o) | {'_atm': jl.deepcopy(atmos_o._atm), 'switches': switches}
+
+
+def restore_column(atmos_o: Atmos_t, kept: dict) -> None:
+    """Put ``atmos_o`` back to the solve that :func:`keep_column` copied.
+
+    The struct keeps its own SOCRATES objects, which each flux calculation fills anew. The copy
+    holds only their addresses, and :func:`deallocate_atmos` can have freed them since.
+    """
+    atmos, records = atmos_o._atm, dict(kept)
+    for name, value in records.pop('switches').items():
+        setattr(atmos.control, name, value)
+    jl.seval(_COPY_FIELDS)(kept['_atm'], atmos)
+    vars(atmos_o).update(records, _atm=atmos)
 
 
 def _validate_stored_profile(p_old, t_old) -> tuple[bool, str]:
@@ -1262,6 +1364,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     atmos.instellation = float(hf_row['F_ins'])
     setfield = getattr(jl, 'setfield!')
     setfield(atmos, jl.Symbol('albedo_b'), float(hf_row['albedo_pl']))
+    atmos.toa_heating = jl.AGNI.atmosphere.calc_toa_heating(atmos)  # follows from both
 
     # ---------------------
     # Update compositions
@@ -1313,6 +1416,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         return _rebuild_agni_profile(atmos, hf_row, dirs, config, reason)
 
     nlev_c = len(p_old)
+    bottom_p, bottom_t = p_old[-1], t_old[-1]
 
     #    extend to lower pressures
     p_old = [p_old[0] / 1.1] + p_old
@@ -1337,7 +1441,52 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
     atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
 
+    # AGNI seeds the surface from the bottom centre. On resume only centres retain the old grid.
+    if atmos.p[-1] < bottom_p:
+        lower = min(bottom_t, atmos.tmp_surf, tmp_max)
+        if atmos.tmp[-1] < lower:
+            log.info(
+                'Lower pressure in the bottom cell raises its temperature guess from %.3f to %.3f K',
+                atmos.tmp[-1],
+                lower,
+            )
+            atmos.tmp[-1] = lower
+
     return atmos
+
+
+def _set_skin_retry(atmos) -> bool:
+    """Set an isothermal column from the conductive and blackbody fluxes.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Column with magma temperature in K, skin thickness in m and
+        thermal conductivity in W m-1 K-1.
+
+    Returns
+    -------
+    bool
+        False if the temperature lies outside `tmp_floor` to `tmp_ceiling` [K] of AGNI, or if
+        AGNI refuses the profile. The column then keeps its state.
+    """
+    conductance = atmos.skin_k / atmos.skin_d
+    magma = atmos.tmp_magma
+    temperature = brentq(lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma)
+    in_range = atmos.tmp_floor <= temperature <= atmos.tmp_ceiling
+    if not (in_range and jl.AGNI.setpt.isothermal_b(atmos, temperature)):
+        log.warning(
+            'AGNI cannot use the skin temperature estimate of %.3f K (melt at %.3f K, skin of '
+            '%g m and %g W/m/K). Attempt 2 uses a grey start.',
+            temperature,
+            magma,
+            atmos.skin_d,
+            atmos.skin_k,
+        )
+        return False
+    atmos.tmp_surf = temperature
+    log.info('AGNI skin temperature estimate for attempt 2: %.3f K', temperature)
+    return True
 
 
 def _solve_energy(
@@ -1422,7 +1571,7 @@ def _solve_energy(
             broyden = False  # AGNI ignores perturb_all when broyden is on
 
             if loops_total == 0:
-                grey_start = True
+                grey_start = not (sol_type == 2 and _set_skin_retry(atmos))
 
         elif attempts == 3:
             linesearch = 1
@@ -1584,7 +1733,9 @@ def _solve_once(atmos, config: Config):
     return atmos
 
 
-def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
+def _solve_transparent(
+    atmos, config: Config, sol_type: int | None = None
+) -> tuple[object, bool]:
     """
     Use AGNI to solve for the surface temperature under a transparent atmosphere
 
@@ -1602,6 +1753,9 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     ----------
         atmos : AGNI.atmosphere.Atmos_t
             Atmosphere struct
+        converged : bool
+            True if AGNI found a surface temperature within its tolerance. A solve at a
+            fixed temperature (`sol_type` 1) makes no search and returns False.
     """
 
     atol = float(config.atmos_clim.agni.solution_atol)
@@ -1610,14 +1764,46 @@ def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     if sol_type is None:
         sol_type = config.atmos_clim.surf_state_int
 
-    jl.AGNI.solver.solve_transparent_b(
+    converged = jl.AGNI.solver.solve_transparent_b(
         atmos,
         sol_type=int(sol_type),
         conv_atol=atol,
         conv_rtol=rtol,
         max_steps=int(max_steps),
     )
-    return atmos
+    return atmos, bool(converged)
+
+
+def _skin_balance(
+    flux: np.ndarray, transparent: bool, config: Config, flux_before: float
+) -> tuple[float, float]:
+    """Flux that AGNI compares with the skin flux, and the largest difference it accepts.
+
+    The nonlinear solver compares the flux at the bottom. Its tolerance bounds the 4-norm of
+    all residuals, so it bounds this one too. The transparent search compares the flux at the
+    top, and accepts a squared difference below the tolerance from the fluxes before it.
+
+    Parameters
+    ----------
+    flux : np.ndarray
+        Total flux at each level after the solve, top to bottom [W m-2].
+    transparent : bool
+        True after the transparent search.
+    config : Config
+        Configuration options and other variables.
+    flux_before : float
+        Largest finite absolute total flux before the solve [W m-2].
+
+    Returns
+    -------
+    tuple[float, float]
+        Net upward flux and largest accepted difference [W m-2].
+    """
+    agni = config.atmos_clim.agni
+    if transparent:
+        return float(flux[0]), math.sqrt(agni.solution_atol + agni.solution_rtol * flux_before)
+    largest = float(np.max(np.abs(flux[-4:])))
+    return float(flux[-1]), agni.solution_atol + agni.solution_rtol * largest
 
 
 def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') -> None:
@@ -1724,21 +1910,26 @@ def run_agni(
     # Solve atmosphere
     # ---------------------------
 
-    # Track whether AGNI's Newton solver actually converged. The transparent
-    # and prescribed-T branches do not run a Newton solver, so they cannot
-    # "fail" in the deadlock sense; only `_solve_energy` can. We default to
-    # True and override only in the energy branch.
+    # False after a failed `_solve_energy`, and after a failed transparent search
+    # under a skin from convection; every other solve counts as converged.
     agni_converged = True
 
     # Surface state for this iteration: a saturation skin is 'fixed' until a layer forms
     sol_type = agni_sol_type(config, hf_row)
+    before = np.abs(np.array(atmos.flux_tot))  # W m-2
+    flux_before = float(np.max(before, where=np.isfinite(before), initial=0.0))
 
     # Transparent case
     if bool(atmos.transparent):
         log.info('Using transparent solver')
         atmos.transspec_ref_p = float(atmos.p_boa)
         photosphere_setby = 'prs'  # set photosphere as surface pressure
-        atmos = _solve_transparent(atmos, config, sol_type=sol_type)
+        atmos, found = _solve_transparent(atmos, config, sol_type=sol_type)
+        # AGNI takes its tolerance from the fluxes before the search
+        found = found and bool(np.isfinite(before).all())
+        if config.atmos_clim.surface_d == 'convection' and not found:
+            agni_converged = False
+            log.warning('AGNI found no surface temperature under the transparent atmosphere')
 
     # Opaque case
     else:
@@ -1867,11 +2058,12 @@ def run_agni(
     output['tau_atm_surface'] = tau_surface
     output['atm_Ra_max'] = Ra_max
     output['atm_t_conv_over_t_rad'] = t_conv_over_t_rad
-    # Transient-only flag (not persisted to helpfile). True if AGNI's Newton
-    # solver converged on at least one attempt; False if all attempts were
-    # exhausted via the "Maximum attempts" path. The main coupling loop uses
-    # this to detect AGNI deadlocks (see proteus.py).
+    # Transient-only flag (not persisted to helpfile). The main coupling loop
+    # uses it to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    output['skin_balance'] = _skin_balance(  # not in the helpfile
+        tot_flux, bool(atmos.transparent), config, flux_before
+    )
     # Transient: why the column cannot set the energy balance, '' when it can.
     output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]
@@ -1881,6 +2073,14 @@ def run_agni(
     output['ocean_areacov'] = float(atmos.ocean_areacov)
     output['ocean_maxdepth'] = float(atmos.ocean_maxdepth)
     output['P_surf_clim'] = float(atmos.p_boa) / 1e5  # Calculated Psurf [bar]
+    shell = agni_mass_factor(
+        atmos,
+        hf_row,
+        solved=agni_converged and not nonphysical,
+        coupled=not flat_layer_reason(config),
+    )
+    if shell is not None:  # else the row keeps the factor of the last converged column
+        output['atm_mass_factor'], output['atm_extended'] = shell
     output['longitude'] = float(atmos.col_lon)
     output['latitude'] = float(atmos.col_lat)
 
@@ -1897,5 +2097,10 @@ def run_agni(
             hf_row[g + '_vmr_xuv'] = x_xuv
         else:
             hf_row[g + '_vmr_xuv'] = 0.0
+
+    # Last, because the slope evaluates the column again at other temperatures
+    if config.interior_energetics.surface_flux_law == 'follow':
+        output['F_atm_slope'] = solved_flux_slope(atmos, config, hf_row, output)
+        output['F_atm_T_magma'] = float(hf_row['T_magma'])
 
     return atmos, output

@@ -64,6 +64,7 @@ def _config():
     """Config shaped for the hook: equilibrium chemistry on, and plots every loop."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(agni=SimpleNamespace(chemistry='eq')),
+        interior_energetics=SimpleNamespace(surface_flux_law='follow'),
         params=SimpleNamespace(out=SimpleNamespace(plot_mod=1)),
     )
 
@@ -102,8 +103,8 @@ def _setup(tmp_path, *, loaded=True):
 def test_setup_uses_the_snapshot_gases_spectrum_and_file(tmp_path):
     """The setup keeps the run's config, so the gases match the snapshot file, and uses the
     snapshot's stellar spectrum and a working folder in offchem/; the solves switch AGNI's
-    equilibrium chemistry and its plots off on a copy, leaving the run's config as it was,
-    so a climate update cannot overwrite the plots of the run."""
+    equilibrium chemistry, its plots and the slope of the interior's flux off on a copy, leaving
+    the run's config as it was, so a climate update cannot overwrite the plots of the run."""
     climate, m = _setup(tmp_path)
 
     args, kwargs = m['init'].call_args
@@ -119,6 +120,8 @@ def test_setup_uses_the_snapshot_gases_spectrum_and_file(tmp_path):
     assert m['config'].atmos_clim.agni.chemistry == 'eq'
     assert climate.config_solve.params.out.plot_mod is None
     assert m['config'].params.out.plot_mod == 1
+    assert climate.config_solve.interior_energetics.surface_flux_law == 'held'
+    assert m['config'].interior_energetics.surface_flux_law == 'follow'
 
 
 def test_an_unreadable_snapshot_is_an_error_and_frees_the_atmosphere(tmp_path):

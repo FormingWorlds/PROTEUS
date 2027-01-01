@@ -104,6 +104,7 @@ def test_every_bool_field_keeps_true_and_false():
     assert refused == {
         ('atmos_chem.vulcan.escape_bc', True),
         ('atmos_chem.vulcan.use_vm_mol', True),
+        ('atmos_clim.agni.helium_table', True),
         ('atmos_clim.agni.solve_energy', False),
         ('interior_energetics.heat_tidal', True),
         ('interior_energetics.aragog.lid_mush_base', True),
@@ -112,6 +113,44 @@ def test_every_bool_field_keeps_true_and_false():
         # the seal needs unfractionated escape, and the default dispatcher fractionates
         ('outgas.lid_seal.enabled', True),
     }
+
+
+def test_helium_table_round_trip(tmp_path):
+    """Preserve both helium options in TOML and refuse non-boolean values."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    path = 'atmos_clim.agni.helium_table'
+    target = tmp_path / 'helium.toml'
+    invalid = st.one_of(
+        st.integers(),
+        st.floats(),
+        st.text(max_size=12),
+        st.dates(),
+        st.lists(st.integers(), max_size=2),
+        st.just({}),
+        st.datetimes(),
+        st.times(),
+    )
+
+    @hypothesis.example(enabled=True, bad=1)
+    @hypothesis.example(enabled=False, bad=1.0)
+    @hypothesis.example(enabled=True, bad='true')
+    @hypothesis.settings(max_examples=20, deadline=None, derandomize=True)
+    @hypothesis.given(enabled=st.booleans(), bad=invalid)
+    def check(enabled, bad):
+        """Check the file and the loader on the same real gas configuration."""
+        raw = _with(path, enabled)
+        agni = raw['atmos_clim']['agni']
+        agni['real_gas'] = True
+        config = structure_config(raw, 'helium.toml')
+        config.write(str(target))
+        assert read_config_object(target).atmos_clim.agni.helium_table is enabled
+        agni['helium_table'] = bad
+        with pytest.raises(ValueError) as err:
+            structure_config(raw, 'helium.toml')
+        assert f'{path}: must be true or false' in str(err.value)
+
+    check()
 
 
 def test_any_value_that_is_not_a_bool_is_refused():
@@ -170,12 +209,17 @@ def _outcome(converter, value):
 @pytest.mark.parametrize('value', ['false', 'true', 0, 1, None])
 def test_the_lid_and_rheology_switches_refuse_a_non_bool_when_built_directly(value):
     """Code that builds the Aragog config sections without the loader also gets a bool or an
-    error: lid_mush_base and rheology.enabled refuse any other value, naming the field."""
+    error: lid_mush_base, separation_subcell and rheology.enabled refuse any other value, naming
+    the field."""
     from proteus.config._interior import Aragog, Rheology
 
     with pytest.raises(TypeError, match='`lid_mush_base` must be a bool'):
         Aragog(lid_mush_base=value)
+    with pytest.raises(TypeError, match='`separation_subcell` must be a bool'):
+        Aragog(separation_subcell=value)
     with pytest.raises(TypeError, match='`enabled` must be a bool'):
         Rheology(enabled=value)
     assert Aragog(lid_mush_base=False).lid_mush_base is False
+    assert Aragog(separation_subcell=True).separation_subcell is True
+    assert Aragog().separation_subcell is False
     assert Rheology(enabled=True).enabled is True

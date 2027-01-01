@@ -19,11 +19,11 @@ in `[project] dependencies`. Click a badge to view the pinned release.
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
 | fwl-janus | 1D convective atmosphere | [![fwl-janus](https://img.shields.io/badge/fwl--janus-%3E%3D26.12.19-blue)](https://pypi.org/project/fwl-janus/26.12.19/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/JANUS/) |
-| fwl-mors | Stellar evolution | [![fwl-mors](https://img.shields.io/badge/fwl--mors-%3E%3D26.10.6-blue)](https://pypi.org/project/fwl-mors/26.10.6/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/MORS/) |
+| fwl-mors | Stellar evolution | [![fwl-mors](https://img.shields.io/badge/fwl--mors-%3E%3D26.12.25-blue)](https://pypi.org/project/fwl-mors/26.12.25/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/MORS/) |
 | fwl-calliope | Volatile outgassing | [![fwl-calliope](https://img.shields.io/badge/fwl--calliope-%3E%3D26.12.28-blue)](https://pypi.org/project/fwl-calliope/26.12.28/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/CALLIOPE/) |
 | fwl-zephyrus | Atmospheric escape | [![fwl-zephyrus](https://img.shields.io/badge/fwl--zephyrus-%3E%3D26.11.14-blue)](https://pypi.org/project/fwl-zephyrus/26.11.14/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/ZEPHYRUS) |
 | fwl-aragog | Interior thermal evolution | [![fwl-aragog](https://img.shields.io/badge/fwl--aragog-%3E%3D26.12.28-blue)](https://pypi.org/project/fwl-aragog/26.12.28/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/aragog/) |
-| fwl-zalmoxis | Interior structure | [![fwl-zalmoxis](https://img.shields.io/badge/fwl--zalmoxis-%3E%3D26.12.28-blue)](https://pypi.org/project/fwl-zalmoxis/26.12.28/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/Zalmoxis/) |
+| fwl-zalmoxis | Interior structure | [![fwl-zalmoxis](https://img.shields.io/badge/fwl--zalmoxis-%3E%3D26.12.10-blue)](https://pypi.org/project/fwl-zalmoxis/26.12.10/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/Zalmoxis/) |
 <!-- END PYPI_TABLE -->
 
 ### Git-pinned modules (non-PyPI)
@@ -35,8 +35,8 @@ pinned commit.
 <!-- BEGIN GIT_TABLE -->
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
-| AGNI | Radiative-convective atmosphere (Julia) | [![AGNI](https://img.shields.io/badge/AGNI-ecf205c5-green)](https://github.com/nichollsh/AGNI/commit/ecf205c50b742fa8ebdd8f77dd0dc747416caa3c){target="_blank" rel="noopener"} | [Docs](https://www.h-nicholls.space/AGNI/) |
-| SOCRATES | Spectral radiative transfer (Fortran) | [![SOCRATES](https://img.shields.io/badge/SOCRATES-c3296586-green)](https://github.com/FormingWorlds/SOCRATES/commit/c32965865c2c6bb1ba27b94e958a36982d74b0bf){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/SOCRATES/) |
+| AGNI | Radiative-convective atmosphere (Julia) | [![AGNI](https://img.shields.io/badge/AGNI-f96cb9d1-green)](https://github.com/nichollsh/AGNI/commit/f96cb9d1a13f20e6cf3157878bf63b9b01019af3){target="_blank" rel="noopener"} | [Docs](https://www.h-nicholls.space/AGNI/) |
+| SOCRATES | Spectral radiative transfer (Fortran) | [![SOCRATES](https://img.shields.io/badge/SOCRATES-4073f544-green)](https://github.com/FormingWorlds/SOCRATES/commit/4073f54471735ec320f02315bf19c33743934110){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/SOCRATES/) |
 | SPIDER | Interior evolution (C, requires PETSc) | [![SPIDER](https://img.shields.io/badge/SPIDER-c9a3fd43-green)](https://github.com/FormingWorlds/SPIDER/commit/c9a3fd4301c7008291d4f4921506d36b6288f8ca){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/SPIDER/) |
 | Obliqua | Multi-phase tidal response (Julia) | [![Obliqua](https://img.shields.io/badge/Obliqua-1cdf0d04-green)](https://github.com/FormingWorlds/Obliqua/commit/1cdf0d04d5abf763db076904b0658e6cbff71214){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/Obliqua/) |
 <!-- END GIT_TABLE -->

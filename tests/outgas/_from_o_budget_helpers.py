@@ -32,12 +32,15 @@ def _make_from_o_budget_config(fO2_shift_IW: float = 4.0):
     config.outgas.fO2_shift_IW = fO2_shift_IW
     config.outgas.T_floor = 1200.0
     config.outgas.mass_thresh = 1e8
+    config.params.stop.escape.p_stop = 3.0  # bar; the mass threshold is then mass_thresh
     config.outgas.solver_atol = 1e-8
     config.outgas.solver_rtol = 1e-5
     config.outgas.calliope.nguess = 100
     config.outgas.calliope.nsolve = 500
     config.outgas.calliope.p_guess_max = 5.0e6  # distinctive (non-default) for forwarding test
     config.outgas.calliope.solubility = True
+    config.outgas.calliope.solubility_H2 = 'none'
+    config.outgas.calliope.melt_oxygen = 'none'
     for s in vol_list:
         setattr(config.outgas.calliope, f'include_{s}', True)
     # Noble gases are opt-in and off in this fixture, so is_included is true

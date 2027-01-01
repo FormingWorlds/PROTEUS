@@ -273,6 +273,22 @@ def test_a_resumed_row_of_the_whole_mass_interior_is_refused(tmp_path, shift):
     assert whole['M_core'] - less['M_core'] > 1e3 * abs(shift) * less['M_core']
 
 
+def test_a_resumed_row_with_an_inventory_below_0_is_checked_too(tmp_path):
+    """The O of the silicate can outweigh the volatiles. The interior is then heavier than the
+    planet, and a core of the whole mass is as wrong as with an inventory above 0."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior, solve_dummy_structure
+
+    config, rows = _config(1.0), []
+    for mass in (M_earth, M_earth + 1.0e22):
+        row = {'O_kg_from_silicate': 1.0e22, 'M_volatile_change': 0.0}
+        solve_dummy_structure(config, row, str(tmp_path), mass=mass)
+        rows.append(row)
+    assert rows[1]['M_core'] > rows[0]['M_core']
+    refuse_whole_mass_interior(config, rows[1])
+    with pytest.raises(RuntimeError, match='Cannot resume'):
+        refuse_whole_mass_interior(config, rows[0])
+
+
 def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
     """A whole-mass row resumes at an inventory of 1e-7 of the planet mass, not at 1e-5."""
     from proteus.interior_struct.dummy import refuse_whole_mass_interior
@@ -602,3 +618,16 @@ def test_the_mantle_split_takes_the_solved_mantle(trial, scale):
     rescale_mantle_split(row, trial)
     assert row['M_mantle_liquid'] == pytest.approx(1.5e24 * scale, rel=1e-15)
     assert row['M_mantle_solid'] == pytest.approx(0.5e24 * scale, rel=1e-15)
+
+
+@pytest.mark.parametrize('key', ['M_mantle_liquid', 'M_mantle_solid'])
+def test_a_split_without_one_part_is_left_as_it_was(key):
+    """A row that lacks the liquid or the solid mantle raises before the other part changes."""
+    from proteus.interior_struct.dummy import rescale_mantle_split
+
+    row = {'M_mantle': 3.0e24, 'M_mantle_liquid': 1.5e24, 'M_mantle_solid': 0.5e24}
+    del row[key]
+    before = dict(row)
+    with pytest.raises(KeyError, match=key):
+        rescale_mantle_split(row, 2.0e24)
+    assert row == before

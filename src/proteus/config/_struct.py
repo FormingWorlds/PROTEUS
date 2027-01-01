@@ -6,8 +6,26 @@ from attrs import define, field
 from attrs.validators import ge, gt, in_, le, lt
 
 from proteus.utils.constants import PALEOS_EOS_PREFIXES, TDEP_EOS_PREFIXES
+from proteus.utils.helper import can_be_wet
 
 from ._converters import none_if_none
+
+
+def is_bool(instance, attribute, value):
+    """Refuse a value that is not a bool; a TOML 1 or "true" is not cast."""
+    if not isinstance(value, bool):
+        raise TypeError(f'{attribute.name} must be true or false, got {value!r}')
+
+
+def no_ice_layer(instance, attribute, value):
+    """Refuse an ice layer; the 'none' of a config file arrives here as None."""
+    if value is not None:
+        raise ValueError(
+            f'`interior_struct.zalmoxis.ice_layer_eos = {value!r}` is not supported: a run '
+            'normally starts with a molten planet, and the energetics and the outgassing would '
+            'treat the ice as rock. Start a new run with `ice_layer_eos = "none"` and '
+            '`mantle_mass_fraction = 0`.'
+        )
 
 
 def valid_zalmoxis(instance, attribute, value):
@@ -28,21 +46,16 @@ def valid_zalmoxis(instance, attribute, value):
 
     core_eos = instance.zalmoxis.core_eos
     mantle_eos = instance.zalmoxis.mantle_eos
-    ice_layer_eos = instance.zalmoxis.ice_layer_eos
     mantle_mass_fraction = instance.zalmoxis.mantle_mass_fraction
 
+    layers = (('core_eos', core_eos), ('mantle_eos', mantle_eos))
     # EOS format validation: must be "<source>:<material>"
-    for name, eos_val in [('core_eos', core_eos), ('mantle_eos', mantle_eos)]:
+    for name, eos_val in layers:
         if ':' not in eos_val:
             raise ValueError(
                 f"`interior_struct.zalmoxis.{name}` must be in '<source>:<material>' format, "
                 f"got '{eos_val}'"
             )
-    if ice_layer_eos is not None and ':' not in ice_layer_eos:
-        raise ValueError(
-            f"`interior_struct.zalmoxis.ice_layer_eos` must be 'none' or '<source>:<material>' format, "
-            f"got '{ice_layer_eos}'"
-        )
 
     # A component is '<source>:<material>' with at most one positive fraction, as Zalmoxis
     # parses it; Zalmoxis divides a mixture's fractions by their sum.
@@ -52,12 +65,7 @@ def valid_zalmoxis(instance, attribute, value):
         except ValueError:
             return None
 
-    layers = [
-        ('core_eos', core_eos),
-        ('mantle_eos', mantle_eos),
-        ('ice_layer_eos', ice_layer_eos),
-    ]
-    for name, eos_val in (layer for layer in layers if layer[1]):
+    for name, eos_val in layers:
         for comp in (c.strip() for c in eos_val.split('+')):
             tokens = comp.split(':')
             fraction = _number(tokens[2]) if len(tokens) == 3 else 1.0
@@ -82,35 +90,33 @@ def valid_zalmoxis(instance, attribute, value):
     _log = _logging.getLogger('fwl.' + __name__)
     # mushy_zone_factor scales the derived solidus only for the PALEOS EOS family
     mzf = instance.zalmoxis.mushy_zone_factor
-    layer_eos = [core_eos, mantle_eos, ice_layer_eos]
-    if mzf < 1.0 and not any(e and e.startswith(PALEOS_EOS_PREFIXES) for e in layer_eos):
+    if mzf < 1.0 and not any(e.startswith(PALEOS_EOS_PREFIXES) for e in (core_eos, mantle_eos)):
         _log.warning(
-            'mushy_zone_factor=%.2f has no effect with core EOS %s, mantle EOS %s '
-            'and ice layer EOS %s. The mushy zone factor applies only to the PALEOS '
+            'mushy_zone_factor=%.2f has no effect with core EOS %s and mantle EOS '
+            '%s. The mushy zone factor applies only to the PALEOS '
             'EOS family. For WolfBower2018/RTPress100TPa, the mushy zone is defined '
             'by the solidus/liquidus melting curve files.',
             mzf,
             core_eos,
             mantle_eos,
-            ice_layer_eos,
         )
 
-    # 2-layer model (no ice layer, non-T-dep mantle): mantle_mass_fraction must be 0
-    if ice_layer_eos is None and not mantle_eos.startswith(TDEP_EOS_PREFIXES):
-        if mantle_mass_fraction != 0:
-            raise ValueError(
-                '`interior_struct.zalmoxis.mantle_mass_fraction` must be 0 for a 2-layer model '
-                'without T-dependent mantle EOS (only core + mantle are modeled).'
-            )
+    # The mantle is the rest of the planet above the core: mantle_mass_fraction must be 0
+    if mantle_mass_fraction != 0 and not mantle_eos.startswith(TDEP_EOS_PREFIXES):
+        raise ValueError(
+            '`interior_struct.zalmoxis.mantle_mass_fraction` must be 0 for a 2-layer model '
+            'without T-dependent mantle EOS (only core + mantle are modeled).'
+        )
 
-    # 3-layer model (with ice layer): mass fractions must not exceed 75%
-    if ice_layer_eos is not None:
-        cmf = instance.core_frac if instance.core_frac_mode == 'mass' else 0.325
-        if cmf + mantle_mass_fraction > 0.75:
-            raise ValueError(
-                '`core_frac` and `zalmoxis.mantle_mass_fraction` '
-                'must add up to <= 75% for a 3-layer model (Seager 2007).'
-            )
+    wet = instance.module == 'zalmoxis' and not instance.zalmoxis.dry_mantle
+    if wet and not can_be_wet(mantle_eos):
+        raise ValueError(
+            f'`interior_struct.zalmoxis.mantle_eos = "{mantle_eos}"` cannot be combined with '
+            '`interior_struct.zalmoxis.dry_mantle = false`: a wet mantle needs 1 component, and '
+            'it must be MgSiO3. PROTEUS dissolves the volatiles in no other silicate, and a '
+            'mixture keeps its own fractions, so the structure would not hold the volatiles. '
+            'Set `dry_mantle = true`, or for example `mantle_eos = "PALEOS:MgSiO3"`.'
+        )
 
 
 @define
@@ -128,10 +134,14 @@ class Zalmoxis:
         Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3",
         "Seager2007:MgSiO3", "WolfBower2018:MgSiO3".
         Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc.
+        With module = "zalmoxis" and dry_mantle = false it must be 1
+        component of MgSiO3: PROTEUS dissolves the volatiles in no other
+        silicate, and a mixture keeps its own fractions, so the structure
+        would not hold the volatiles.
     ice_layer_eos: str or None
-        EOS for the ice/water layer (3-layer model). 'none' for
-        2-layer model (core + mantle only).
-        Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O".
+        Must be 'none': PROTEUS has no model for an ice or water layer. A run
+        normally starts with a molten planet, and the energetics and the
+        outgassing would treat the ice as rock.
     mushy_zone_factor: float
         Cryoscopic depression factor controlling the width of the mushy
         zone (partially molten region) in the PALEOS EOS family.
@@ -144,11 +154,49 @@ class Zalmoxis:
         PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for
         WolfBower2018 and RTPress100TPa (which use explicit melting curve
         files) and for Seager2007/Analytic (no derived solidus).
+    brg_entropy: str
+        Entropy of bridgmanite and post-perovskite in every PALEOS MgSiO3 table that the
+        run reads. ``'debye893'`` gives the 2 phases a Debye temperature of 893 K, which
+        agrees with the measured entropy and with the Clausius-Clapeyron heat of melting
+        at 25 GPa; ``'paleos'`` reads the files as they are (1000 K). Use ``'debye893'``
+        for SPIDER energetics on these tables: with ``'paleos'`` a stable layer can form at
+        12 GPa and heat the mantle above. A resumed run with these tables keeps the entropy
+        it was started with, and logs a warning when this field differs. A run that needs
+        ``'debye893'`` stops when the installed Zalmoxis has no
+        ``zalmoxis.eos.paleos_overlay``.
+    melt_heat: str
+        Heat capacity of the MgSiO3 melt in the PALEOS 2-phase tables. ``'paleos'`` reads the
+        liquid table as it is: 6.5 k per atom at 1 bar and 1831 K, against a measured 4.2 to
+        4.6. ``'twostate'`` calculates the melt again with a bounded heat capacity (4.2 there),
+        and needs a 2-phase ``mantle_eos``. With ``'twostate'`` a ``planet.delta_T_super``
+        above the end of the melt table stops the run; with ``'paleos'`` the start takes the
+        largest possible superheat. A resumed run keeps the melt it was started with, as for
+        ``brg_entropy``. The elastic moduli for the tides come from the PALEOS
+        melt with both values.
+    liquidus_curve: str
+        Form of the liquidus in the P-S tables that PROTEUS builds from PALEOS for SPIDER and
+        Aragog; other tables do not follow it. With ``'exact'`` it is the entropy of the PALEOS
+        melt at the liquidus temperature at each pressure. With ``'flat'`` it is a smooth fit
+        that does not fall with pressure, although the entropy of the melt falls above about
+        145 GPa. The flat liquidus is too hot at the top of the tables, by over 100 K for 1
+        Earth mass and over 1000 K for 10. The fall of the exact one can shorten the time step
+        when the mantle starts to freeze. A resumed run keeps the form it was started with, and
+        logs a warning when this field differs. New ``'exact'`` tables need a Zalmoxis that has
+        this option, and a run stops without it.
+    mantle_melting_curve: str
+        Liquidus temperature of the MgSiO3 mantle; the solidus is ``mushy_zone_factor`` times it.
+        ``'paleos'`` is the published liquidus of Belonoshko et al. (2005) below 2.55 GPa and
+        Fei et al. (2021) above. ``'equilibrium'`` has equal Gibbs energies of the solid and the
+        melt of the tables from 21.6 GPa up to the published liquidus at 150 GPa, is a fit to
+        measured melting points below, lies up to 942 K lower and equals ``'paleos'`` above 150
+        GPa. It needs ``interior_struct.module = 'zalmoxis'``, ``melt_heat = 'twostate'``,
+        ``mantle_eos = 'PALEOS-2phase:MgSiO3'``, ``brg_entropy = 'debye893'`` and
+        ``liquidus_curve = 'exact'``; the start stops without them. A resume stops when this
+        field differs from the curve of the run.
     mantle_mass_fraction: float
-        Fraction of the planet's interior mass corresponding to the mantle.
-        Required for 3-layer models (with ice layer) and for T-dependent
-        2-layer models (WolfBower2018, RTPress100TPa) where it partitions
-        mass between core and mantle layers.
+        Must be 0 unless mantle_eos is WolfBower2018 or RTPress100TPa, where
+        a value above 0 loads but changes nothing: the mantle is always the
+        rest of the interior mass above the core (core_frac).
     num_levels: int
         Number of Zalmoxis radius layers.
     solver_tol_outer: float
@@ -160,12 +208,13 @@ class Zalmoxis:
     solver_max_iter_inner: int
         Max iterations for density convergence (inner loop).
     lookup_nP: int
-        Number of pressure points in SPIDER P-S tables generated from PALEOS.
+        Number of pressure points in the pressure-entropy (P-S) tables that Zalmoxis builds from
+        PALEOS for Aragog and SPIDER.
     lookup_nS: int
-        Number of entropy points in SPIDER P-S tables generated from PALEOS. In the solid table
-        these points cover temperatures from 300 K up. Below them it has as many more points,
-        at the same entropy step, as fit above the lowest temperature of the PALEOS solid
-        table: 100 K in the PALEOS file, 300 K (no more points) with a PALEOS-API mantle.
+        Number of entropy points in the pressure-entropy (P-S) tables that Zalmoxis builds from
+        PALEOS for Aragog and SPIDER. In the solid table they cover the states from 300 K up.
+        Zalmoxis adds points of the same entropy step for the colder states of the PALEOS solid
+        table (v2 starts at 100 K), so that table has more entropy points than this number.
     outer_solver: str
         Outer mass-radius solver: 'newton' (recommended) or 'picard'.
     use_jax: bool
@@ -188,7 +237,9 @@ class Zalmoxis:
     update_dw_comp_abs: float
         Re-solve when the relative dissolved-volatile (H2O or H2) mantle
         mass fraction changes by this amount. A species counts only when its mass
-        fraction at the last update was above 1e-6.
+        fraction at the last update was above 1e-6. H2 does not count with
+        outgas.module = 'calliope' and dry_mantle = true, where the
+        structure does not depend on it.
     update_interval: float
         Maximum time between structure updates [yr]. 0 switches off every
         routine update, including those that a change of melt fraction, temperature
@@ -221,7 +272,17 @@ class Zalmoxis:
         melt-fraction-aware dissolved-volatile mixing in the mantle
         density (per-shell volatile profile); the dissolved mass then
         stays inside the interior mass target and inside the mass that
-        core_frac refers to.
+        core_frac refers to. A wet mantle needs a mantle_eos of 1
+        component, MgSiO3.
+    gas_pressure: str
+        Pressure of the mantle between two structure solves, with Aragog. With ``'last_solve'``
+        the mantle keeps the pressures of the last solve, so a surface pressure that changes
+        acts on it at the next solve. With ``'follow'`` each mantle pressure changes with the
+        surface pressure at every step, ``P(r) = P_solve(r) + P_surf(now) - P_surf(solve)``; the
+        masses, the radii and a ``core_module`` core keep the values of the solve. ``'follow'`` needs
+        ``interior_struct.module = 'zalmoxis'``, ``interior_energetics.module = 'aragog'`` and
+        ``interior_energetics.const_properties = false``. A resume that changes the recorded value
+        is refused unless ``interior_energetics.aragog.allow_resume_law_change`` is true.
     global_miscibility: bool
         Enable the H2-silicate binodal-aware radial structure. True is
         rejected at config load: it requires the binodal handoff on the
@@ -234,9 +295,15 @@ class Zalmoxis:
 
     core_eos: str = field(default='PALEOS:iron')
     mantle_eos: str = field(default='PALEOS:MgSiO3')
-    ice_layer_eos = field(default=None, converter=none_if_none)
+    ice_layer_eos = field(default=None, converter=none_if_none, validator=no_ice_layer)
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
+    brg_entropy: str = field(default='debye893', validator=in_(('debye893', 'paleos')))
+    melt_heat: str = field(default='paleos', validator=in_(('paleos', 'twostate')))
+    liquidus_curve: str = field(default='flat', validator=in_(('flat', 'exact')))
+    mantle_melting_curve: str = field(
+        default='paleos', validator=in_(('paleos', 'equilibrium'))
+    )
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -253,10 +320,8 @@ class Zalmoxis:
     update_min_interval: float = field(default=0, validator=ge(0))
     update_dtmagma_frac: float = field(default=0.05, validator=(gt(0), lt(1)))
     update_dphi_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
-    # Dissolved-volatile composition trigger: fires when the relative
-    # change in H2O or H2 mass fraction in the liquid mantle exceeds
-    # this threshold between consecutive iterations. Pairs with the
-    # T_magma and Phi triggers above.
+    # Composition trigger: relative change of the dissolved H2O or H2 mass fraction of the
+    # mantle since the last structure update. Pairs with the T_magma and Phi triggers above.
     update_dw_comp_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
     update_stale_ceiling: float = field(default=2.5e4, validator=ge(0))
 
@@ -269,19 +334,12 @@ class Zalmoxis:
     equilibrate_max_iter: int = field(default=15, validator=ge(1))
     equilibrate_tol: float = field(default=0.01, validator=gt(0))
 
-    # Structure solver assumes a dry mantle (no dissolved volatile
-    # components mixed into the mantle EOS via VolatileProfile) by default.
-    # The structure surface then depends only on the canonical solid +
-    # liquid mantle tables and the core EOS. Volatile partitioning still
-    # happens in the outgassing module; this flag only controls whether
-    # dissolved volatile mass shifts the structure-side EOS density /
-    # mixing. Set to False to enable phi-aware volatile mixing in the
-    # mantle density. When False, the dry-mass target excludes only the
-    # atmospheric inventory (the dissolved mass stays inside the interior);
-    # the dissolved-volatile mass carried by the structure is set by the
-    # per-shell profile fractions and is not iterated to match the
-    # outgassing module's dissolved kg (a small, diagnosed approximation).
+    # A wet structure is solved again until it holds the dissolved mass of the outgassing within
+    # 1 % (interior_struct/held_volatiles.py); a dry one uses the solid and liquid tables alone.
     dry_mantle: bool = field(default=True)
+
+    # Mantle pressure between two structure solves (interior_struct/gas_pressure.py)
+    gas_pressure: str = field(default='last_solve', validator=in_(('last_solve', 'follow')))
 
     # SPIDER P-S table resolution (generated from PALEOS)
     lookup_nP: int = field(default=1350, validator=ge(100))
@@ -372,6 +430,8 @@ class Struct:
         module and for any run without a PALEOS table set; not read with
         module = 'zalmoxis' and a single PALEOS mantle EOS. With module =
         'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set.
+        A run stops with MeltingCurveRangeError when the mantle reaches a pressure outside
+        the valid range of the set (Reference, Melting curves).
     eos_dir: str
         EOS folder name in FWL_DATA, for the SPIDER structure module.
     """
@@ -461,6 +521,10 @@ DOC_GROUPS = {
                 'mantle_eos',
                 'ice_layer_eos',
                 'mushy_zone_factor',
+                'brg_entropy',
+                'melt_heat',
+                'liquidus_curve',
+                'mantle_melting_curve',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),
@@ -501,6 +565,7 @@ DOC_GROUPS = {
                 'update_stale_ceiling',
                 'mesh_max_shift',
                 'mesh_convergence_interval',
+                'gas_pressure',
             ),
         ),
         (

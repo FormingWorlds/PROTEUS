@@ -120,7 +120,7 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
     (simdir / 'init_coupler.toml').write_text('unused')
 
     fake_config = types.SimpleNamespace(
-        orbit=types.SimpleNamespace(s0_factor=0.375),
+        orbit=types.SimpleNamespace(s0_factor=0.375, zenith_angle=60.0),
         atmos_clim=types.SimpleNamespace(albedo_pl=0.1, surface_d=0.01),
     )
     handler = types.SimpleNamespace(
@@ -138,10 +138,9 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
     # Column mapping: helpfile values land under the protocol names.
     assert out['T_surf(K)'].iloc[0] == pytest.approx(300.0, rel=1e-12)
     assert out['p_surf(bar)'].iloc[0] == pytest.approx(1.0, rel=1e-12)
-    # Derived absorbed flux: F_ins * s0_factor * (1 - albedo). The
-    # asymmetric factors discriminate dropped terms: forgetting the
-    # albedo factor lands at 127.5, forgetting s0 at 306.
-    assert out['flux_ASR(W/m2)'].iloc[0] == pytest.approx(340.0 * 0.375 * 0.9, rel=1e-9)
+    # Absorbed flux F_ins * s0_factor * (1 - albedo) * cos(60 deg): without the
+    # albedo 63.75, without s0 153, without the cosine 114.75.
+    assert out['flux_ASR(W/m2)'].iloc[0] == pytest.approx(57.375, rel=1e-9)
     # Derived solid radius: R_int * (1 - RF_depth) = 6.3e6 * 0.99.
     assert out['R_solid(m)'].iloc[0] == pytest.approx(6.237e6, rel=1e-9)
     # Missing interior snapshots produce a NaN viscosity, not a crash.
@@ -151,14 +150,14 @@ def test_postproc_once_writes_protocol_scalars(tmp_path, monkeypatch):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('surface_d', 'expected'),
-    [(0.01, 0.01), ('saturation', 5.9)],
-    ids=['numeric-skin-from-config', 'saturation-skin-from-helpfile'],
+    [(0.01, 0.01), ('saturation', 5.9), ('convection', 5.9)],
+    ids=['numeric-skin-from-config', 'saturation-from-helpfile', 'convection-from-helpfile'],
 )
 def test_postproc_once_reports_the_skin_thickness_in_effect(
     tmp_path, monkeypatch, surface_d, expected
 ):
-    """A skin from saturation is read from the helpfile `boundary_layer_thickness`
-    column (5.9 m); a numeric skin is the config value, whatever that column holds."""
+    """A skin from saturation or convection is read from the helpfile column
+    `boundary_layer_thickness` (5.9 m); a numeric skin is the config value, whatever that column holds."""
     import types
 
     chili_postproc = _load_chili_postproc_module()
@@ -171,7 +170,7 @@ def test_postproc_once_reports_the_skin_thickness_in_effect(
     df.to_csv(helpfile, sep=' ', index=False)
     (simdir / 'init_coupler.toml').write_text('unused')
     fake_config = types.SimpleNamespace(
-        orbit=types.SimpleNamespace(s0_factor=0.375),
+        orbit=types.SimpleNamespace(s0_factor=0.375, zenith_angle=60.0),
         atmos_clim=types.SimpleNamespace(albedo_pl=0.1, surface_d=surface_d),
     )
     handler = types.SimpleNamespace(extract_archives=lambda: None, create_archives=lambda: None)

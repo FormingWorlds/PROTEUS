@@ -24,13 +24,13 @@ import pytest
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 ROOT = Path(__file__).resolve().parents[2]
-WINDOW = 'Teff5000-6600_logg4.0-5.0'
-INSIDE = ['LTE_T05000_logg4.00_', 'LTE_T06600_logg5.00_', 'LTE_T05800_logg4.50_']
+WINDOW = 'Teff3000-6600_logg3.5-5.5'
+INSIDE = ['LTE_T03000_logg3.50_', 'LTE_T06600_logg5.50_', 'LTE_T05800_logg4.50_']
 OUTSIDE = [
-    'LTE_T04900_logg4.50_',
+    'LTE_T02900_logg4.50_',
     'LTE_T06700_logg4.50_',
-    'LTE_T05800_logg3.50_',
-    'LTE_T05800_logg5.50_',
+    'LTE_T05800_logg3.00_',
+    'LTE_T05800_logg6.00_',
 ]
 
 
@@ -65,7 +65,7 @@ def _manifest(value, before='', after=''):
 def test_window_parses_quotes_and_comments(tool, value):
     """Quotes and a trailing comment around the value give the same window."""
     win = tool.parse_window(_manifest(value))
-    assert win == (WINDOW, 5000, 6600, 4.0, 5.0)
+    assert win == (WINDOW, 3000, 6600, 3.5, 5.5)
     assert win.contains('LTE_T05800_logg4.50_phoenixMedRes_R05000.txt')
 
 
@@ -74,7 +74,7 @@ def test_window_of_another_block_is_ignored(tool):
     other = '  other:\n    window: Teff1000-2000_logg1.0-2.0\n'
     win = tool.parse_window(_manifest(WINDOW, before=other))
     assert win.label == WINDOW
-    assert (win.teff_lo, win.logg_hi) == (5000, 5.0)
+    assert (win.teff_lo, win.logg_hi) == (3000, 5.5)
 
 
 @pytest.mark.parametrize(
@@ -120,10 +120,11 @@ def test_malformed_window_stops(tool, value):
 
 
 def test_shipped_manifest_parses(tool):
-    """The shipped window holds the spectrum the std-config nightly run reads."""
+    """The shipped window holds the coolest, hottest and densest star of the slow tests."""
     win = tool.parse_window((ROOT / '.github' / 'data-manifest.yaml').read_text())
     assert win.label == WINDOW
-    assert win.contains('LTE_T05800_logg4.50_phoenixMedRes_R05000.txt')
+    for star in ('T03000_logg3.50', 'T06500_logg4.50', 'T03300_logg5.50'):
+        assert win.contains(f'LTE_{star}_phoenixMedRes_R05000.txt'), star
 
 
 def test_window_bounds_are_inclusive(tool):
@@ -250,11 +251,13 @@ def test_main_prunes_the_config_grid(tool, tmp_path, monkeypatch):
     assert not list(base.glob('*.zip'))
 
 
-def test_setup_step_runs_the_tool_on_linux():
-    """The full-data step of setup-proteus calls the tool on Linux runners."""
+def test_setup_step_runs_the_tool_on_each_runner():
+    """The full-data step of setup-proteus calls the tool on Linux and on macOS: the coupled
+    MORS and ZEPHYRUS test runs on both and reads PHOENIX files."""
     text = (ROOT / '.github' / 'actions' / 'setup-proteus' / 'action.yml').read_text()
     step = text.split('- name: Download full integration data', 1)[1].split('- name:', 1)[0]
-    call = r'^\s+if \[ "\$RUNNER_OS" = Linux \]; then python tools/ci_phoenix_window\.py'
-    call += r' 2>&1 \| tee -a "\$RUNNER_TEMP/fwl-download\.log"; fi$'
+    call = r'^ {8}python tools/ci_phoenix_window\.py'
+    call += r' 2>&1 \| tee -a "\$RUNNER_TEMP/fwl-download\.log"$'
     assert re.search(call, step, re.M)
     assert 'set -euo pipefail' in step
+    assert 'RUNNER_OS' not in step

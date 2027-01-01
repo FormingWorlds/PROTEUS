@@ -97,6 +97,13 @@ that exclusion. :func:`unreachable_mass` adds the condensed mass held by
 step and the desiccation gate subtract that sum. :func:`trapped_mass_withheld`
 hides the trapped mass from the chemistry for the duration of a solve;
 desiccation keeps it with the rest of the solid mantle.
+
+Trapped melt keeps its sulfide and nitride, and with them the O that they set free
+from the silicate (:mod:`proteus.outgas.melt_oxygen`). A move between melt and solid
+leaves ``O_kg_from_silicate`` as it is and changes its trapped part,
+``O_kg_from_silicate_trapped``, 1 O per trapped S and 1.5 O per trapped nitride N. The
+nitride is a part of N2 that changes with the fO2, so both schemes carry its mass
+along as a tracer (``N_kg_nitride_trapped``) and a remelt returns the part that went in.
 """
 
 from __future__ import annotations
@@ -125,6 +132,7 @@ from proteus.outgas.compaction import (
 from proteus.outgas.layer_trapping import run_layer_trapping
 from proteus.outgas.lid_seal import sealed_mass
 from proteus.outgas.trap_bookkeeping import (
+    NITRIDE,
     TRAPPED_COLUMNS,
     TRAPPED_SPECIES,
     TrappingStep,
@@ -133,16 +141,21 @@ from proteus.outgas.trap_bookkeeping import (
     front_speed,
     melt_concentration,
     move_mass,
+    move_nitride,
     mush_viscosity,
+    nitride_of_burial,
     partition_coefficients,
     record_step,
+    reservoir_key,
     reservoir_sum,
+    set_trapped_oxygen,
     shift_reservoir,
     species_carried,
     trapped_kg,
 )
 from proteus.utils.constants import noble_gases, secs_per_year, vol_element_list, vol_list
 from proteus.utils.helper import eval_gas_mmw
+from proteus.utils.melt_viscosity import melt_temperature, melt_viscosity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -405,6 +418,9 @@ def withhold_trapped_mass(hf_row: dict) -> None:
             continue
         shift_reservoir(hf_row, f'{element}_kg_solid', -mass)
         shift_reservoir(hf_row, f'{element}_kg_total', -mass)
+    given = float(hf_row.get('O_kg_from_silicate_trapped', 0.0))
+    if given > 0.0:
+        shift_reservoir(hf_row, 'O_kg_from_silicate', -given)
 
 
 def restore_trapped_mass(hf_row: dict) -> None:
@@ -412,9 +428,9 @@ def restore_trapped_mass(hf_row: dict) -> None:
 
     Adds it to whatever the backend wrote into ``_kg_solid``, and restores each
     element's whole-planet ``_kg_total``. A species total is an output of the
-    solve, the backend's atmosphere plus melt, so for every trapped species it is
-    rebuilt as ``atm + liquid + solid``, and the solid and total moles follow the
-    masses. Putting back the species total saved before the solve would instead
+    solve, the backend's atmosphere plus melt, so for each trapped volatile it is
+    rebuilt as ``atm + liquid + solid + sealed``, and the solid and total moles
+    follow the masses. Putting back the species total saved before the solve would instead
     overwrite the partition the solve has just produced.
     """
     for species in vol_list:
@@ -437,6 +453,9 @@ def restore_trapped_mass(hf_row: dict) -> None:
             mmw = eval_gas_mmw(element)
             hf_row[f'{element}_mol_solid'] = float(hf_row[f'{element}_kg_solid']) / mmw
             hf_row[f'{element}_mol_total'] = float(hf_row[f'{element}_kg_total']) / mmw
+    given = float(hf_row.get('O_kg_from_silicate_trapped', 0.0))
+    if given > 0.0:
+        shift_reservoir(hf_row, 'O_kg_from_silicate', given)
 
 
 @contextmanager
@@ -544,7 +563,6 @@ def _drainage_fraction(
     v_f = front_speed(dm_rm, geom.r_base, geom.rho_solid_base, dt_s)
 
     grain = float(config.interior_energetics.grain_size)
-    melt_visc = 10.0 ** float(config.interior_energetics.melt_log10visc)
     # Gravity averaged over the front nodes, like the density contrast: a front
     # near the core-mantle boundary sits well below the surface value.
     if g_b is None:
@@ -589,6 +607,9 @@ def _drainage_fraction(
     t_res = geom.thickness / v_f
     cell_visc = mush_viscosity(config, getattr(interior_o, 'visc', None), radius.size - 1)
     mush_visc = front_viscosity(*cell_profile(radius, cell_visc), geom.r_base, geom.r_top)
+    melt_visc = melt_viscosity(config, melt_temperature(interior_o), interior_o.pres)
+    if np.ndim(melt_visc):  # 1 value per cell: a parcel drains at the mean of 1 / viscosity
+        melt_visc = front_viscosity(*cell_profile(radius, melt_visc), geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
         geom.porosity_top,
         t_res,
@@ -614,6 +635,35 @@ def _drainage_fraction(
             step.w_matrix_over_vf,
         )
     return step
+
+
+_ROUNDING = 1.0e-9  # a mass-weighted melt fraction can leave 0 to 1 by a rounding error
+
+
+def _check_melt_budget(row, previous, interior, layers: bool) -> None:
+    """Refuse a mass [kg] or a melt fraction [1] out of its range before any gas moves.
+
+    The node values count after an interior solve, which also sets ``rho_solid_b``. Without one
+    the layers take their fallback.
+    """
+    for state in (previous, row):
+        fraction = float(state['Phi_global'])
+        mass = float(state.get('M_mantle', row['M_mantle']))
+        if not -_ROUNDING <= fraction <= 1.0 + _ROUNDING:
+            raise RuntimeError(f'Invalid global melt fraction of {fraction}.')
+        if not 0.0 < mass < np.inf:
+            raise RuntimeError(f'Invalid mantle mass of {mass} kg.')
+    if layers:
+        ocean = float(previous.get('trap_Phi_ocean', 0.0))
+        if not 0.0 <= ocean <= 1.0:
+            raise RuntimeError(f'Invalid ocean melt fraction of {ocean}.')
+        if getattr(interior, 'rho_solid_b', None) is None:
+            return
+        if not np.all(np.isfinite(interior.mass) & np.greater(interior.mass, 0.0)):
+            raise RuntimeError('The mass of each layer must be finite and positive.')
+        phi = np.asarray(interior.phi)
+        if not np.all((phi >= -_ROUNDING) & (phi <= 1.0 + _ROUNDING)):
+            raise RuntimeError('The melt fraction of each layer must lie between 0 and 1.')
 
 
 def run_trapping(
@@ -652,6 +702,12 @@ def run_trapping(
     dirs : dict or None
         Run directories. The ``layers`` mode keeps its per-node state in the
         interior snapshots under them, for a resumed run to read back.
+
+    Raises
+    ------
+    RuntimeError
+        When a mass is not positive and finite, or a melt fraction lies outside 0 to 1. No
+        reservoir has changed then.
     """
     mode = getattr(config.outgas, 'trap_mode', 'none')
     # A config that never declared a mode traps nothing: the schema restricts the
@@ -663,20 +719,22 @@ def run_trapping(
         raise ValueError(f'Unknown trapping mode {mode!r}; expected one of {TRAPPING_MODES}')
     if mode == 'none':
         return None
+    active = (
+        not init_stage
+        and hf_all is not None
+        and len(hf_all) > 0
+        and float(hf_row.get('Time', 0.0)) > 0.0
+    )
+    if active:
+        prev = hf_all.iloc[-1].to_dict()
+        _check_melt_budget(hf_row, prev, interior_o, mode == 'layers')
     if mode == 'layers':
         # Only a layer step of this iteration may hand the chemistry an ocean melt.
         hf_row['trap_Phi_ocean'] = 0.0
         hf_row['trap_n_mush'] = 0.0
-    if init_stage:
-        # The initialisation iterations advance the clock but not the mantle,
-        # and the time is reset to zero after each, so there is nothing to bury.
-        return None
-    if hf_all is None or len(hf_all) < 1:
-        return None
-    if float(hf_row.get('Time', 0.0)) <= 0.0:
+    if not active:
         return None
 
-    prev = hf_all.iloc[-1].to_dict()
     m_mantle = float(hf_row.get('M_mantle', 0.0))
     phi_now = float(hf_row.get('Phi_global', float('nan')))
     phi_prev = float(prev.get('Phi_global', float('nan')))
@@ -687,22 +745,32 @@ def run_trapping(
     m_mantle_prev = float(prev.get('M_mantle', m_mantle))
     melt_mass = m_mantle_prev * max(0.0, min(1.0, phi_prev)) if np.isfinite(phi_prev) else 0.0
     if mode == 'layers':
-        return run_layer_trapping(config, hf_row, prev, interior_o, dirs, dm_rm, melt_mass)
-    if dm_rm < 0.0:
+        step = run_layer_trapping(config, hf_row, prev, interior_o, dirs, dm_rm, melt_mass)
+    elif dm_rm < 0.0:
         released = released_mass(hf_row, hf_all, phi_prev, phi_now)
-        return _release(hf_row, mode, dm_rm, melt_mass, released)
-    if dm_rm == 0.0 or melt_mass <= 0.0:
+        step = _release(hf_row, mode, dm_rm, melt_mass, released)
+    elif dm_rm == 0.0 or melt_mass <= 0.0:
         step = TrappingStep(mode=mode, dm_rm=dm_rm, f_tl=0.0, melt_mass=melt_mass)
         record_step(hf_row, step)
-        return step
+    else:
+        step = _bury(config, hf_row, prev, interior_o, dm_rm, melt_mass)
+    set_trapped_oxygen(config, hf_row)
+    return step
 
+
+def _bury(
+    config: Config, hf_row: dict, prev: dict, interior_o, dm_rm: float, melt_mass: float
+) -> TrappingStep:
+    """Bury the volatiles of ``dm_rm`` [kg] of new solid behind the freezing front.
+
+    ``melt_mass`` [kg] is the melt that the last chemistry solve dissolved them into.
+    """
     step = _drainage_fraction(config, hf_row, prev, interior_o, dm_rm)
     if step is None:
         # Without the interior profiles there is no front; the crystals still
         # take up D_Z, so the step buries at that alone, on a branch of its own.
-        step = TrappingStep(mode=mode, dm_rm=0.0, f_tl=0.0, melt_mass=0.0)
+        step = TrappingStep(mode='front', dm_rm=0.0, f_tl=0.0, melt_mass=0.0)
         step.branch = BRANCH_FALLBACK
-    step.mode = mode
     step.dm_rm = dm_rm
     step.melt_mass = melt_mass
 
@@ -719,7 +787,9 @@ def run_trapping(
             step.supply_capped.append(species)
         step.trapped_kg[species] = mass
 
+    nitride = nitride_of_burial(hf_row, step)
     apply_to_reservoirs(hf_row, step.trapped_kg)
+    move_nitride(hf_row, nitride)
     record_step(hf_row, step)
     return step
 
@@ -738,10 +808,8 @@ def released_mass(hf_row: dict, hf_all, phi_prev: float, phi_now: float) -> dict
         return dict(zip(TRAPPED_COLUMNS, current))
     history = np.column_stack(
         [
-            hf_all[f'{name}_kg_trapped'].to_numpy(dtype=float)
-            if f'{name}_kg_trapped' in hf_all
-            else np.zeros(len(hf_all))
-            for name in TRAPPED_COLUMNS
+            hf_all[key].to_numpy(dtype=float) if key in hf_all else np.zeros(len(hf_all))
+            for key in (reservoir_key(name, 'trapped') for name in TRAPPED_COLUMNS)
         ]
     )
     layers = build_ledger(hf_all['Phi_global'].to_numpy(dtype=float), history)
@@ -760,6 +828,9 @@ def _release(
     step.branch = BRANCH_REMELT
     for name, mass in released.items():
         if mass <= 0.0:
+            continue
+        if name == NITRIDE:
+            move_nitride(hf_row, -mass)
             continue
         if name in TRAPPED_SPECIES:
             step.trapped_kg[name] = -mass

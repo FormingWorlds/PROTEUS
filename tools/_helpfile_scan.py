@@ -57,6 +57,8 @@ MERGE_SITES = [
     ('interior_energetics/aragog_core.py', 'write_core_diagnostics', {}),
     ('interior_energetics/aragog_core.py', 'write_core_columns', {}),
     ('interior_energetics/aragog_core_balance.py', 'write_core_columns', {}),
+    ('interior_energetics/aragog.py', 'run_solver', {}),
+    ('interior_energetics/core_transition.py', 'write_transition_columns', {}),
     ('interior_energetics/aragog_jax.py', '_extract_output', {}),
     ('interior_energetics/boundary.py', 'run_solver', {}),
     ('interior_energetics/dummy.py', 'run_dummy_int', {}),
@@ -87,8 +89,8 @@ _NOBLE = TemplateOverride(('noble_gases',))
 # Templated access sites whose loop domain cannot be recovered statically.
 # Values name domain lists; downstream code trims them against the schema.
 TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_atm'): _ELEMENTS,
-    ('accretion/wrapper.py', '_partition_impactor_content', '<?>_kg_total'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_atm'): _ELEMENTS,
+    ('accretion/wrapper.py', '_atmosphere_fraction', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_apply_volatile_consequences', '<?>_kg_total'): _ELEMENTS,
     ('accretion/wrapper.py', '_restore_volatile_budgets', '<?>_kg_total'): _ELEMENTS,
     ('atmos_chem/common.py', 'escape_atom_fluxes', 'esc_rate_<?>'): _VOL_ELEMENTS,
@@ -128,12 +130,9 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_vmr'): _VAPS,
     ('outgas/lavatmos.py', 'run_vapourisation', '<?>_kg_atm'): _ELEMENTS,
     ('outgas/trap_bookkeeping.py', 'trapped_kg', '<?>_kg_trapped'): _TRAPPED,
-    ('outgas/layer_trapping.py', 'run_layer_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/layer_trapping.py', '_fallback', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/layer_trapping.py', '_check_record', '<?>_kg_total'): _TRAPPED_SPECIES,
-    ('outgas/layer_trapping.py', '_check_record', '<?>_kg_trapped'): _TRAPPED_SPECIES,
     ('outgas/trap_bookkeeping.py', 'species_carried', '<?>_kg_total'): _TRAPPED_ELEMENTS,
-    ('outgas/trapping.py', 'released_mass', '<?>_kg_trapped'): _TRAPPED,
     ('outgas/trapping.py', 'escapable_inventory', '<?>_kg_total'): _ELEMENTS,
     ('outgas/trapping.py', 'locked_condensed_mass', '<?>_kg_condensed'): _VOL_ELEMENTS,
     ('outgas/wrapper.py', 'condensed_mass_withheld', '<?>_cd_kg'): _CONDENSATES,
@@ -146,7 +145,7 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_kg_trapped'): _TRAPPED,
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_liquid'): _TRAPPED_SPECIES,
     ('outgas/trap_bookkeeping.py', 'move_mass', '<?>_mol_solid'): _TRAPPED_SPECIES,
-    ('outgas/trapping.py', 'run_trapping', '<?>_kg_liquid'): _TRAPPED_SPECIES,
+    ('outgas/trapping.py', '_bury', '<?>_kg_liquid'): _TRAPPED_SPECIES,
     ('outgas/lid_seal.py', 'close_seal', '<?>_kg_liquid'): _TRAPPED,
     ('outgas/lid_seal.py', 'close_seal', '<?>_kg_sealed'): _TRAPPED,
     ('outgas/lid_seal.py', 'close_seal', '<?>_mol_liquid'): _TRAPPED_SPECIES,
@@ -180,6 +179,7 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
 # merge loops whose sources are declared in MERGE_SITES.
 SUPPRESSED_DYNAMIC_WRITES = {
     ('proteus.py', 'start'),
+    ('proteus.py', '_solve_atmosphere'),
     ('atmos_clim/wrapper.py', 'carry_converged_levels'),
     ('atmos_clim/wrapper.py', 'run_atmosphere'),
     ('interior_energetics/wrapper.py', 'run_interior'),
@@ -202,6 +202,8 @@ SUPPRESSED_DYNAMIC_WRITES = {
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
     # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
     ('outgas/fo2_start.py', 'seed_call'),
+    # hf_row.clear(); hf_row.update(row) goes back to the last converged column of the row.
+    ('proteus.py', '_repeat_gas_and_column'),
 }
 
 # Producers that assemble their key through a local variable the visitor

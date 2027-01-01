@@ -38,6 +38,7 @@ names the command that installs or updates it.
 | Surface albedos | fwl-io | `proteus get surfaces` |
 | Scattering properties | fwl-io | `proteus get scattering` |
 | Refractive indices for Mie aerosols | fwl-io | `proteus get refractive` |
+| Gas data of AGNI (heat capacities, saturation curves, real-gas densities) | AGNI, [Zenodo record 23419000](https://doi.org/10.5281/zenodo.23419000) | the AGNI setup, or `bash AGNI/src/get_data.sh thermodynamics` |
 | Exoplanet populations, mass-radius curves | fwl-io | `proteus get reference` |
 | Interior structure EOS tables | fwl-io | `proteus get interiordata`, or fetched when a run needs them |
 | Melting curves | fwl-io | `proteus get interiordata`, or fetched when a run needs them |
@@ -57,6 +58,15 @@ Mie optical properties; an incomplete fetch is a warning and leaves the variable
 AGNI then reads holds no refractive index file. Fetch them before a run with
 `--offline`: without them, and without the copy AGNI's `get_data.sh` places in its `res/refractive`, AGNI
 lists no Mie aerosol species.
+
+### Gas data of AGNI
+
+AGNI reads 1 NetCDF file per gas from `AGNI/res/thermodynamics`, for example `S2.nc`. 2 environment variables change the folder: `AGNI_DIR_thermodynamics` names it directly, and `AGNI_DIR_res` names a folder that holds `thermodynamics`. If both are set, the first one counts.
+
+- **Version.** Each file holds its creation date (`created`, YYYYMMDD). AGNI refuses a file that is older than its `MIN_DATA_VERSION`, 20261016 at the pinned commit. The run then stops at its first atmosphere setup, and the AGNI log names the file and the command that updates it. Download the files again with `bash AGNI/src/get_data.sh thermodynamics`. The script writes to `AGNI/res/thermodynamics`. If one of the 2 variables is set, unset it or copy the new files to its folder.
+- **Log line.** Each setup of the atmosphere writes 1 line to the run log. It starts with `AGNI gas data:` and gives the folder that AGNI used, the creation dates of its gas files, and the critical temperature of S$_2$ (`S2 not loaded` for a column without S$_2$).
+- **CO$_2$, NH$_3$, SO$_2$, CH$_4$, O$_2$ and H$_2$S.** AGNI replaces the saturation curves and latent heats of these files by fits when it loads them, because the values in the files are up to 4 times wrong near the critical point, and the heat over ice is too small. The [thermodynamics page of AGNI](https://www.h-nicholls.space/AGNI/dev/explanation/model_thermodynamics/) gives the sources.
+- **S$_2$.** The saturation curve in `S2.nc` ends at 717.15 K. AGNI continues it to 1313 K when it loads the file ([Where sulfur rains out](../Explanations/sulfur_condensation.md)).
 
 ### Upgrading an older data folder
 
@@ -165,7 +175,15 @@ Med-resolution synthetic spectra from the PHOENIX library, stored under
 subdirectory corresponds to one metallicity-alpha combination
 (e.g. `FeH-0.5_alpha+0.0/`). The Zenodo record holds one zip archive per
 combination. PROTEUS fetches only the archive that a run needs, checks it
-against the committed checksum, and unpacks it next to the archive.
+against the committed checksum, and unpacks it next to the archive. Each star
+with `star.module = "mors"` needs the archive of its composition, also a star
+with an observed spectrum: the library sets how the spectrum
+[changes with age](../Explanations/star_light.md).
+
+PROTEUS does not fetch a folder again that already holds some files of the
+composition. When a file is missing there, the run stops with status 23 and names
+the file and the command that fetches the whole folder again, for example
+`mors download phoenix --feh 0.0 --alpha 0.0 --force`.
 
 Parameters defining the PHOENIX grid:
 
@@ -175,16 +193,25 @@ Parameters defining the PHOENIX grid:
 | Surface gravity | `phoenix_log_g` | log$_{10}$ (cgs) | Derived from MORS tracks |
 | Stellar radius | `phoenix_radius` | R$_\odot$ | Derived from MORS tracks |
 | Metallicity | `phoenix_FeH` | \[Fe/H\] dex | 0.0 (solar) |
-| Alpha enhancement | `phoenix_alpha` | \[α/Fe\] dex | 0.0 (solar) |
+| Alpha enhancement | `phoenix_alpha` | \[α/M\] dex | 0.0 (solar) |
 
-Any parameter set to `"none"` in the config is derived from the MORS
-stellar evolution tracks using `star.mass`. Grid inputs are automatically
-rounded to the nearest available grid point.
+Set `phoenix_Teff`, `phoenix_log_g` or `phoenix_radius` to `"none"` to derive it
+from the MORS stellar evolution tracks and `star.mass`. The metallicity and the
+alpha enhancement need a number, which is rounded to the nearest grid point. In
+effective temperature and surface gravity MORS interpolates between the files.
+
+An alpha enhancement other than 0 needs all of these; without one of them the star
+uses the archive with 0 at all ages:
+
+- \[Fe/H\] on the grid is above -4 and at most 0;
+- every temperature on the track, and `phoenix_Teff` of a `phoenix` star, lies between
+  3,500 K (4,000 K for \[Fe/H\] = -3) and 8,000 K.
 
 ### Custom stellar spectrum
 
 A user-supplied spectrum is loaded when `star.mors.star_path` is set. It
-overrides `spectrum_source`, `star_name`, and all `phoenix_*` parameters.
+replaces the file of `spectrum_source` and `star_name`, and `phoenix_Teff`,
+`phoenix_log_g` and `phoenix_radius` have no effect.
 Environment variables (e.g. `$FWL_DATA`, `$HOME`) in the path are expanded
 at load time.
 
@@ -350,6 +377,9 @@ is loaded. Without a PALEOS table set, `melting_dir` must be set, rather than
 use whichever curves are on disk: an Aragog configuration without it is rejected
 when it is loaded, and a SPIDER run stops with an error when it starts. A SPIDER
 run with `const_properties = true` reads no melting curves and is exempt.
+With a `melting_dir` set that the run reads, the run stops when the mantle is
+deeper than the valid pressure range of the set; see
+[Valid pressure range of a melting-curve set](melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
 
 The Wolf & Bower (2018) pressure-entropy lookup table that SPIDER and
 Aragog read for `eos_dir = "WolfBower2018_MgSiO3"` is fetched the same way,

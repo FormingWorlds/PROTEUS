@@ -133,7 +133,8 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     specs).
     The generator changes the output path and holds the offset at IW+4
     (`planet.fO2_source = "user_constant"`). It sets the stop rule above,
-    the separation buoyancy below and energy-limited escape.
+    the separation buoyancy and the heat of the moving melt
+    [below](#the-nominal-venus-case), and energy-limited escape.
     It selects Dayspring 48 and 45 atmospheric levels up to 10$^{-4}$ bar
     without atmospheric conduction. Tests compare all other settings of
     each nominal case with the tutorial configuration.
@@ -421,15 +422,18 @@ melt fraction is 0.050 by mass (0.061 by volume). The run submitted to the
 intercomparison ends at 39 Myr with a melt fraction of 0.062 by volume
 (0.049 by mass).
 
-For the melt-solid separation in the interior module, the configuration
-uses a grain size of 1 mm (`interior_energetics.grain_size = 1e-3`) and
-the viscosity of the melt-solid mixture
-(`interior_energetics.aragog.separation_viscosity = "mixture"`), with the
-buoyancy taken against the solid
-(`interior_energetics.aragog.separation_buoyancy = "solid"`), the form of
-the submitted runs; the PROTEUS default takes it against the mixture on
-the Blake-Kozeny-Carman and Rumpf-Gupte regimes. In this
-run the mantle crystallises as a mush with melt at all depths: at its last
+In a mush, melt and crystals move past each other and the melt transports
+heat. The Earth and Venus configurations set this separation with a grain
+size of 1 mm (`interior_energetics.grain_size = 1e-3`) and 3 settings in
+`[interior_energetics.aragog]`:
+
+| Setting | Value here | What it sets |
+|---|---|---|
+| `separation_viscosity` | `"mixture"`, the default | The mixture of melt and crystals gives the drag viscosity. |
+| `separation_buoyancy` | `"solid"`, as in the submitted runs | The density contrast against the solid drives the melt. The default takes the contrast against the mixture on the Blake-Kozeny-Carman and Rumpf-Gupte regimes. |
+| `separation_heat` | `"interval"`, as in the submitted runs | Moving melt carries the heat of the whole melting interval. The default takes [the heat of the phase change](../Explanations/model.md#how-much-heat-does-moving-melt-carry). |
+
+In this run the mantle crystallises as a mush with melt at all depths: at its last
 row every node of the mantle still holds melt, between 1% and 31%.
 
 ## Takeaways

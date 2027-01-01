@@ -17,14 +17,19 @@ step-by-step guide or the advice below,
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Snapshot ... is damaged: ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `ReadError: ... data.tar lost data at byte ...`, `... data.tar is cut inside ...`, or `Kept ... data.tar` | [Resume stops: the archive lost data](#resume-stops-the-archive-lost-data) |
+| `Resume: ... which holds the melt-redox state, is damaged` | [The melt redox state is damaged](#resume-stops-the-melt-redox-state-is-damaged) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
+| `interior_struct.zalmoxis.gas_pressure is ... but the run was written with`, after `Resume refused:` | [The pressure rule of the mantle](#the-pressure-rule-of-the-mantle) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
+| `melting curves '...' are valid to`, `melting curves '...' start at`, `no pressure limits of the melting curves` or `the resumed run reads the melting curves` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
@@ -120,6 +125,23 @@ The runs of aragog issue 138 show the effect and the cost:
 - At 1e-9, a replayed call (a call that stopped at 1e-8, solved again from its start state) still failed the check in 1 of 4 starts.
 
 A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff retry within 2 times the `rtol` you set. The limit applies only at 1e-10 or below: a value above 1e-10, for example 2e-10 or 5e-10, keeps the factors 2, 5 and 10, so its retries can reach 1e-9 or looser. Set exactly `rtol = 1e-10`. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
+
+### A run stops on its melting curves {#a-run-stops-on-its-melting-curves}
+
+The mantle leaves the pressure range in which the set of `interior_struct.melting_dir` is valid. The message has one of 2 forms:
+
+```console
+melting curves 'my_set' are valid to 10 GPa (the solidus lies above the liquidus); the mantle reaches 20 GPa
+melting curves 'my_set' start at 1 GPa, but the mantle starts at 0.0001 GPa, where they give no melting temperature. Add a first row at 0 GPa
+```
+
+1. Use a set that covers the mantle. [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set) lists the range of each served set.
+2. If the reason is the last row of a file and the range ends at 10<sup>-6</sup> GPa or less, the file holds pressure in GPa. Write the first column in Pa.
+3. If the set starts too deep, use a set that covers the top of the mantle. If you know the temperatures at 0 GPa, you can add that row to both files; the solidus must not lie above the liquidus there.
+
+PROTEUS also stops with a `ValueError` that names the file when a P-T file does not have 2 columns and at least 2 rows, holds text or a value that is not finite, holds a pressure below 0 Pa or a temperature that is not above 0 K, or has 2 rows at 1 pressure.
+
+A resumed run that warns `no pressure limits of the melting curves` holds entropy curves without a stored range, so PROTEUS cannot check them. Compare the mantle pressure with the range of the set, or start a new run. The warning `the resumed run reads the melting curves` means that `melting_dir` names another set than the one in the run folder; the run goes on with the curves and the limits in its folder.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
@@ -226,7 +248,7 @@ A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` o
 Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
-A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
+A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open. A fault of the file system can also replace a part of a complete file by zeros. The resume opens each snapshot and reads all its values; below, a file "opens" when this check finds no error. For a file that does not pass, the log gives the reason in a warning of the form `Snapshot <file> is damaged: <reason>`.
 
 A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open and belong to that row are deleted (a file that records the time of another row stays where it is), and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
 
@@ -253,9 +275,37 @@ The resume stops with a `SnapshotCheckError` when it cannot find out whether a f
 | `exited with` or `failed:` and another error | No cause is known for these errors. Resume again unchanged, and do not move the file. When the error returns for the same file at every resume, see the last row. |
 | A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the next write to the helpfile omits that row. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
 
-A file of full length whose data were lost after it was written, for example one with a zeroed tail, can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
+The interior snapshots of Aragog (`<time>_int.nc`), the orbit snapshots, and the `<time>_redox.nc` file of a SPIDER run with the melt redox state store a SHA-256 digest of their variables in the attribute `content_sha256`. The resume calculates the digest again and refuses a file whose variables changed. A program that changes a value in one of these files, or adds, removes, renames or reshapes a variable, must also store the new digest (`netcdf_digest` in `proteus.utils.helper`), or the resume refuses the file.
+
+Two kinds of file have no digest:
+
+- The JSON snapshot of SPIDER. The resume refuses it when it is not complete JSON, but it cannot detect a changed number.
+- The atmosphere file `<time>_atm.nc`. AGNI compresses its arrays, and netCDF4 raises an error when a part of a compressed array was lost. The single numbers in this file, such as the surface temperature, are not compressed: the resume accepts them when they became zeros. JANUS compresses nothing, so the resume accepts zeros in its arrays too.
+
+An `_int.nc` file that an earlier version of PROTEUS wrote has no digest either. When some of its values became zeros after it was written, for example in a zeroed tail, it can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
 
 The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage (`fsync`) and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name, and after a crash of the machine (a power loss) the name holds the earlier or the complete new file, as far as the file system honours `fsync`. A `.partial` file left by a run that was killed during a write can be deleted, from `data/data.tar` as well. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
+
+### Resume stops: the archive lost data {#resume-stops-the-archive-lost-data}
+
+A run with `params.out.archive_mod` set that is stopped while it adds files to `data/data.tar` leaves an archive that is cut inside its last file. The files it was adding are still in the `data/` folder, because the run deletes them only after the archive is on disk. The next resume removes the cut end with the warning `Removed the incomplete end of ...`, and no file is lost.
+
+Only a run that adds files, or resumes, changes the archive, and it removes a cut end only when `data/` still holds the cut file, with a time that is not earlier than in the archive. `proteus extract-archives` unpacks the complete files and leaves a cut archive as it is. It deletes the archive after the unpack, except when `data/` does not hold the cut file or when the archive changed during the unpack. It then gives the warning `Kept ... data.tar`.
+
+The resume stops with a `tarfile.ReadError` in two cases. The archive can then hold the only copy of a file, so PROTEUS does not change it. Copy the run folder before you do anything else, and keep the damaged archive.
+
+- `... is cut inside <file>, and the folder holds no copy of this file that is as new`: the end of the archive is missing, for example because a copy of the run folder was stopped. The best repair is a complete copy of the archive. Without one, this version of `<file>` and all files after it are lost. Run `proteus extract-archives -c [cfgfile]` to unpack the complete files (it can unpack an older version of `<file>`), move the archive out of `data/`, and resume again.
+- `... lost data at byte N, before its end`: a complete file or other data follow the damaged place. In an empty folder, run `tar --ignore-zeros -xf <run folder>/data/data.tar`. This unpacks what `tar` can still read. When `tar` prints an error or a warning, files are missing or cut: the `tar` of macOS can stop at the damaged place, before files that are whole, and it can write a cut file with its full size. GNU `tar`, the usual one on Linux, continues after the damaged place in more cases. Compare the unpacked files with the times in the helpfile. Move them to `data/`, but keep each file that is already there. Then move the damaged archive out of `data/`, and resume again.
+
+### Resume stops: the melt redox state is damaged {#resume-stops-the-melt-redox-state-is-damaged}
+
+A SPIDER run with `planet.fO2_source = 'from_mantle_redox'` stores the iron and metal of the mantle at each step in `data/<time>_redox.nc`. When the file of the resume row is damaged, the resume stops with `Resume: ... which holds the melt-redox state, is damaged`. The warning before it gives the reason.
+
+1. Copy the run folder.
+2. When you have a good copy of the file, put it back and resume again.
+3. Without a good copy, resume from an earlier row. If `data/data.tar` exists, run `proteus extract-archives -c [cfgfile]` first, or the resume unpacks the same files again. Then move the damaged file and the SPIDER snapshot of the same time (`<time>.json`, with the time rounded to the year) out of `data/`, and resume again. The resume drops this row and starts from an earlier one, with the redox file of that row.
+
+Do not move only the `_redox.nc` file: the run then continues from the interior of that row, but with the initial iron ratio `planet.interior_chem.ferric_fraction_initial` and without the metal that formed before.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
@@ -278,11 +328,23 @@ Resume refused:
   interior_energetics.aragog.separation_buoyancy is 'mixture' in run.toml, but the run was written with 'solid' (output/run/init_coupler.toml); set it to 'solid' to keep the law, or set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
 ```
 
-The run's `init_coupler.toml` records the config of its last start; a resume writes it again only after its first interior step, once every resume check and the mesh check of the interior snapshot have passed. A resume under another `separation_viscosity` or `separation_buoyancy` would change the drainage of melt from the resume row on, so the resume stops; the refused attempt writes only its own `proteus_NN.log` and status 20. Set the field to the recorded value to continue under the same law, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch the law at the resume: the log records one warning per switched law, and `init_coupler.toml` then records the new law with the switch off, so a run that stops before its first new row needs the switch again to go back to the old law. A resume with `-c` pointing at the run's own `init_coupler.toml` compares that file with itself, so an edit of a law in that file is not detected.
+The run's `init_coupler.toml` records the config of its last start; a resume writes it again only after its first interior step, once every resume check and the mesh check of the interior snapshot have passed. A resume under another `separation_viscosity`, `separation_buoyancy` or `separation_heat` would change the drainage of melt, or the heat that this melt carries, from the resume row on, so the resume stops; the refused attempt writes only its own `proteus_NN.log` and status 20. Set the field to the recorded value to continue under the same law, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch the law at the resume: the log records one warning per switched law, and `init_coupler.toml` then records the new law with the switch off, so a run that stops before its first new row needs the switch again to go back to the old law. A resume with `-c` pointing at the run's own `init_coupler.toml` compares that file with itself, so an edit of a law in that file is not detected. The heat acts only in the gravitational separation, so the resume does not compare it when `interior_energetics.trans_grav_sep` is off in the run and in the resume.
 
-A record that names the Aragog module and lacks `separation_viscosity` counts as `'melt'`. Any other law the record does not hold must be set in the config file: a `separation_buoyancy` it lacks, a `separation_viscosity` it lacks when it names no interior module, and both laws when `init_coupler.toml` is missing or unreadable or names another interior module (as after a resume with `interior_energetics.module = 'dummy'`). The allow switch does not cover them. A run without a recorded `separation_buoyancy` ran under `'solid'` with an aragog below 26.10.22 and under `'mixture'` from 26.10.22; each start writes the aragog version to its `proteus_NN.log`.
+A record that names the Aragog module and lacks `separation_viscosity` counts as `'melt'`, and one that lacks `separation_heat` as `'interval'`. To continue a run whose record lacks both under its own drag and its own [heat of the moving melt](../Explanations/model.md#how-much-heat-does-moving-melt-carry), set this in the config file:
 
-The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`) and the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) of the run, with the same allow switch. A record that names the Aragog module and lacks either counts as off. A missing record, or one that names no module and holds no Aragog table, leaves both unchecked, with a note in the log.
+```toml
+[interior_energetics.aragog]
+    separation_viscosity = "melt"
+    separation_heat = "interval"
+```
+
+Any other law the record does not hold must be set in the config file: a `separation_buoyancy` it lacks, a `separation_viscosity` or a `separation_heat` it lacks when it names no interior module, and the 3 laws when `init_coupler.toml` is missing or unreadable or names another interior module (as after a resume with `interior_energetics.module = 'dummy'`). The allow switch does not cover them. A run without a recorded `separation_buoyancy` ran under `'solid'` with an aragog below 26.10.22 and under `'mixture'` from 26.10.22; each start writes the aragog version to its `proteus_NN.log`.
+
+The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`), the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) and the melt fractions of the separation flux (`interior_energetics.aragog.separation_subcell`) of the run, with the same allow switch. A record that names the Aragog module and lacks one of them counts as off. A missing record, or one that names no module and holds no Aragog table, leaves all 3 unchecked, with a note in the log.
+
+If `rheology.enabled` differs, replace all rheology settings in your file, including dotted keys, with the `[interior_energetics.aragog.rheology]` table from `init_coupler.toml`, or remove them all if the record has no such table.
+
+If solid rheology is on in both runs, check all the [solid rheology settings](../Reference/config/interior.md#solid-rheology-interior_energeticsaragogrheology) against `init_coupler.toml`. A record without `activation_energy` uses `"none"`. To keep that law, omit the energy or set it to `"none"`, leave `activation_volume` at zero and leave `activation_volume_decay_pressure` at `inf`.
 
 The same check, with the same allow switch, keeps the core temperature law of every run with the Zalmoxis structure: `adiabat_mode` in `[interior_energetics.aragog.core_module]`, and with `'power_law'` its exponent and pressure shift. A record that names its interior module or holds an Aragog table, and lacks `adiabat_mode`, counts as `'exact'`. A missing record, or one with neither, leaves the law unchecked, with a note in the log.
 
@@ -307,9 +369,24 @@ Resume refused: the interior snapshot output/run/data/5000p000_int.nc holds a me
 
 Set `num_levels`, `cmb_cell_thickness` and `surface_cell_thickness` to the values the run used; `allow_resume_law_change` does not cover the mesh. When the resume builds the solver on a structure that moved since the snapshot (see the structure update below), the check compares the node count and the 2 end cells: a set cell must keep its length to 1 m, and a uniform cell, scaled with the mantle thickness, must agree to 10 %. It does not compare `mass_coordinates`. An older snapshot without `radius_b` is not checked.
 
+With the dummy structure and Aragog, before this step the resume compares `num_levels` with the level count of the run, and `M_int` with `M_int_struct` to a relative tolerance of 1e-9. It stops when they differ. The level count comes from the interior snapshot: its node radii `radius_b`, or in an older snapshot its cell entropies `entropy_s`. Only a run whose snapshot holds neither is checked against the stored profile `zalmoxis_output.dat`. If the message says that this file cannot be read, no snapshot of that row holds the entropy to resume from, and the run must start again from t = 0. The [limits of the dummy structure](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve) list these cases.
+
 A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check.
 Keep `nearest` only if the core boundary condition permits it.
 For `energy_balance` or `gradient`, use the instructions above to change the law or start a new run.
+
+#### The pressure rule of the mantle {#the-pressure-rule-of-the-mantle}
+
+The same check keeps the [pressure rule of the mantle](../Explanations/model.md#the-gas-between-2-structure-solves) (`interior_struct.zalmoxis.gas_pressure`) of every run, because after a switch the mantle would gain or lose all the gas since the last solve in 1 step. A record with a table of the structure or of the interior, but without the rule, counts as `'last_solve'`. A missing record, or one with neither table, leaves the rule unchecked, with a note in the log.
+
+With `interior_energetics.aragog.allow_resume_law_change = true` you can switch the pressure rule at the resume. The first step then has the pressures and the temperatures of the new rule, but its heat columns do not hold the pressure change of the switch itself:
+
+- After a switch to `'follow'`, `step_dE_compression_J` holds the change of the gas in the last row before the stop, and the structure solve that waits for this step, if there is one.
+- After a switch to `'last_solve'`, it holds only the structure solve that waits, if there is one.
+- The 2 points above need `core_bc = 'energy_balance'` or `'core_module'`. With another `core_bc` the first step after a resume holds neither of the 2 changes, also without a switch.
+- With `core_bc = 'energy_balance'`, `step_dE_struct_core_J` holds the heat of the core for the same changes only. `step_dE_core_J` holds this heat and that of the step itself, but not the heat of the switch.
+
+A run that started with an earlier PROTEUS has no surface pressure in the last line of `data/zalmoxis_output.dat`. Its record counts as `'last_solve'`, so a switch to `'follow'` needs the allow switch. Its mantle then keeps the pressures of the last solve until the next one, also in the first step, and the log warns once.
 
 ### A resumed run and the uninterrupted run {#a-resumed-run-and-the-uninterrupted-run}
 
@@ -319,10 +396,10 @@ This needs a mesh file of the earlier structure: the copy saved with its row (`d
 
 ```text
 Resume: the interior snapshot at t = 3.220037e+02 yr is on an earlier structure (...) and no row with a mesh file of that structure is left.
-Resume: a structure update was pending at the stop. With core_bc = 'core_module' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
+Resume: a structure update was pending at the stop. With core_bc = 'gradient' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
 ```
 
-The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
+The first appears when no mesh file of the earlier structure is left. The second appears when `core_bc` is neither `energy_balance` nor `core_module`, or when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
 
 ### A resumed run with the sub-grid lid {#a-resumed-run-with-the-sub-grid-lid}
 
@@ -563,7 +640,7 @@ The `Julia exit` line of the log names the way Julia ends and counts the default
 
 If a process waits at exit:
 
-1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 (`Error`) is final: the run has ended, and the wait comes after its end. This section covers a run with a final code. A code of 0 or 1, or no readable `status` file, means that the run has written no final code; no test covers a wait at exit in that case.
+1. Read the file `status` in the output folder of the run. A code from 10 to 19 or 29 (`Completed`) or from 20 to 28 or 30 to 32 (`Error`) is final: the run has ended, and the wait comes after its end. This section covers a run with a final code. A code of 0 or 1, or no readable `status` file, means that the run has written no final code; no test covers a wait at exit in that case.
 2. With a final code, end the process with `kill -TERM <pid>`, and with `kill -KILL <pid>` if it does not end. Output that a C or Fortran library still holds in a buffer can be lost.
 3. To avoid the wait, run with 1 Julia thread: set `PYTHON_JULIACALL_THREADS=1` and do not give the Python option `-X juliacall-threads` with a value that asks for more than 1 thread (such as `2`, `auto` or `1,1`), since PROTEUS reads that option first.
 4. Report the wait in an issue on the PROTEUS repository, with the `Julia exit` line of the log, any warning of PROTEUS about the Julia exit, the operating system, and the Julia and juliacall versions.

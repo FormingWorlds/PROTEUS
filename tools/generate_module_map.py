@@ -256,7 +256,7 @@ SUB_DISPATCHES = [
         'Star',
         '`star.mors.tracks`',
         'star/wrapper.py',
-        'get_new_spectrum',
+        'init_star',
         'selects the Spada or Baraffe evolution tracks within MORS',
     ),
     (

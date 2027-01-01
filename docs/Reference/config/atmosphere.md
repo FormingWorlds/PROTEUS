@@ -27,6 +27,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | `spectral_bands` | str | `"64"` | Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names. |
 | `spectral_cache` | str or none | `none` | Folder in which to reuse prepared spectral files across runs that share a stellar spectrum. None disables the cache and every run builds its own. |
 | `num_levels` | int | `50` | Number of vertical atmosphere levels. Must be >= 15. |
+| `surf_level_density` | float | `1.0` | Number of AGNI levels per decade of pressure at the surface, relative to the top, 1 to 20. 1 spaces the levels evenly. For a surface pressure below about 100 bar, 5.5 with `num_levels = 72` resolves the gas just above the surface. |
 | `p_top` | float | `1e-10` | Top-of-atmosphere pressure \[bar\]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column. Must be > 0. |
 | `p_obs` | float or Literal or none | `0.02` | Observation pressure level \[bar\] (transit radius). Set to 'none' (-> None) to instead let AGNI determine this pressure level self-consistently from the optical depth (see `agni.tau_obs`, `agni.wl_obs`); AGNI only. |
 | `overlap_method` | str | `"ee"` | Gas overlap method. Choices: 'ro', 'rorr', 'ee'. |
@@ -48,8 +49,9 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `surf_state` | str | `"skin"` | Surface energy balance scheme. Choices: `"mixed_layer"`, `"fixed"`, `"skin"`. |
-| `surface_d` | float or str | `0.01` | Conductive skin thickness \[m\], or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'saturation' needs `surf_state='skin'`; while the layers are negligible the surface is fixed (T_surf = T_magma). |
+| `surface_d` | float or str | `0.01` | Conductive skin thickness \[m\], or 'convection' to derive it at each step from the heat flux of the convecting magma ocean, the melt viscosity (`interior_energetics.melt_viscosity`) and `surface_convection_coefficient`, or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'convection' and 'saturation' need `surf_state='skin'`; with 'saturation' the surface is fixed (T_surf = T_magma) while the layers are negligible. |
 | `surface_k` | float or str | `2.0` | Conductive skin thermal conductivity \[W m-1 K-1\], or 'saturation' to combine the conductivities of the stacked condensate layers in series, k = d / sum(d_i / k_i). |
+| `surface_convection_coefficient` | float | `0.089` | Coefficient C \[1\] of the convective heat flux F = C k dT / D Ra^(1/3) that sets the skin thickness with `surface_d = 'convection'`, 0.05 to 0.2. The default 0.089 is the value for a free surface, from Solomatov (2015)[^cite-solomatov2015]. Must be >= 0.05 and <= 0.2. |
 
 **Solver limits**
 
@@ -75,12 +77,15 @@ interior heat flux. The `fastchem_*` parameters apply when
 |---|---|---|---|
 | `solve_energy` | bool | `true` | Solve for an energy-conserving atmosphere solution. |
 | `convection` | bool | `true` | Account for convective heat transport, using MLT. |
+| `convection_moist` | bool | `false` | Include the heat of condensation of all gases that rain out in the convection. Requires `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`. |
+| `convection_kstop` | float or int or none | `none` | Mixing coefficient \[m2/s\] in layers where heavy vapour makes warm gas denser than cold gas, so that convection stops. From 1e-8 to 1e8, and 0 is refused. With 'none' convection never stops. Requires `convection_moist = true`. |
 | `conduction` | bool | `true` | Account for conductive heat transport, using Fourier's law. On by default, for a more stable temperature in the optically thin upper atmosphere. |
 | `sens_heat` | bool | `true` | Include sensible heat flux at surface. |
 | `rainout` | bool | `true` | Enable volatile condensation and evaporation in the atmosphere. |
 | `oceans` | bool | `true` | Enable volatile ocean formation at the surface. |
 | `latent_heat` | bool | `false` | Account for latent heat from condense/evap when solving temperature profile. Requires `rainout=true`. |
 | `real_gas` | bool | `false` | Use real gas equations of state in atmosphere, where possible. |
+| `helium_table` | bool | `false` | Take the density of helium from the table of Chabrier et al. (2019)[^cite-chabrier2019] instead of the Van der Waals equation. Requires ``real_gas=true``, the table in ``He.nc`` and an AGNI version that accepts ``helium_table`` in ``atmosphere.setup!``, as the pinned AGNI does. |
 | `thermo_functions` | bool | `true` | Use temperature-dependent thermodynamic properties. |
 | `chemistry` | str or none | `none` | Atmospheric chemistry treatment. Choices: `none`, `"eq"`. |
 | `mlt_criterion` | str | `"s"` | Convection criterion. Options: (l)edoux, (s)chwarzschild. Choices: `"l"`, `"s"`. |
@@ -266,8 +271,11 @@ steady-state mixing ratios from a chemical reaction network.
 Cross-field constraints enforced when the config file loads:
 
 - Refuse coupling the chemistry to AGNI unless AGNI solves the climate.
+- With surface_d = 'convection' and Aragog or SPIDER, refuse interior_energetics.surface_bc_mode = 'grey_body', which ignores the flux through the layer, interior_energetics.param_utbl, a second model of the same temperature drop, and interior_energetics.const_properties, which replaces melt_log10visc by const_log10visc.
+- With surface_d = 'convection' and melt_viscosity = 'constant', warn when interior_energetics.melt_log10visc is above 0 (1 Pa s), which is stiffer than a hot melt.
 - A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy.
 - A skin from saturation stays fixed unless atmodeller forms condensates.
+- ``surface_flux_law = 'follow'`` needs Aragog with CVODE, EOS tables and no mush-base lid, an AGNI atmosphere over a skin that is not from saturation, and ``prevent_warming`` off.
 - Aerosol scattering needs band-resolved RT.
 - Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file.
 - Refuse `continua = false` with JANUS, which always includes the continuum.
@@ -275,15 +283,19 @@ Cross-field constraints enforced when the config file loads:
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.
 - Refuse coupled chemistry, and automatic chemistry without a module.
+- AGNI combines `convection_moist = true` only with `convection = true`, `rainout = true`, `latent_heat = false` and `mlt_criterion = "s"`, and `convection_kstop` only with `convection_moist = true`.
 - p_obs is either a positive pressure \[bar\], or None ('none' in the config file), which lets AGNI determine the photosphere self-consistently from optical depth instead. The latter is only meaningful for AGNI.
 - Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have.
 - Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode.
-- surface_d and surface_k are each a positive number, or both 'saturation'.
+- surf_level_density is a finite number from 1 to 20, and 1 with JANUS or the dummy module.
+- surface_d and surface_k are each a positive number, or both 'saturation'; surface_d can also be 'convection'.
 - Reject enabling this option when the dummy atmos_clim module is selected.
 <!-- END GENERATED: config-constraints atmosphere -->
 
 ---
 
-**See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
+**See also:** [Atmosphere modules](../../Explanations/model.md#atmosphere-climate-agni-janus) | [Surface layer of the magma ocean](../../Explanations/surface_layer.md) | [Earth analogue tutorial](../../Tutorials/earth_analogue.md)
 
+[^cite-chabrier2019]: G. Chabrier, S. Mazevet, F. Soubiran, *[A New Equation of State for Dense Hydrogen-Helium Mixtures](https://doi.org/10.3847/1538-4357/aaf99f)*, The Astrophysical Journal, 872, 51, 2019.
 [^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. Preprint (2024) [arXiv:2409.04386](https://arxiv.org/abs/2409.04386). PROTEUS downloads the surface spectra from [Zenodo record 15880455](https://zenodo.org/records/15880455). [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
+[^cite-solomatov2015]: V. Solomatov, *[Magma Oceans and Primordial Mantle Differentiation](https://doi.org/10.1016/B978-0-444-53802-4.00155-X)*, Treatise on Geophysics (Second Edition), 9, 81-104, 2015.

@@ -18,7 +18,7 @@ M_core_earth = 1.94e24  # kg
 FEI2021_LIQUIDUS_P_CALIB_PA = 500e9  # Pa
 # EOS name prefixes of the PALEOS family. The mantle EOS is matched to derive
 # the solidus from mushy_zone_factor; the config validator matches the core
-# and ice-layer EOS too.
+# EOS too.
 PALEOS_EOS_PREFIXES = ('PALEOS:', 'PALEOS-2phase:', 'PALEOS-API:', 'PALEOS-API-2phase:')
 # Temperature-dependent silicate EOS whose energetics read melting_dir and the WB P-S set.
 TDEP_EOS_PREFIXES = ('WolfBower2018', 'RTPress100TPa')
@@ -214,6 +214,16 @@ CONDENSATE_HELD_MASS_KG = 1.0
 # stays fixed [m2 K W-1]; the skin then lowers T_surf by F * 1e-5 K, about 1 K at 1e5 W m-2.
 SKIN_RESISTANCE_MIN = 1.0e-5
 
+# Liquid MgSiO3 at the magma surface, for the layer thickness from convection: the PALEOS table
+# at 0.01 to 5 GPa and 2500 to 3000 K, rounded.
+SURFACE_MELT_DENSITY = 2400.0  # [kg m-3]
+SURFACE_MELT_HEAT_CAPACITY = 2400.0  # [J kg-1 K-1]
+SURFACE_MELT_EXPANSIVITY = 7.0e-5  # [K-1]
+
+# Smallest heat loss in the layer thickness from convection [W m-2]. The law has no value for a
+# planet that gains heat; the thickness goes as the heat loss to the power -1/4.
+SURFACE_LAYER_FLUX_MIN = 100.0
+
 # Molar masses of elements [kg mol-1], from https://iupac.qmul.ac.uk/AtWt/
 element_mmw = {
     'H': 1.008000000e-03,
@@ -311,19 +321,14 @@ C_solar = 2.884e-4  # Solar C/H ratio
 N_solar = 6.761e-5  # Solar N/H ratio
 S_solar = 1.318e-5  # Solar S/H ratio
 
-# Protosolar noble gas abundances, expressed as X/H mass ratios, derived from
-# the Lodders (2003) protosolar abundances (ApJ 591:1220). These drive the
-# noble gas 'solar' budget mode. They are approximate reference values (the
-# neon and argon solar abundances in particular carry real uncertainty), and
-# planetary bodies are depleted in noble gases by orders of magnitude relative
-# to solar, so the solar mode is an upper-bound scaling rather than a
-# realistic default budget.
+# Protosolar X/H mass ratios of the noble gas 'solar' budget mode, 10**(A - 12) * M_X / M_H
+# with A of Lodders, Bergemann & Palme (2025), Table 6, column log (E/H)+12, Proto-Solar.
 noble_solar_mass_ratio = {
-    'He': 3.79e-1,
-    'Ne': 2.25e-3,
-    'Ar': 1.25e-4,
-    'Kr': 1.48e-7,
-    'Xe': 2.32e-8,
+    'He': 3.90e-1,
+    'Ne': 3.48e-3,
+    'Ar': 1.54e-4,
+    'Kr': 2.09e-7,
+    'Xe': 3.20e-8,
 }
 
 # Radionuclide heat production and half-life from Ruedas (2017) via SPIDER; isotope molar

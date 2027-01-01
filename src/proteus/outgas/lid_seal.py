@@ -56,8 +56,10 @@ from calliope.solubility import (
 )
 from scipy.optimize import brentq
 
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.burial_ledger import build_ledger, ledger_total
 from proteus.outgas.common import element_masses_from_species, set_element_ratios
+from proteus.outgas.mass_factor import gas_gravity
 from proteus.utils.constants import (
     gas_list,
     noble_gases,
@@ -91,11 +93,9 @@ _LAW = {
     'CO': SolubilityCO(),
     'CH4': SolubilityCH4(),
     'N2': SolubilityN2('dasgupta'),
-    'S2': SolubilityS2(),
+    'S2': SolubilityS2(fO2_model=IW_BUFFER),
     **{g: SolubilityNobleGas(g) for g in noble_gases},
 }
-# S2 pressure [bar] below which the S2 law is continued by its square root in pressure.
-S2_CUTOFF = 1.0e-20
 # Leaks at which the end-state check samples the step residual of a species.
 SCAN_POINTS = 17
 # Gauss-Seidel sweeps over the species of a leak step: relative change and limit.
@@ -340,7 +340,10 @@ def add_crystals(hf_row: dict, hf_all) -> None:
 
 
 def _pressures(kg: dict, mol: dict, gravity: float, r_int: float) -> tuple[dict, dict, float]:
-    """Mixing ratios [1], partial pressures [bar] and P_surf = M_atm g / A [bar], A = 4 pi R^2."""
+    """Mixing ratios [1], partial pressures [bar] and P_surf = M_atm g / A [bar], A = 4 pi R^2.
+
+    ``gravity`` is the one of :func:`~proteus.outgas.mass_factor.gas_gravity` [m s-2].
+    """
     area = 4.0 * np.pi * r_int**2
     m_atm, n_atm = sum(kg.values()), sum(mol.values())
     p_surf = m_atm * gravity / area * 1e-5
@@ -357,7 +360,7 @@ def _atmosphere(hf_row: dict) -> tuple[dict, dict]:
 def _refresh_atmosphere(hf_row: dict) -> None:
     """Partial pressures, mixing ratios, element ratios and column masses from the masses."""
     kg, mol = _atmosphere(hf_row)
-    vmr, bar, p_surf = _pressures(kg, mol, float(hf_row['gravity']), float(hf_row['R_int']))
+    vmr, bar, p_surf = _pressures(kg, mol, gas_gravity(hf_row), float(hf_row['R_int']))
     m_atm = sum(kg.values())
     n_atm = sum(mol.values())
     for s in gas_list:
@@ -388,9 +391,7 @@ def equilibrium_fractions(
     ``fo2_shift`` [log10], and the noble gases by Henry's law (Jambon et al.
     1986), each at its partial pressure in ``bar`` [bar]. CO, CH4 and the noble
     gases dissolve only where ``outgas.calliope.include_*`` is set, and every
-    fraction is 0 with ``outgas.calliope.solubility`` off. Below
-    ``S2_CUTOFF`` the S2 fraction is the law at ``S2_CUTOFF`` times the square root of
-    the pressure ratio, which is the same law, so the floor is continuous down to 0 bar.
+    fraction is 0 with ``outgas.calliope.solubility`` off.
     """
     calliope = config.outgas.calliope
     x = dict.fromkeys(soluble_gases, 0.0)
@@ -401,8 +402,7 @@ def equilibrium_fractions(
     for s in soluble_gases:  # every law is 0 at p = 0, where the CO law warns
         p = bar[s]
         if calliope.is_included(s) and p > 0.0:
-            q = max(p, S2_CUTOFF) if s == 'S2' else p
-            x[s] = 1e-6 * float(_LAW[s](q, *args.get(s, ()))) * np.sqrt(p / q)
+            x[s] = 1e-6 * float(_LAW[s](p, *args.get(s, ())))
     return x
 
 
@@ -449,7 +449,7 @@ def _floor_model(config: Config, hf_row: dict, per_kg: dict):
         )
     reservoir = reservoirs(config, hf_row)[0]
     kg0, mol0 = _atmosphere(hf_row)
-    gravity, r_int = float(hf_row['gravity']), float(hf_row['R_int'])
+    gravity, r_int = gas_gravity(hf_row), float(hf_row['R_int'])
 
     def floor_of(leak: dict, s: str) -> float:
         kg = {g: m + leak.get(g, 0.0) for g, m in kg0.items()}
@@ -718,11 +718,7 @@ def run_lid_seal_step(
     on a remelt.
     """
     from proteus.outgas.compaction import BRANCH_REMELT
-    from proteus.outgas.wrapper import (
-        check_ic_oxygen_budget,
-        run_crystallized,
-        run_outgassing_and_vapourisation,
-    )
+    from proteus.outgas.wrapper import run_crystallized, run_outgassing_and_vapourisation
 
     seal = config.outgas.lid_seal
     reset_step_columns(hf_row)
@@ -753,7 +749,6 @@ def run_lid_seal_step(
         assert_sealed_row(hf_row)
     else:
         run_outgassing_and_vapourisation(dirs, config, hf_row, first_iter)
-        check_ic_oxygen_budget(config, hf_row)
         if (
             not (init_stage or impact)
             and delta >= seal.delta_close

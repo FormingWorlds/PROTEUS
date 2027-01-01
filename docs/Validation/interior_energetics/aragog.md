@@ -2,11 +2,12 @@
 
 ## What this page checks
 
-This page checks 2 results of the Aragog interior solver: the heat flux out of the core and the radiogenic power of the mantle.
+This page checks 3 results of the Aragog interior solver: the heat flux out of the core, the rows that a run writes while the base of the mantle freezes, and the radiogenic power of the mantle.
 If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
 
 The first 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
 The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
+The next case checks the [extra rows](#extra-rows-while-the-lowest-mantle-cell-freezes) at the melt levels of the lowest cell.
 The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
 Each case compares the code with a physical requirement, a reference run or published values.
 The test details give the tolerance and the command to repeat the check.
@@ -43,7 +44,7 @@ When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` wi
 The radiogenic power test starts from `input/dummy.toml` and uses Aragog with PALEOS v2, a set of equation-of-state tables of the mantle rock.
 It takes the structure from Zalmoxis and runs PROTEUS 5 times for 150 years, each time from another age of the star.
 Each run starts from a molten mantle with 4000 K at the surface and about 7060 K at its base, with tidal heating off.
-The table lists the 5 `reference_pinned` tests on this page.
+The table lists the 6 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
@@ -51,6 +52,7 @@ The table lists the 5 `reference_pinned` tests on this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
+| `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps` | The same run with steps of 12 yr and no melt levels | 0.7 Earth masses with 32 melt levels: the time of each later level within 1 %, the first level in the step of 12 yr in which the cell starts to freeze (0.1 % of the time beyond each end is allowed), and the mean heat flux out of the core between 2 levels within 2 %. | 2026-12-28 |
 | `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth` | McDonough et al. (2020)[^cite-mcdonough2020] Table 3; Ruedas (2017)[^cite-ruedas2017] Table 2 | Radiogenic power at 5 ages from 0.1 to 4.5 billion years: within 2 % of the published budget and within 0.3 % of the hand calculation. | 2026-12-24 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
@@ -250,6 +252,47 @@ The run without the key and the reference run resolve to the same configuration,
     - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
 
+## Extra rows while the lowest mantle cell freezes
+
+**Why this check exists.** A run adds a row each time the lowest mantle cell reaches the next [melt level](../../Explanations/coupling_loop.md#rows-while-the-base-of-the-mantle-freezes), and then takes the rest of the cut step.
+A level at the wrong time would give a wrong history of the freezing, and a rest of the wrong length would move the ordinary steps.
+
+**What it tests.** A planet of 0.7 Earth masses with the Aragog interior starts fully molten and loses a fixed heat flux of $3 \times 10^5\ \mathrm{W\,m^{-2}}$ to space.
+The run has steps of 600 yr and the default of 32 melt levels.
+The lowest cell must reach each level after the first at the same time as in a run with steps of 12 yr, to 1 %.
+The first level, where the cell starts to freeze, must lie in the step of 12 yr in which the cell of that run starts to freeze, or at most 0.1 % of the time outside it.
+The mean heat flux out of the core between 2 levels must agree to 2 %.
+Every level down to the lowest melt fraction of the run must have a row.
+A second test compares the ordinary rows with those of a run with the same steps and no levels.
+Their times, the melt fraction of the lowest cell and the temperature of the core-mantle boundary must agree.
+
+**How we know the right answer.** The run with short steps resolves the freezing without any level.
+A fixed surface flux makes the comparison exact: the mantle loses the same heat in both runs, however long the steps are.
+
+**Why it matters.** The heat flux out of the core falls when the lowest cell starts to freeze.
+With steps of 600 yr and no levels, a run shows only the mean over the time before and after this fall.
+
+![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition.svg#only-light)
+![Melt fraction of the lowest mantle cell and heat flux out of the core against time, for short steps, long steps and long steps with levels](../../assets/validation/interior_energetics_core_transition_dark.svg#only-dark)
+
+**How to read the plot.** The upper panel shows the melt fraction of the lowest cell against time in years, and the lower panel the heat flux out of the core.
+The circles are the rows of the run with levels, and the squares are the run with the same long steps and no levels.
+Each circle and each square in the lower panel is the mean flux since the row before.
+The solid line is the run with short steps; in the lower panel it shows the mean flux of this run between each circle and the circle before, as stairs.
+Neighbouring stairs with the same value look like 1 stair.
+A pass has the circles on the line in the upper panel, and at the right end of their stairs in the lower panel.
+The first square after the fall can lie above the line, because its mean also holds the time before the fall.
+
+**Known limit.** With a surface flux that follows the surface temperature, the levels do not remove the error of a long step.
+The step before the first level keeps the surface flux of its start.
+In the [tutorial](../../Tutorials/core_transition.md#step-5-find-the-time-of-a-melt-fraction), with steps of 1000 yr, the levels come 5 to 7 % too early, and without levels the same melt fractions come 48 to 51 % too early.
+
+??? info "Test details"
+    - Reference: the same run with 0 levels and steps of 12 yr, a comparison of the code with itself.
+    - Tolerance: 0.1 % of the time beyond each end of the step of 12 yr for the first level, 1 % in the time of each later level (observed: $2.4 \times 10^{-5}$) and 2 % in the mean heat flux between 2 levels (observed: 0.6 % between the first 2 levels, where the flux falls within 3 steps of the reference, and 0.04 % after them). Ordinary rows: $10^{-9}$ relative in time, $2 \times 10^{-5}$ in melt fraction, $2 \times 10^{-6}$ relative in the temperature of the core-mantle boundary.
+    - Test id: `tests/integration/test_slow_core_transition.py::test_the_levels_against_a_run_with_short_steps`, and `tests/integration/test_slow_core_transition.py::test_the_levels_add_rows_and_move_no_ordinary_step` for the ordinary rows
+    - Command: `pytest tests/integration/test_slow_core_transition.py -m slow --validation-plots`
+
 ## The radiogenic power is that of the silicate Earth
 
 **Why this check exists.** The heat of radioactive decay depends on the mass of the silicate, on the amounts of K, Th and U in it, and on the decay data. An interior solver that gives its cells a wrong mass, or applies the amounts at a wrong age, heats the mantle too much or too little. The run shows no error.
@@ -292,7 +335,7 @@ The test cannot find an error in a number that both papers share. It compares th
     - Tolerance: 2 % to McDonough et al. (2020) and 0.3 % to the hand calculation, on each row of each run.
     - Test id: `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth`
     - Command: `pytest tests/integration/test_slow_radiogenic_power.py --validation-plots`
-    - Related checks: `F_radio` times $4\pi R^2$, with $R$ the radius of the top of the Aragog mesh in m, gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
+    - Related checks: `F_radio` times $4\pi R^2$, with $R$ the radius of the top of the Aragog mesh in m, gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). In these runs each cell also has the density of the dummy structure to a relative $10^{-9}$, while the density of the equation-of-state tables differs from it by more than 5 % in at least one cell. The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

@@ -31,10 +31,12 @@ require the optional JAX stack.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from aragog.parser import _PhaseMixedParameters
+import attrs
+from aragog.parser import _EnergyParameters, _PhaseMixedParameters
 
 if TYPE_CHECKING:
     from aragog.jax.phase import PhaseParams
@@ -78,6 +80,9 @@ class _PhaseParamsInputs:
         Buoyancy of the gravitational-separation velocity ('mixture' or
         'solid'). Shared: the numpy type stores the string, the JAX type
         stores it as the ``separation_buoyancy_mixture`` flag.
+    melt_viscosity : str
+        Viscosity of the melt ('constant' or 'mgsio3'). Shared by both types under the same
+        name.
     latent_heat_of_fusion, phase_transition_width : float
         Numpy-only mixed-phase quantities.
     const_properties : bool
@@ -106,6 +111,7 @@ class _PhaseParamsInputs:
     matprop_smooth_width: float
     separation_viscosity: str
     separation_buoyancy: str
+    melt_viscosity: str
 
     # Numpy mixed-phase parameters only.
     latent_heat_of_fusion: float
@@ -162,6 +168,7 @@ def _phase_params_from_config(config: Config) -> _PhaseParamsInputs:
         matprop_smooth_width=float(ie.spider.matprop_smooth_width),
         separation_viscosity=ie.aragog.separation_viscosity,
         separation_buoyancy=ie.aragog.separation_buoyancy,
+        melt_viscosity=ie.melt_viscosity,
         latent_heat_of_fusion=float(ie.latent_heat_of_fusion),
         phase_transition_width=float(ie.phase_transition_width),
         const_properties=bool(ie.const_properties),
@@ -223,6 +230,7 @@ def build_mixed_phase_params(
         grain_size=inputs.grain_size,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        melt_viscosity=inputs.melt_viscosity,
         matprop_smooth_width=inputs.matprop_smooth_width,
         const_properties=inputs.const_properties,
         const_rho=inputs.const_rho,
@@ -247,8 +255,8 @@ def solid_rheology_kwargs(config: Config) -> dict:
     -------
     dict
         Empty when the rheology is off, so that the aragog defaults apply; otherwise
-        ``{'rheology': SolidRheologyParams(enabled=True, mlt_bottom_slope=...)}`` with the
-        configured slope and the aragog defaults for the rest.
+        ``{'rheology': SolidRheologyParams(...)}`` with every field of the config table and the
+        aragog defaults for the rest.
 
     Raises
     ------
@@ -266,12 +274,37 @@ def solid_rheology_kwargs(config: Config) -> dict:
             'interior_energetics.aragog.rheology.enabled = true needs an aragog whose entropy '
             'solver reads the rheology; the installed aragog does not'
         )
-    rheology = config.interior_energetics.aragog.rheology
-    return {
-        'rheology': SolidRheologyParams(
-            enabled=True, mlt_bottom_slope=rheology.mlt_bottom_slope
+    rheology = attrs.asdict(config.interior_energetics.aragog.rheology)
+    return {'rheology': SolidRheologyParams(**rheology)}
+
+
+def separation_subcell_kwargs(config: Config) -> dict:
+    """Return the sub-cell keyword of the aragog energy and JAX phase parameters.
+
+    Parameters
+    ----------
+    config : Config
+        The PROTEUS configuration.
+
+    Returns
+    -------
+    dict
+        Empty when ``interior_energetics.aragog.separation_subcell`` is off, so that an aragog
+        without the setting runs too; otherwise ``{'separation_subcell': True}``.
+
+    Raises
+    ------
+    RuntimeError
+        If the setting is on and the installed aragog does not have it.
+    """
+    if config.interior_energetics.aragog.separation_subcell is not True:
+        return {}
+    if 'separation_subcell' not in inspect.signature(_EnergyParameters).parameters:
+        raise RuntimeError(
+            'interior_energetics.aragog.separation_subcell = true needs an aragog with this '
+            'setting; the installed aragog does not have it'
         )
-    }
+    return {'separation_subcell': True}
 
 
 def build_jax_phase_params(config: Config) -> PhaseParams:
@@ -317,6 +350,9 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,
         separation_viscosity=inputs.separation_viscosity,
         separation_buoyancy=inputs.separation_buoyancy,
+        **separation_subcell_kwargs(config),
+        melt_viscosity=inputs.melt_viscosity,
+        separation_heat=config.interior_energetics.aragog.separation_heat,
         **solid_rheology_kwargs(config),
     )
 

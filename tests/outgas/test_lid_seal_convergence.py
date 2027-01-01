@@ -26,7 +26,7 @@ FO2 = 2.0  # [log10] IW offset of the closing solve, as in _eq_row
 ATM0 = {'H2O': 1.0e17, 'CO2': 5.0e16, 'N2': 1.0e16}  # [kg]
 PHI0, PHI1, SPAN, STEPS = 0.19, 0.135, 4.3e4, 120  # melt fraction path over SPAN [yr]
 # Error over each atmospheric mass at STEPS: largest 1.17e-3 (H2O, tau 1e7), bound with a
-# 30 % margin; a floor taken at the step start gives 2.8e-3 (tau 1e7) to 0.30 (tau 1e2).
+# 30 % margin; a floor taken at the start of the step gives 2.4e-3 (tau 1e7) to 0.046.
 ATM_TOL = 1.5e-3
 
 
@@ -101,7 +101,8 @@ def test_leak_step_converges_to_the_continuous_law(tau):
     inventory = np.tile(ref[:3] + ref[3:], 2)
     code = {n: _code(tau, n) for n in (STEPS, 4 * STEPS)}
     err = {n: np.abs(code[n] - ref) / inventory for n in code}
-    assert err[STEPS].max() < 1e-4
-    assert (np.abs(code[STEPS][:3] - ref[:3]) / ref[:3]).max() < ATM_TOL
+    for n, end in code.items():
+        assert err[n].max() < 1e-4, n
+        assert (np.abs(end[:3] - ref[:3]) / ref[:3]).max() < ATM_TOL, n
     if SPAN / STEPS / tau < 0.1:
         assert err[STEPS].max() / err[4 * STEPS].max() > 3.5

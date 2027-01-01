@@ -46,6 +46,7 @@ def _short_run(tmp_path):
     cfg = runner.config
     cfg.params.out.path = str(tmp_path / 'run')
     cfg.interior_energetics.module = 'aragog'
+    cfg.interior_energetics.aragog.cmb_transition_levels = 0  # level rows move the stored plot
     cfg.interior_struct.melting_dir = 'Monteux-600'
     cfg.params.dt.initial, cfg.params.dt.minimum, cfg.params.dt.maximum = 450.0, 45.0, 4500.0
     cfg.params.stop.time.minimum, cfg.params.stop.time.maximum = 1.0e2, 1.0e3
@@ -67,6 +68,7 @@ def _mush_state(runner, mode):
 
     cfg = copy.deepcopy(runner.config)
     cfg.interior_energetics.aragog.separation_buoyancy = mode
+    cfg.interior_energetics.aragog.separation_heat = 'interval'
     cfg.params.resume = False
     interior_o = Interior_t(cfg.interior_energetics.num_levels)
     interior_o._spider_eos_dir = runner.interior_o._spider_eos_dir
@@ -126,6 +128,7 @@ def test_the_configured_buoyancy_reaches_the_built_solver(tmp_path, validation_p
     for built, state in ((solver, mix), (solver_sol, sol)):
         x = np.ravel(built.state.phase_staggered.melt_fraction())
         assert np.all(np.diff(x) > 0.0), 'the melt fraction does not rise upward'
+        np.testing.assert_array_equal(state.jgrav_b[[0, -1]], 0.0)
         below = _separation_heat_flux(built, np.r_[x[0], x])[1:-1]
         above = _separation_heat_flux(built, np.r_[x, x[-1]])[1:-1]
         np.testing.assert_allclose(state.jgrav_b[1:-1], np.minimum(below, above), rtol=1e-9)

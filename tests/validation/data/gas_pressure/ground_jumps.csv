@@ -1,0 +1,11 @@
+# Ground temperature before and after 5 structure solves of a coupled run with gas_pressure last_solve
+# planet of 4.8 Earth masses, about 1 percent of H by mass, melting tables twostate and debye893, update_dphi_abs 0.05
+# P_solve: surface pressure of the solve before [bar]; P_now: that of this solve; P_solve_late: of the row after the solve before
+# T_before, T_after: T_magma [K] of the row of this solve, which still has the old pressures, and of the row after it
+# PROTEUS with Aragog, Zalmoxis, CALLIOPE and AGNI, December 2026, rows of runtime_helpfile.csv
+melt,P_solve,P_now,P_solve_late,T_before,T_after
+0.9485,52166.719557,54751.307728,52485.267757,3612.561810,3622.667788
+0.8964,54751.307728,58077.923558,55457.058524,3622.667056,3635.362532
+0.8450,58077.923558,61269.992982,58402.130323,3635.362397,3647.522284
+0.7926,61269.992982,64916.042134,61652.672846,3647.522044,3661.112990
+0.7425,64916.042134,68855.421821,65400.547154,3661.112599,3675.759004
