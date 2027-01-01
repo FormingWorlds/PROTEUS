@@ -42,8 +42,8 @@ pair of files per available source.
 
 ## Atmosphere snapshots
 
-`data/<time>_atm.nc` holds the profiles of 1 atmosphere in NetCDF format.
-With `atmos_clim.agni.dense_scattering`, `<time>_atm.nc` holds `scatter_fac`, the Rayleigh scattering relative to a dilute gas. With `atmos_clim.agni.refraction` it holds `refract_sq`, the squared refractive index. Both have 1 value per layer and no unit.
+`data/<time>_atm.nc` holds the profiles of the atmosphere at the model time `<time>`, in NetCDF format. `<time>` is in years with 3 decimals and `p` for the point, for example `884p700_atm.nc`.
+With `atmos_clim.agni.dense_scattering = true` the file also holds `scatter_fac`, the Rayleigh scattering relative to a dilute gas. With `atmos_clim.agni.refraction = true` it holds `refract_sq`, the squared refractive index. Both have 1 value per layer and no unit.
 
 ## Stellar spectrum files
 

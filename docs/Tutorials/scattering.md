@@ -254,7 +254,7 @@ The page [Rayleigh scattering in AGNI](../Validation/atmos_clim/rayleigh.md#carb
 
 ## Step 7: light in dense gas
 
-In dense gas the molecules cannot come close to each other. Their light waves then partly cancel, and the gas often scatters less light per kilogram. The refractive index also rises above 1. How much more heat does the steam planet of step 1 lose?
+In dense gas the molecules keep a distance from each other, so the density is more even. Their light waves then partly cancel, and the gas often scatters less light per kilogram. The refractive index also rises above 1. How much more heat does the steam planet of step 1 lose?
 
 Two options of `[atmos_clim.agni]` include this: `dense_scattering` and `refraction`. Both are off by default. [Scattering and refraction in dense gas](../Explanations/model.md#scattering-and-refraction-in-dense-gas) explains them. An AGNI without these options stops the run with the message `need a newer AGNI`.
 This script writes the configuration with both options:

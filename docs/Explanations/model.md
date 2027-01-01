@@ -315,14 +315,14 @@ n_\mathrm{r}^2 = \frac{1 + 2y}{1 - y} .
 $$
 
 With `refraction = true`, AGNI divides the mass of each layer in the transport of heat radiation by $n_\mathrm{r}^2$.
-In deep gas that is thick to light, the heat flow of light then grows by $n_\mathrm{r}^2$ at the same temperatures[^cite-kowalski2004].
+In deep gas that is thick to light, the heat flow of light then grows by $n_\mathrm{r}^2$ at the same temperatures. This follows from the equations of Kowalski & Saumon (2004)[^cite-kowalski2004].
 
 The division is exact for gas that is thick to light and for gas that only scatters.
 Between these limits a layer exchanges too little heat with the light. In [trial calculations with deep atmospheres](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) this changes the heat loss by about 1 % or less.
 
-Starlight keeps the full mass of each layer.
-This is right for scattered starlight that the gas also absorbs: in the equations of scattered light the index cancels, so it does not change how fast such light fades with depth.
-Two effects are missing: starlight that is only scattered would need the factor, and a slanted beam of the star bends towards the vertical. [What remains uncertain](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) gives their size.
+Only heat radiation gets this division. Starlight keeps the full mass of each layer.
+For starlight that the gas both scatters and absorbs, the index cancels in the equations. So it does not change how fast such light fades with depth.
+Two effects are missing. Starlight that is only scattered would need the division too. A slanted beam of the star also bends towards the vertical. [What remains uncertain](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain) gives their size.
 
 #### The density behind both options
 
@@ -336,7 +336,7 @@ $$
 Here $a$, in J m$^3$, is the strength of the attraction.
 $Z$ corrects for the volume of the spheres: it is the hard-sphere law of Carnahan & Starling (1969)[^cite-carnahan1969].
 The spheres fill the share $\eta_0 = (\pi/6)\,n\,d^3$ of the volume, where $d$ is their diameter in m.
-Real molecules are softer than spheres, so the law uses $\eta = \eta_0/(1 + s\,\eta_0)$, where $s$ sets the softness.
+Real molecules are softer than spheres. So $Z$ takes an effective share $\eta = \eta_0/(1 + s\,\eta_0)$, where $s$ sets the softness.
 The diameter is $d = d_0\,(T/1500\,\mathrm{K})^{-q}$, so the spheres shrink when the gas gets hotter. $d_0$ is the diameter at 1500 K, and $q$ sets how fast it shrinks.
 The table `GASES` of the AGNI module `fluid` holds $d_0$, $q$, $a$, $s$, $\alpha$ and $F$. For 12 gases, helium included, the first 4 are fits to published equations of state. Neon, argon, krypton and xenon are hard spheres with sizes from their viscosities.
 This density sets only the scattering and the refraction. The heights and masses of the layers keep the density that `real_gas` selects.
@@ -344,10 +344,10 @@ This density sets only the scattering and the refraction. The heights and masses
 #### Limits of the dense gas options
 
 - **Cold gas.** Below 700 K the law takes its values at 700 K. It is not meant for such gas deeper than about 1,000 bar. A run writes 1 warning when a layer below 700 K lies deeper than 100 bar.
-- **Steam near its critical point.** At 700 K and 300 bar the law gives less than half of the $S(0)$ of the reference equation of water, so such steam scatters more light than AGNI calculates ([numbers](../Validation/atmos_clim/dense_gas.md#hot-and-deep-gas)).
+- **Steam near its critical point.** At 700 K the peak of $S(0)$ lies at 450 bar in place of 350 bar. So the law gives less than half of the scattering at 350 bar and more than twice at 450 bar. From 900 K up it is within 7 % ([numbers](../Validation/atmos_clim/dense_gas.md#steam-near-its-critical-point)).
 - **Very deep gas.** No data test the law above 100,000 bar. A run writes 1 warning when a layer lies deeper.
-- **Sulphur vapour.** The equations for $n_\mathrm{r}$ and for the scattering grow without limit when $y$ comes close to 1. AGNI therefore gives no value above $y = 0.7$, where $n_\mathrm{r}^2 = 8$. Up to 300,000 bar only almost pure S$_2$ gets there ([pressures](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain)).
-- **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.
+- **Sulphur vapour.** The equations for $n_\mathrm{r}$ and for the scattering grow without limit when $y$ comes close to 1. AGNI therefore gives no value above $y = 0.7$, where $n_\mathrm{r}^2 = 8$. Up to 300,000 bar only gas with much S$_2$ gets there. Pure S$_2$ at 1,500 K does above about 18,300 bar, and the run stops ([other states](../Validation/atmos_clim/dense_gas.md#what-remains-uncertain)).
+- **Other species.** Up to 1 % of the molecules can lack constants, for example rock vapour. The same holds for molecules that AGNI does not list, as equilibrium chemistry can form in hot gas. With more, the run stops when the gas is deeper than 1 bar. Above this level such gas counts as dilute.
 - **No usable value.** The solver rejects a trial temperature without a usable density or index. If the final state has none, the run stops with the gas, the temperature and the pressure.
 - **AGNI version.** An AGNI without these options stops the run at the start when one of them is on.
 
@@ -1071,5 +1071,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.
 [^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-pressure melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94, 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
 [^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
-[^cite-kowalski2004]: P. M. Kowalski, D. Saumon, *[Radiative Transfer in the Refractive Atmospheres of Very Cool White Dwarfs](https://doi.org/10.1086/386280)*, The Astrophysical Journal, 607, 970-981, 2004.
-[^cite-carnahan1969]: N. F. Carnahan, K. E. Starling, *[Equation of State for Nonattracting Rigid Spheres](https://doi.org/10.1063/1.1672048)*, The Journal of Chemical Physics, 51, 635-636, 1969.
+[^cite-kowalski2004]: P. M. Kowalski, D. Saumon, *[Radiative Transfer in the Refractive Atmospheres of Very Cool White Dwarfs](https://doi.org/10.1086/386280)*, The Astrophysical Journal, 607, 970-981, 2004. [SciX](https://scixplorer.org/abs/2004ApJ...607..970K/abstract).
+[^cite-carnahan1969]: N. F. Carnahan, K. E. Starling, *[Equation of State for Nonattracting Rigid Spheres](https://doi.org/10.1063/1.1672048)*, The Journal of Chemical Physics, 51, 635-636, 1969. [SciX](https://scixplorer.org/abs/1969JChPh..51..635C/abstract).

@@ -276,7 +276,7 @@ Cross-field constraints enforced when the config file loads:
 - Aerosol scattering needs band-resolved RT.
 - Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file.
 - Refuse `continua = false` with JANUS, which always includes the continuum.
-- Refuse agni.dense_scattering unless AGNI runs with rayleigh = true, and refuse both dense gas options without AGNI or with the grey-gas scheme.
+- Refuse agni.dense_scattering unless AGNI runs with rayleigh = true. Refuse agni.dense_scattering and agni.refraction without AGNI or with the grey-gas scheme.
 - Refuse `escape_bc = true` unless the surface mixing ratios are fixed.
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.

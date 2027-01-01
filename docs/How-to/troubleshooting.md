@@ -29,7 +29,7 @@ step-by-step guide or the advice below,
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | `melting curves '...' are valid to`, `melting curves '...' start at`, `no pressure limits of the melting curves` or `the resumed run reads the melting curves` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
-| `AGNI has no dense gas values for the solved column` or `need a newer AGNI` | [A run stops on the dense gas options](#a-run-stops-on-the-dense-gas-options) |
+| `AGNI has no dense gas values for the solved column`, `need a newer AGNI` or `failure (no values for dense gas)` | [A run stops on the dense gas options](#a-run-stops-on-the-dense-gas-options) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
@@ -127,12 +127,13 @@ A resumed run that warns `no pressure limits of the melting curves` holds entrop
 
 ### A run stops on the dense gas options {#a-run-stops-on-the-dense-gas-options}
 
-The run stops with 1 of 2 messages:
+The run stops with 1 of 3 messages:
 
 - `AGNI has no dense gas values for the solved column`: a layer has no density or no refractive index. The message names the gas, the temperature and the pressure. Compare them with the [limits of the dense gas options](../Explanations/model.md#limits-of-the-dense-gas-options).
 - `need a newer AGNI`: the installed AGNI does not have these options.
+- `Could not allocate atmosphere object. With agni.dense_scattering = true the spectral file must hold Rayleigh data for more than 1 gas.`: take another spectral file, or set `dense_scattering` to `false`.
 
-The solver of AGNI goes back from a state without values and searches on. When it finds no way on, the log has `failure (no values for dense gas)`, and PROTEUS treats this solve like any other solve that failed.
+The log can also hold `failure (no values for dense gas)`. The solver of AGNI goes back from each trial temperature at which a layer has no value. When it finds no other way, this solve fails. PROTEUS treats it like any other [failed atmosphere solve](../Explanations/coupling_loop.md#steps-with-a-failed-solve).
 
 To run without the dense gas law, set `dense_scattering` and `refraction` in `[atmos_clim.agni]` to `false`.
 
