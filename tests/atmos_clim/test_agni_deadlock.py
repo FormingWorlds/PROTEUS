@@ -481,6 +481,19 @@ def test_extract_agni_failure_reason_max_iterations():
     assert reason != 'unparsed'
 
 
+def test_extract_agni_failure_reason_dense_gas():
+    """A solver that finds no state with values for dense gas has its own reason, also when an
+    earlier attempt failed in another way."""
+    from proteus.atmos_clim.agni import _extract_agni_failure_reason
+
+    lines = [
+        '[error]     failure (objective function)\n',
+        '[warn]     failure (no values for dense gas)\n',
+    ]
+    assert _extract_agni_failure_reason(lines) == 'dense_gas'
+    assert _extract_agni_failure_reason(lines[:1]) == 'objective_function'
+
+
 def test_extract_agni_failure_reason_picks_last_attempt():
     """When multiple AGNI attempts emit failures within one PROTEUS
     iteration, the parser must report the LAST one (the one that drove
