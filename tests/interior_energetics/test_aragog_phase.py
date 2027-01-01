@@ -955,20 +955,43 @@ def test_mush_buoyancy_mismatch_stops_setup(site, requested, actual):
     assert repr(requested) in str(err.value) and repr(actual) in str(err.value)
 
 
-@pytest.mark.parametrize('jax', [False, True])
-def test_mush_buoyancy_on_aragog_without_the_option(config_minimal, jax):
+_MUSH_BUILDERS = pytest.mark.parametrize(
+    'name, build, args',
+    [
+        (
+            'proteus.interior_energetics.aragog_phase._PhaseMixedParameters',
+            build_mixed_phase_params,
+            (_SOLIDUS, _LIQUIDUS),
+        ),
+        ('aragog.jax.phase.PhaseParams', build_jax_phase_params, ()),
+    ],
+    ids=['numpy', 'jax'],
+)
+
+
+@_MUSH_BUILDERS
+def test_mush_buoyancy_on_aragog_without_the_option(config_minimal, name, build, args):
     """An Aragog without the option accepts the default and refuses local at setup."""
     config = read_config_object(config_minimal)
-    name = (
-        'aragog.jax.phase.PhaseParams'
-        if jax
-        else ('proteus.interior_energetics.aragog_phase._PhaseMixedParameters')
-    )
-    build = build_jax_phase_params if jax else build_mixed_phase_params
-    args = () if jax else (_SOLIDUS, _LIQUIDUS)
+    # The mock signature is (*args, **kwargs), so it stands for an Aragog without the option.
     with patch(name, side_effect=lambda **kw: kw) as constructor:
         assert 'mush_buoyancy' not in build(config, *args)
         config.interior_energetics.aragog.mush_buoyancy = 'local'
         with pytest.raises(RuntimeError, match='mush_buoyancy.*local.*Aragog'):
             build(config, *args)
         assert constructor.call_count == 1
+
+
+@_MUSH_BUILDERS
+def test_mush_buoyancy_reaches_an_aragog_with_the_option(config_minimal, name, build, args):
+    """Each builder passes the configured law to a constructor that declares it."""
+    config = read_config_object(config_minimal)
+
+    def constructor(*, mush_buoyancy=None, **_):
+        """Return the law that the builder passed."""
+        return mush_buoyancy
+
+    with patch(name, new=constructor):
+        assert build(config, *args) == 'mean'
+        config.interior_energetics.aragog.mush_buoyancy = 'local'
+        assert build(config, *args) == 'local'

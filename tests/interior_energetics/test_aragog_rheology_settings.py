@@ -292,24 +292,27 @@ def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
     entropy = np.full(pressure.size, S_SOL + fraction * (S_LIQ - S_SOL))
     node.set_entropy(entropy)
     node.update()
-    jax = evaluate_phase(EntropyEOS_JAX(tmp_path / 'tables'), params, pressure, entropy)
+    jax_phase = evaluate_phase(EntropyEOS_JAX(tmp_path / 'tables'), params, pressure, entropy)
 
     # At fixed pressure the tables give T proportional to S and constant phase densities.
+    # Units: delta_t [K], rho [kg/m^3], alpha [1/K], gradients alpha T/Cp [kg K/J].
     rho = 1 / ((1 - fraction) / 4500 + fraction / 4050)
     delta_t = _solidus(pressure) * (S_LIQ - S_SOL) / S_SOL
-    local = rho * (1 / 4050 - 1 / 4500) / delta_t
-    mean = (4500 - 4050) / rho / delta_t
+    alpha_local = rho * (1 / 4050 - 1 / 4500) / delta_t
+    alpha_mean = (4500 - 4050) / rho / delta_t
 
     def coefficient(alpha, reference_entropy):
         """Apply the positive map to expansivity [1/K] and return alpha T/Cp [kg K/J]."""
         positive = 0.5 * (alpha + np.hypot(alpha, 1e-8))
         return positive * delta_t / (S_LIQ - S_SOL) * entropy / reference_entropy
 
-    exact = coefficient(local, entropy)
-    approx = coefficient(mean, (S_SOL + S_LIQ) / 2)
-    assert np.all(np.abs(approx / exact - 1) > 0.01)
-    expected = exact if mode == 'local' else approx
+    gradient_local = coefficient(alpha_local, entropy)
+    gradient_mean = coefficient(alpha_mean, (S_SOL + S_LIQ) / 2)
+    assert np.all(np.abs(gradient_mean / gradient_local - 1) > 0.01)
+    expected = gradient_local if mode == 'local' else gradient_mean
     actual = -node.dTdrs() / node.gravitational_acceleration()
     np.testing.assert_allclose(np.ravel(actual), expected, rtol=1e-10)
-    jax_value = jax.thermal_expansivity * jax.temperature / jax.flow_heat_capacity
+    jax_value = (
+        jax_phase.thermal_expansivity * jax_phase.temperature / jax_phase.flow_heat_capacity
+    )
     np.testing.assert_allclose(np.ravel(jax_value), expected, rtol=1e-10)
