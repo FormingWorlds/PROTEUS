@@ -47,6 +47,7 @@ The tests in `tests/integration/test_slow_agni_dense_gas.py` run the real AGNI a
     - Tolerance: relative 5 % (N$_2$) and 10 % (CO$_2$). The largest differences are 4.4 % and 4.7 %.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_and_carbon_dioxide_follow_their_equations_of_state`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_and_carbon_dioxide_follow_their_equations_of_state --validation-plots`
+    - Last compared: 1 January 2027.
 
 ## Hot and deep gas
 
@@ -89,6 +90,7 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
     - Tolerance: 4 cm$^3$ mol$^{-1}$ for $B$, where the differences are -3.6 to -1.0; relative 10 % for $S(0)$, where the differences are -9.1 to +5.4 %. Cold gas: -7 to +2 % for CO$_2$ at 550 to 650 K, -14 to -4 % at 500 K, and +8 to +26 % for CO. Steam: 7 % at 900 to 1,200 K, 13 % at 800 K, 16 % at 700 K, and -56 to -54 % at 700 K and 300 bar.
     - Test ids: `test_hot_nitrogen_follows_its_second_virial_coefficient`, `test_hot_and_deep_gas_stays_near_other_descriptions`, `test_gas_colder_than_the_floor_has_a_known_miss` and `test_steam_near_its_critical_point_has_a_known_miss` in `tests/integration/test_slow_agni_dense_gas.py`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_slow_agni_dense_gas.py --validation-plots`
+    - Last compared: 1 January 2027.
 
 ## Light from thin to dense nitrogen
 
@@ -110,6 +112,7 @@ The density law, taken at 600 K in place of 700 K, stays within 10 % for CO. So 
     - Tolerance: relative 1 % for each band and column. The options change the share by less than 2 % at 10 bar, and by a factor of 1.6 to 1.8 at 10,000 bar.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_lets_more_light_through`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_dense_nitrogen_lets_more_light_through --validation-plots`
+    - Last compared: 1 January 2027.
 
 ## A factor in each layer
 
@@ -128,12 +131,13 @@ No plot: the test compares each layer with the value that it set.
     - Tolerance: relative 1 %.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_the_second_gas_array_acts_in_each_layer`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_the_second_gas_array_acts_in_each_layer`
+    - Last compared: 1 January 2027.
 
 ## Starlight in dense nitrogen
 
 **Why this check exists.** AGNI treats starlight with another scheme than heat radiation, and without the refractive index.
 
-**What it tests.** Starlight of 300 to 500 nm goes down through 10,000 bar of N$_2$ to a black ground. N$_2$ only scatters this light. The test compares the share that reaches the ground, with and without the 2 options. With them, more light must get through.
+**What it tests.** Starlight of 300 to 500 nm goes down through 10,000 bar of N$_2$ to a black ground. N$_2$ only scatters this light. The star stands overhead and at 70 degrees from the zenith. The test compares the share that reaches the ground, with and without the 2 options. With them, more light must get through.
 
 **How we know the right answer.** For starlight with the cosine $c$ of the zenith angle, the exact share is $[1 - (1 - e^{-\tau/c})(1/2 - 3c/4)] / (1 + 3\tau/4)$. The optical depth $\tau$ holds the scattering factor $f$, but not $n_\mathrm{r}^2$. The test calculates $f$ with its own solution of the density equation. The factors 3/4 and 1/2 belong to the two-stream scheme PIFM80 that AGNI uses for starlight.
 
@@ -146,24 +150,7 @@ No plot: the test compares 1 number per band.
     - Tolerance: relative 1 % for each band. The share with the options is more than 1.5 times the share without them.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_starlight_follows_the_two_stream_solution_in_dense_nitrogen`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_starlight_follows_the_two_stream_solution_in_dense_nitrogen`
-
-## Thin gas keeps its fluxes
-
-**Why this check exists.** A run with a thin atmosphere must keep its results when the options are on.
-
-**What it tests.** At 1 bar the test runs N$_2$, CO and steam with CO$_2$, with and without the options.
-
-**How we know the right answer.** A gas at 1 bar is close to an ideal gas. So the column without the options is the reference.
-
-**Why it matters.** The options stay on for a whole run, also after the planet has lost most of its gas.
-
-No plot: each band flux is compared with 1 other number.
-
-??? info "Test details"
-    - Reference: the same column without the options.
-    - Tolerance: each band flux changes by less than 0.5 % or 1e-5 W m$^{-2}$, the round-off of the smallest fluxes.
-    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
-    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
+    - Last compared: 1 January 2027.
 
 ## Heat flow through thick gas
 
@@ -185,8 +172,49 @@ No plot: each band flux is compared with 1 other number.
     - Tolerance: between the squared refractive indices of the 2 layers, plus or minus 0.5 %.
     - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_the_heat_flow_through_thick_gas_grows_with_the_index`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_the_heat_flow_through_thick_gas_grows_with_the_index --validation-plots`
+    - Last compared: 1 January 2027.
 
-## The density law is stable and a resumed run repeats its fluxes
+## Checks of the code
+
+These checks compare AGNI with itself or with a definition. They have no published reference and no plot.
+
+### Thin gas keeps its fluxes
+
+**Why this check exists.** A run with a thin atmosphere must keep its results when the options are on.
+
+**What it tests.** At 1 bar the test runs N$_2$, CO and steam with CO$_2$, with and without the options.
+
+**How we know the right answer.** A gas at 1 bar is close to an ideal gas. So the column without the options is the reference.
+
+**Why it matters.** The options stay on for a whole run, also after the planet has lost most of its gas.
+
+??? info "Test details"
+    - Reference: the same column without the options.
+    - Tolerance: each band flux changes by less than 0.5 % or 1e-5 W m$^{-2}$, the round-off of the smallest fluxes.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_at_1_bar_dense_gas_changes_nothing`
+    - Last compared: 1 January 2027.
+
+### Heat loss of a solved deep atmosphere
+
+**Why this check exists.** A run does not use fixed temperatures. AGNI looks for the temperatures at which the atmosphere loses as much heat as it gets, and it does this with the factors of the dense gas in place.
+
+**What it tests.** AGNI solves N$_2$ with 5,000 bar above a ground at 2500 K, without convection, once with and once without the options. A second part sends S$_2$ to the law at a state without a value.
+
+**How we know the right answer.** In a solved atmosphere the net heat flow is the same at all heights. With the options N$_2$ scatters less light back, so the heat loss must be larger. A state without a value must stop the run.
+
+**Why it matters.** The heat loss sets how fast the planet cools.
+
+The heat loss is 292 kW m$^{-2}$ without the options and 374 kW m$^{-2}$ with them, 28 % more.
+
+??? info "Test details"
+    - Reference: the same atmosphere without the options.
+    - Tolerance: 1 % for the net flux at all heights. The heat loss with the options is between 1.1 and 1.5 times the heat loss without them.
+    - Test id: `tests/integration/test_slow_agni_dense_gas.py::test_a_solved_atmosphere_loses_more_heat_with_the_options`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py::test_a_solved_atmosphere_loses_more_heat_with_the_options`
+    - Last compared: 1 January 2027.
+
+### The density law is stable and a resumed run repeats its fluxes
 
 **Why this check exists.** A density that falls with pressure has no meaning. A resumed run with other factors would change its heat loss.
 
@@ -196,13 +224,12 @@ No plot: each band flux is compared with 1 other number.
 
 **Why it matters.** Every layer of a run uses this law.
 
-No plot: both checks are identities of the code.
-
 ??? info "Test details"
     - Reference: the definition of $S(0)$, and the first atmosphere.
     - Tolerance: relative 2e-5 for $S(0)$, equal in all bits for the fluxes.
     - Test ids: `test_the_density_law_is_stable_for_each_gas` and `test_a_new_atmosphere_repeats_the_dense_gas_fluxes_in_all_bits` in `tests/integration/test_slow_agni_dense_gas.py`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_dense_gas.py -k "density_law_is_stable or new_atmosphere_repeats"`
+    - Last compared: 1 January 2027.
 
 ## What remains uncertain
 
@@ -215,7 +242,7 @@ For it, we changed each input of the law in columns of 2 planets, one with much 
 - **No data.** No measurement gives $S(0)$ of any gas at 2,000 K and more than 10,000 bar.
 - **Refraction.** With `refraction` the exchange of heat between a layer and the light is too weak, except in gas that is thick to light or that only scatters. The exact form changes the heat loss of 4 deep atmospheres by 0.3 % or less in another radiation code. Two partial tests in AGNI gave 0.4 and 1.1 %.
 - **Starlight that is only scattered.** Starlight keeps the full mass of each layer. For starlight that is never absorbed this is wrong where $n_\mathrm{r}^2$ is above 1: AGNI then lets too little of it through. We looked at 6 atmospheres of hot rocky planets, with 700 to 105,000 bar of mostly CO or N$_2$. At the depth where 1 % of the starlight is left, $n_\mathrm{r}^2$ is between 1.02 and 1.30.
-- **Slanted starlight.** The beam of the star bends towards the vertical in dense gas. AGNI keeps its direction. With the default angle of 48 degrees the way of the beam through a layer is then 1 % too long where $n_\mathrm{r}^2$ is 1.02, and 12 % too long where it is 1.30.
+- **Slanted starlight.** The beam of the star bends towards the vertical in dense gas. AGNI keeps its direction. With the default angle of 48 degrees the way of the beam through a layer is then too long by 1 % where $n_\mathrm{r}^2$ is 1.02, and by 13 % where it is 1.30. At the depth where AGNI has 1 % of the beam left, at most 1.7 % would be left.
 - **Mixtures.** In a mixture AGNI adds the volumes of the pure gases.
 - **Sulphur vapour.** Almost pure S$_2$ has no value in this law above about 9,000 bar at 700 K, 18,300 bar at 1,500 K, 32,700 bar at 3,000 K and 49,700 bar at 5,000 K, because its refractive index then comes close to a singularity of the equation. A run with such gas stops. All other gases have values to 300,000 bar.
 

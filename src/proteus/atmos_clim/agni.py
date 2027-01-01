@@ -973,11 +973,11 @@ def init_agni_atmos(
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
 
     # Light in dense gas; an AGNI without these options still runs when they are off
-    dense = config.atmos_clim.agni.dense_scattering
-    if (dense or config.atmos_clim.agni.refraction) and not hasattr(jl.AGNI, 'fluid'):
+    scattering = config.atmos_clim.agni.dense_scattering
+    if (scattering or config.atmos_clim.agni.refraction) and not hasattr(jl.AGNI, 'fluid'):
         UpdateStatusfile(dirs, 22)
         raise RuntimeError('agni.dense_scattering and agni.refraction need a newer AGNI')
-    if dense:
+    if scattering:
         setup_kwargs['flag_dense_scattering'] = True
     if config.atmos_clim.agni.refraction:
         setup_kwargs['flag_refraction'] = True
@@ -1025,7 +1025,7 @@ def init_agni_atmos(
             if config.atmos_clim.continua and input_sf != 'greygas'
             else ''
         )
-        if dense:
+        if scattering:
             hint += (
                 ' With agni.dense_scattering = true the spectral file must hold Rayleigh data '
                 'for more than 1 gas.'

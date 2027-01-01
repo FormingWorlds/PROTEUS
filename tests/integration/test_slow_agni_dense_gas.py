@@ -69,9 +69,13 @@ def fluid():
         return agni_mod.jl.AGNI.fluid
 
 
-def test_proteus_and_agni_use_the_same_floor(fluid):
+def test_proteus_and_agni_use_the_same_floor_and_message(fluid):
     """The warning of PROTEUS for cold gas starts at the temperature below which AGNI keeps the
-    values of the density law."""
+    values of the density law. PROTEUS knows the text with which the solver of AGNI ends when it
+    finds no state with values."""
+    solver = agni_mod.jl.AGNI.solver.solve_energy
+    text = str(solver._classify_status(solver.CODE_GAS, 1)[2])
+    assert agni_mod._extract_agni_failure_reason([text]) == 'dense_gas'
     assert agni_mod.DENSE_COLD_TMP == fluid.T_FLOOR
     volumes = [fluid.volume_structure('CO', t, 1e8)[0] for t in (300.0, 700.0, 710.0)]
     assert volumes[0] == volumes[1] < volumes[2]
@@ -273,7 +277,7 @@ def test_dense_nitrogen_lets_more_light_through(fluid, validation_plot):
     pressures = (10.0, 100.0, 1000.0, 10000.0)  # [bar]
     for p_surf in pressures:
         for on in (False, True):
-            options = {name: on for name in SWITCHES}
+            options = dict.fromkeys(SWITCHES, on)
             with _atmosphere({'N2': 1.0}, p_surf, 3500.0, **options) as atmos:
                 assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, True)
                 up = np.array(atmos.band_u_lw)[:, :N_DARK]
@@ -346,57 +350,60 @@ def test_the_second_gas_array_acts_in_each_layer(fluid):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_starlight_follows_the_two_stream_solution_in_dense_nitrogen(fluid):
-    """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam with the
-    cosine c = 0.5 of the zenith angle, the 2-stream equations (PIFM80) let the share
-    [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The depth tau has the
-    scattering factor of dense gas, so more light gets through 10,000 bar than without it. The
-    refractive index is not in tau: with it tau would be 14 % smaller."""
+    """N2 only scatters starlight of 300 to 500 nm. With a black ground and a direct beam at the
+    zenith angle z, c = cos(z), the 2-stream equations (PIFM80) let the share
+    [1 - (1 - exp(-tau/c)) (1/2 - 3c/4)] / (1 + 3 tau/4) reach the ground. The bracket is 1.25 at
+    0 degrees and 0.76 at 70 degrees. The depth tau has the scattering factor of dense gas, so
+    more light gets through 10,000 bar than without it. The refractive index is not in tau: with
+    it tau would be 14 % smaller."""
     share = {}
     for on in (False, True):
-        options = {name: on for name in SWITCHES}
+        options = dict.fromkeys(SWITCHES, on)
         with _atmosphere(
             {'N2': 1.0}, 10000.0, 2500.0, state={'F_ins': 1000.0}, **options
         ) as atmos:
-            atmos.zenith_degrees = 60.0
-            assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
-            down = np.array(atmos.band_d_sw)
             bands = np.arange(N_DARK, np.sum(_band_limits(atmos)[1] < 500e-9))
-            mass = np.array(atmos.layer_σ)  # [kg m-2]
-            f, n2 = _own_factors(fluid, atmos) if on else (np.ones(1), np.ones(1))
-            mass = mass * f
+            f, n2 = _own_factors(fluid, atmos)
+            mass = np.array(atmos.layer_σ) * (f if on else 1.0)  # [kg m-2]
             tau = _coefficients(atmos)[INDEX['N2'], bands] * mass.sum()
-            c = 0.5
-            assert (np.max(n2) > 1.2) == on
-        assert bands.size >= 3 and tau.min() > 100 and down[0, bands].min() > 1
-        share[on] = down[-1, bands] / down[0, bands]
-        exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
-        np.testing.assert_allclose(share[on], exact, rtol=1e-2)
-    assert np.all(share[True] > 1.5 * share[False])
+            assert bands.size >= 3 and tau.min() > 100 and n2.max() > 1.2
+            for angle in (0.0, 70.0):
+                atmos.zenith_degrees = angle
+                assert agni_mod.jl.AGNI.energy.radtrans_b(atmos, False)
+                down = np.array(atmos.band_d_sw)[:, bands]
+                assert down[0].min() > 1
+                c = np.cos(np.radians(angle))
+                exact = (1 - (1 - np.exp(-tau / c)) * (0.5 - 0.75 * c)) / (1 + 0.75 * tau)
+                share[on, angle] = down[-1] / down[0]
+                np.testing.assert_allclose(share[on, angle], exact, rtol=1e-2)
+    for angle in (0.0, 70.0):
+        assert np.all(share[True, angle] > 1.5 * share[False, angle])
 
 
 @pytest.mark.physics_invariant
 def test_a_solved_atmosphere_loses_more_heat_with_the_options(monkeypatch):
-    """`run_agni` solves N2 with 20,000 bar at a ground of 2500 K. The net flux is the same at
-    every level, and with both options the heat loss is larger. The gas between 100 and 20,000 bar
-    is hotter than 700 K, so there is no warning. S2 that is too cold for a refractive index stops
-    the run with the gas, the temperature and the pressure in the error."""
+    """`run_agni` solves N2 with 5,000 bar at a ground of 2500 K. Without convection it finds the
+    balance in its first attempt. The net flux is the same at every level, and with both options
+    the heat loss is larger. The gas between 100 and 5,000 bar is hotter than 700 K, so there is
+    no warning. S2 that is too cold for a refractive index stops the run with the gas, the
+    temperature and the pressure in the error."""
     monkeypatch.setattr(agni_mod, '_DENSE_WARNED', set())
-    options = dict(
-        real_gas=True, rainout=False, oceans=False, conduction=False, sens_heat=False
-    )
-    options.update(surf_state='fixed', solution_rtol=1e-3, solution_atol=0.1)
+    grid = dict(p_top=1e-2, num_levels=30)
+    options = dict(grid, real_gas=True, rainout=False, oceans=False, conduction=False)
+    options.update(sens_heat=False, convection=False, surf_state='fixed')
+    options.update(solution_rtol=1e-3, solution_atol=0.1)
+    with _atmosphere({'N2': 1.0}, 5e3, 2500.0, **grid) as atmos:
+        start = np.maximum(700.0, 2500.0 * (np.array(atmos.p) / 5e8) ** 0.25)
     loss = {}
     for on in (False, True):
-        switches = {name: on for name in SWITCHES}
-        with _atmosphere({'N2': 1.0}, 2e4, 2500.0) as atmos:
-            start = np.maximum(700.0, 2500.0 * (np.array(atmos.p) / 2e9) ** 0.25)
+        switches = dict.fromkeys(SWITCHES, on)
         with _atmosphere(
-            {'N2': 1.0}, 2e4, 2500.0, start, state={'F_ins': 0.0}, **options, **switches
+            {'N2': 1.0}, 5e3, 2500.0, start, state={'F_ins': 0.0}, **options, **switches
         ) as atmos:
             net = np.array(atmos.flux_tot)
         np.testing.assert_allclose(net, net[0], atol=0.5, rtol=1e-2)
         loss[on] = net[0]
-    assert 1.05 * loss[False] < loss[True] < 5 * loss[False]
+    assert 1.1 * loss[False] < loss[True] < 1.5 * loss[False]
     assert agni_mod._DENSE_WARNED == set()
     with pytest.raises(RuntimeError, match='S2.*T=.*p='):
         with _atmosphere(
