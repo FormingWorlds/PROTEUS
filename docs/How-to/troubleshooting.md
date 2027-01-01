@@ -132,7 +132,7 @@ The run stops with 1 of 2 messages:
 - `AGNI has no dense gas values for the solved column`: a layer has no density or no refractive index. The message names the gas, the temperature and the pressure. Compare them with the [limits of the dense gas options](../Explanations/model.md#limits-of-the-dense-gas-options).
 - `need a newer AGNI`: the installed AGNI does not have these options.
 
-A solver that gets close to such a state can also end without a balance. The log then has warnings that start with `Dense gas:`, and PROTEUS treats the failed solve like any other one.
+The solver of AGNI goes back from a state without values and searches on. When it finds no way on, the log has `failure (no values for dense gas)`, and PROTEUS treats this solve like any other solve that failed.
 
 To run without the dense gas law, set `dense_scattering` and `refraction` in `[atmos_clim.agni]` to `false`.
 

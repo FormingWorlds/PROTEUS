@@ -362,6 +362,7 @@ _AGNI_FAILURE_MARKERS = (
     ('failure (maximum time)', 'max_time'),
     ('failure (configuration)', 'configuration'),
     ('failure (objective function)', 'objective_function'),
+    ('failure (no values for dense gas)', 'dense_gas'),
     ('failure (other; last step not ok)', 'last_step_failed'),
     ('failure (hydrostatic integration)', 'hydrostatic_integration'),
     ('failure (other)', 'unknown'),
@@ -1025,7 +1026,10 @@ def init_agni_atmos(
             else ''
         )
         if dense:
-            hint += ' agni.dense_scattering needs a spectral file with more than 1 gas.'
+            hint += (
+                ' With agni.dense_scattering = true the spectral file must hold Rayleigh data '
+                'for more than 1 gas.'
+            )
         raise RuntimeError('Could not allocate atmosphere object.' + hint)
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects
