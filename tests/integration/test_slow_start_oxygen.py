@@ -58,11 +58,20 @@ def points():
 
 
 def _figure(points):
-    """Offset at T_REF and O per H of the 2 seeds of each planet, less those of the exact solve."""
+    """Offset at T_REF and O per H of the 2 seeds of each planet, less those of the exact solve.
+
+    The marks are rounded, since the solves of a start repeat the offsets to about 1e-4 dex only
+    from one computer to the next: offsets to 0.05 dex and errors of the first seed to 0.01.
+    """
     import matplotlib.pyplot as plt
 
     x, grey = np.arange(len(points)), plt.rcParams['text.color']
     shift, first, by_hand, ratio, excess = np.array([points[p] for p in PLANETS]).T
+    first, by_hand, excess = (
+        (20.0 * first).round() / 20.0,
+        (20.0 * by_hand).round() / 20.0,
+        excess.round(2),
+    )
     fig, (ax, bx) = plt.subplots(1, 2, figsize=(7.8, 4.0), layout='constrained')
     ax.axhline(0.0, color=grey, lw=0.8, alpha=0.5)
     ax.plot(x, first, 's', color='C1', fillstyle='none', ms=9, label='first seed')
