@@ -679,7 +679,7 @@ def run_atmosphere(
 
     # A rejected column cannot supply a tangent to a flux from another solve.
     hf_row['lid_surface_share'] = 0.0
-    hf_row['F_atm_slope'] = atm_output.get('F_atm_slope', 0.0)
+    hf_row['F_atm_slope'] = 0.0
     if (
         config.atmos_clim.module == 'agni'
         and atmos_o.converged

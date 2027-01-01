@@ -761,8 +761,9 @@ def lid_open_flux(hf_row: dict) -> float:
     Raises
     ------
     LidOpenFluxError
-        For an ``F_atm``, ``T_surf`` or ``lid_T_base`` that is not finite under a live lid. The
-        other lid columns are those that :func:`check_lid_inputs` passed before the solve.
+        For nonfinite ``F_atm`` under a lid, even at zero cover, or nonfinite
+        ``T_surf`` or ``lid_T_base`` under positive cover. The other lid columns passed
+        :func:`check_lid_inputs` before the solve.
 
     Notes
     -----
@@ -771,7 +772,10 @@ def lid_open_flux(hf_row: dict) -> float:
     diagnostic: the interior takes ``F_atm`` and the fields of :func:`lid_open_fields`.
     """
     if not lid_acts(hf_row):
-        return float(hf_row['F_atm'])
+        F_atm = float(hf_row['F_atm'])
+        if hf_row.get('lid_delta', 0.0) > 0.0 and not math.isfinite(F_atm):
+            raise LidOpenFluxError(f'Lid open part: F_atm {F_atm} is not finite')
+        return F_atm
     G = min(float(hf_row['lid_conductance']), _lid_skin_conductance(hf_row))
     F_atm = float(hf_row['F_atm'])
     L = G * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))

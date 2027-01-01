@@ -598,3 +598,81 @@ def test_a_new_run_has_no_earlier_start_outside():
     first.lid_started_outside = True  # each run has its own state
     assert second.lid_started_outside is False
     assert second.aragog_fail_count == 0
+
+
+@pytest.mark.physics_invariant
+def test_short_step_tangent_and_next_atmosphere_balance(monkeypatch):
+    """Compare a frozen, fully covered lid with the grey balance at the same base.
+
+    The tangent at 1500 K extrapolates far below that temperature. The next
+    atmosphere solve restores the flux balance but cannot recover the lost heat.
+    """
+    from aragog.lid_balance import SurfaceLaw, at_cover
+    from scipy.optimize import brentq
+
+    from proteus.atmos_clim.dummy import RunDummyAtm
+    from proteus.utils.constants import const_sigma
+
+    base, conductance, column = 1400.0, 10.0, 1500.0
+    absorbed = const_sigma * 300.0**4
+    initial = const_sigma * column**4 - absorbed
+    slope = 4 * const_sigma * column**3
+    runner, interior, row = _step(column)
+    row.update(F_atm=initial, T_surf=column, lid_slope_applied=slope, lid_slope_source=1)
+    solver = interior.aragog_solver
+    bc = solver.parameters.boundary_conditions
+    bc.open_surface_slope = slope
+    solve = solver.solve
+
+    def solve_at_full_cover():
+        """Use the Aragog surface balance on both attempts at fixed base temperature."""
+        law = SurfaceLaw(
+            initial, bc.open_surface_slope, 200.0, base - column, 0.0, 0.0, 0.0, 1.0
+        )
+        balance = at_cover(law, conductance, 1.0)
+        solver.surface = base - balance.drop
+        solve()
+        solver.out = _lid_out_row(lid_weight=1.0, F_step=balance.net, dt=solver.out.dt_actual)
+        solver.out.lid_T_surface = solver.surface
+        solver.out.lid_T_base = base
+        solver.out.lid_conductance = conductance
+
+    monkeypatch.setattr(solver, 'solve', solve_at_full_cover)
+    time, result = runner.run_solver(row, interior, {}, write_data=False)
+    assert time - AGE == pytest.approx(SHORTEST)
+    assert solver.surface == pytest.approx(1129.14, abs=0.01)
+    assert result['F_int'] == pytest.approx(2708.62, abs=0.01)
+    exact = brentq(
+        lambda t: const_sigma * t**4 - absorbed - conductance * (base - t), 300.0, base
+    )
+    true_flux = conductance * (base - exact)
+    scale = AREA * SHORTEST * secs_per_year
+    error = (result['F_int'] - true_flux) * scale
+    assert error == pytest.approx(-1.6601054e28, rel=1e-7)
+    assert result['lid_range_heat'] == pytest.approx((result['F_int'] - initial) * scale)
+    assert abs(result['lid_range_heat']) > 50 * abs(error)
+
+    config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(
+            dummy=SimpleNamespace(gamma=0.0, height_factor=1.0),
+            surf_greyalbedo=0.0,
+            surface_d=0.01,
+            surf_state='skin',
+        ),
+        orbit=SimpleNamespace(s0_factor=1.0, zenith_angle=0.0),
+        planet=SimpleNamespace(prevent_warming=False),
+        escape=SimpleNamespace(effective_hill_clamp=False),
+    )
+    row.update(result)
+    row.update(
+        albedo_pl=0.0,
+        F_ins=absorbed,
+        atm_kg_per_mol=0.029,
+        gravity=9.8,
+        R_int=6.4e6,
+        P_surf=1.0,
+        boundary_layer_conductivity=2.0,
+    )
+    next_column = RunDummyAtm({}, config, row)
+    assert next_column['T_surf'] == pytest.approx(exact, abs=1e-6)
+    assert next_column['F_atm'] == pytest.approx(true_flux, rel=1e-9)

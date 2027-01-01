@@ -371,3 +371,29 @@ def test_a_nonfinite_flux_difference_stops_and_is_not_recorded(predicted):
     with pytest.raises(ValueError, match='Nonfinite lid flux difference'):
         wrapper._check_lid_prediction(SimpleNamespace(), row)
     assert row['lid_F_compared'] == row['lid_F_error'] == 0.0
+
+
+@pytest.mark.parametrize('change', [{}, {'P_surf': 0.1}, {'F_ins': 5000.0}, {'T_surf': 1500.0}])
+def test_singular_column_uses_only_temperature_for_the_previous_slope(monkeypatch, change):
+    """At a singular Jacobian the missing share permits reuse within half the temperature range."""
+    column = SimpleNamespace(transparent=False, skin_d=0.01, skin_k=2.0)
+    agni = SimpleNamespace(
+        solve_energy=True, latent_heat=False, convection=True, sens_heat=True, conduction=True
+    )
+    # The matrix solve returns NaN for a singular Jacobian.
+    monkeypatch.setattr(flux_slope, '_surface_share', lambda: lambda *a, **kw: float('nan'))
+    slope, share = flux_slope.lid_column_tangent(column, agni, {})
+    assert (slope, share) == (0.0, 0.0)
+    _, _, row, history = _case(slope, share)
+    assert lid_response(row, history, 'agni', False)[2] == LID_HELD
+    history.loc[0, ['F_atm_slope', 'lid_surface_share', 'P_surf', 'F_ins']] = [
+        40.0,
+        0.5,
+        100.0,
+        1000.0,
+    ]
+    row.update(P_surf=100.0, F_ins=1000.0)
+    row.update(change)
+    value, _, source, _ = lid_response(row, history, 'agni', False)
+    assert source == (LID_HELD if 'T_surf' in change else LID_PREVIOUS)
+    assert value == pytest.approx(0.0 if 'T_surf' in change else 80.0)

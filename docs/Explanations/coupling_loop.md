@@ -389,6 +389,8 @@ With `params.stop.strict = true`, a criterion must be met on each of 2 consecuti
 iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
 stop the run immediately, even during initialisation or before the minimum time.
 
+Aragog can stop a run for slow progress even without a lid. For each of the last 200 steps, PROTEUS divides the time advanced by the time requested. It stops the run if the mean of these 200 fractions falls below 1 %. A [second check over 20 steps](../Reference/lid_coupling.md#checks-during-a-run) compares the totals and excludes steps that start outside the lid temperature range or end at its limits.
+
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |

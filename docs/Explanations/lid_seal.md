@@ -45,7 +45,7 @@ The seal covers the whole surface at once. A planet with a molten dayside and a 
 
 ## A small sub-grid lid
 
-An open seal reads the sub-grid lid at any `lid_weight` above 0, however small. Aragog writes a weight of $10^{-10}$ or less as 0, so in a run the smallest weight the seal reads is just above $10^{-10}$. A lid with a small weight can therefore close the seal. The seal then holds the whole melt inventory, not a share scaled by the weight.
+An open seal reads the sub-grid lid at any `lid_weight` above 0, however small. Aragog writes a weight of $10^{-10}$ or less as 0, so in a run the smallest weight the seal reads is just above $10^{-10}$. A lid with a small weight can therefore close the seal. The seal then holds the whole melt inventory. If the lid opens in part, the seal still acts on the whole inventory until one of the conditions below opens it. Gas can still leak through a closed seal.
 
 ## When the seal opens
 

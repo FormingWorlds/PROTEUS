@@ -774,14 +774,6 @@ def lid_resolve_skip(tangent: float, secant: float) -> bool:
     return abs(secant - tangent) <= LID_RESOLVE_RTOL * max(abs(secant), abs(tangent))
 
 
-def _surface_of_a_range_stop(solver) -> float | None:
-    """Return the atmosphere surface temperature [K] for a step that ended at a range
-    limit, or None for any other step."""
-    if not getattr(getattr(solver, '_solution', None), 'lid_surface_stop', False):
-        return None
-    return float(solver.parameters.boundary_conditions.surface_temperature)
-
-
 def _call_start(solver, interior_o=None) -> dict:
     """State of the solver that a call starts from and a second solve of it must see again,
     with the stall window of ``interior_o`` (a second solve of the step books it once)."""
@@ -3118,8 +3110,11 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        surface = _surface_of_a_range_stop(solver)
-                        if outside_dt is not None:
+                        surface = None
+                        solution = getattr(solver, '_solution', None)
+                        if outside_dt is not None or getattr(
+                            solution, 'lid_surface_stop', False
+                        ):
                             surface = float(
                                 solver.parameters.boundary_conditions.surface_temperature
                             )
@@ -3459,6 +3454,8 @@ class AragogRunner:
             'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
             'lid_F_predicted': _lid_prediction(hf_row, out.lid_T_surface) if live else 0.0,
             'lid_slope_source': hf_row.get('lid_slope_source', 0) if live else 0,
+            'lid_slope_applied': hf_row.get('lid_slope_applied', 0.0) if live else 0.0,
+            'lid_slope_guard': hf_row.get('lid_slope_guard', 0) if live else 0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
             # The interior and atmosphere both count outward flux as positive [W/m²].

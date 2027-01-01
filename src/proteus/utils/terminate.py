@@ -67,6 +67,8 @@ def _report_interior_stop(
 ) -> None:
     """Report a stop with ``code``, or with 21 and the criterion after a failed interior solve."""
     if failed:
+        if handler.config.params.stop.strict and not handler.finished_prev:
+            return
         message = f'{criterion} reached after a failed interior solve'
         UpdateStatusfile(handler.directories, 21, reason=message)
     else:
