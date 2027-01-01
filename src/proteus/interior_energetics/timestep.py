@@ -92,26 +92,20 @@ def _estimate_tau_drain(config: Config, hf_row: dict, interior_o) -> float:
     below $T_{\\text{top}}$ ($\\Delta T_{\\text{trial}} = T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{trial}}) > \\Delta T_{\\text{allow}}$
     and $S_{\\text{top}} > S_{\\text{trial}}$). Under the step's linearization
     $\\Delta S = q / T_{\\text{top}}$ with $q = c_{p,\\text{chord}}\\,\\Delta T_{\\text{allow}}$,
-    this bounds the linearized unresupplied top-cell temperature drop
-    $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ by
-    $\\Delta T_{\\text{allow}}$ across a liquidus crossing and in the mushy regime
-    where the tabulated mush ``heat_capacity`` (a lever-rule blend of the end-member heat
-    capacities) exceeds $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS. A lookahead trial that
-    reaches or spans the flat part of the PALEOS solid table (where $T$ is held at
-    $T_{\\text{sol}}$ from the last node below $S_{\\text{sol}}$) can give a step that exceeds
-    $\\Delta T_{\\text{allow}}$; this is shown on constructed slice states, and no step of the
-    coupled runs exceeded $\\Delta T_{\\text{allow}}$. On an energy basis
-    ($\\int T\\,\\mathrm{d}S = q$ at constant $P_{\\text{top}}$) the drop also exceeds
-    $\\Delta T_{\\text{allow}}$ in the liquid, by at most a factor $1.106$ at
-    top_cell_dt_rel_dT = 0.08 and $1.204$ at $0.15$ for
-    $T_{\\text{surf}} / T_{\\text{top}} \\le 1.02$, and up to $1.110$ and $1.211$ at $1.05$.
-    The condition
-    $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the chord value below
-    $c_{p,\\text{eff}}$, and $\\min()$ guards floating-point round-off; using
+    this keeps the linearized unresupplied top-cell temperature drop
+    $T_{\\text{top}} - T(P_{\\text{top}}, S_{\\text{top}} - q / T_{\\text{top}})$ near
+    $\\Delta T_{\\text{allow}}$ or below it where $c_{p,\\text{eff}}$ exceeds
+    $T\\,\\mathrm{d}S/\\mathrm{d}T$ along the EOS.
+    This estimate uses the EOS density at the start of the step. Aragog
+    uses the cell mass from the structure mesh, which can differ from the
+    EOS density times the cell volume.
+    $\\Delta T_{\\text{allow}}$ is a target and not a strict limit;
+    ``docs/Explanations/coupling_loop.md`` gives the measured runs and a scan of the EOS
+    tables. The condition $\\Delta T_{\\text{trial}} > \\Delta T_{\\text{allow}}$ forces the
+    chord value below $c_{p,\\text{eff}}$, and $\\min()$ guards floating-point round-off; using
     $T_{\\text{mean}} = 0.5\\,(T_{\\text{top}} + T_{\\text{trial}})$ in the chord numerator
     would give a chord $c_p$ smaller by the fraction
     $(T_{\\text{top}} - T_{\\text{trial}}) / (2\\,T_{\\text{top}})$.
-    See ``docs/Explanations/coupling_loop.md`` for the measured run results and EOS evaluations.
 
     Parameters
     ----------

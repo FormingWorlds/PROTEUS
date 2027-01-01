@@ -805,6 +805,7 @@ def test_handoff_callable_anchors_cmb_for_aragog_ascending_profile():
 
     tf, (r_arr, T_arr) = _capture_handoff(radius, temp)
 
+    assert tf.axis == 'radius'
     # Core-region clamp: r = 0 (deep edge case) and r exactly at the
     # innermost staggered node (clamp-branch boundary) both return the
     # true CMB temperature.
@@ -820,6 +821,9 @@ def test_handoff_callable_anchors_cmb_for_aragog_ascending_profile():
     r_probe = 0.5 * (r_stag[20] + r_stag[21])
     T_expected = 0.5 * (temp[20] + temp[21])
     assert tf(float(r_probe), 0.0) == pytest.approx(float(T_expected), rel=1e-12)
+    for pressure in (1.0e11, 1.0e14):
+        assert tf(r_probe, pressure) == pytest.approx(T_expected, rel=1e-12)
+        assert tf(0.0, pressure) == pytest.approx(7740.0, rel=1e-12)
 
     # Above-surface limit input: np.interp clamps to the outermost value.
     assert tf(1.0e8, 0.0) == pytest.approx(2500.0, rel=1e-12)
@@ -897,6 +901,7 @@ def test_handoff_follows_the_boundary_adiabat_on_pressure():
     r_arr, t_arr = kwargs['temperature_arrays']
 
     assert kwargs['seed_boundary_temperatures'] is False
+    assert tf.axis == 'pressure'
     # The top of the mantle sits at T_p, at its own radius or one the re-solve moved.
     for r_top in (radius[-1], radius[-1] - 2.0e4, radius[-1] + 2.0e4):
         assert tf(r_top, 1.0e5) == pytest.approx(2600.0, rel=1e-12)

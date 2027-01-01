@@ -51,6 +51,7 @@ from _adiabat_mesh import (
 )
 
 from proteus.config import read_config_object
+from proteus.config._interior import Interior
 from proteus.interior_energetics import adiabat
 from proteus.interior_energetics.boundary import BoundaryRunner
 from proteus.utils.constants import (
@@ -2019,6 +2020,29 @@ def test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle(boundary_runner
     assert boundary_runner.dT_pdt(T_mush, T_surf, 0.0) == pytest.approx(
         mushy_expected, rel=1e-12
     )
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_default_heat_of_melting_in_the_linear_mantle(mock_config, request):
+    """Freezing the mantle releases the mean heat of melting plus sensible heat.
+
+    Use the midpoint heat capacity for the energy balance of Schaefer et al.
+    (2016), Eq. 13. It gives the exact mean for a linear melt fraction.
+    """
+    default = Interior(module='boundary').latent_heat_of_fusion  # J/kg
+    assert default == pytest.approx(4.0e6, rel=0, abs=0)
+    mock_config.interior_energetics.latent_heat_of_fusion = default
+    runner = request.getfixturevalue('boundary_runner')
+
+    # The heat capacity is linear inside the interval. Its midpoint gives the
+    # exact mean and avoids the single-phase values at the two endpoints.
+    dT = runner.T_liquidus - runner.T_solidus
+    midpoint = (runner.T_liquidus + runner.T_solidus) / 2
+    released = runner.mantle_heat_capacity(midpoint) * dT / runner.mantle_mass
+    sensible = 0.5 * runner.silicate_heat_capacity * dT
+    assert released == pytest.approx(default + sensible, rel=1e-12)
+    assert released != pytest.approx(4.0e5 + sensible, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

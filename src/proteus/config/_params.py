@@ -98,7 +98,11 @@ class TimeStepParams:
     starinst: float
         Maximum interval at which to recalculate instellation flux [yr].
     method: str
-        Time-stepping method. Choices: 'proportional', 'adaptive', 'maximum'.
+        Time-stepping method. All methods start with a trial step of 1 yr
+        while model time is below 2 yr. From 2 yr onwards, they use
+        dt.initial while the history has at most dt.window + 3 rows.
+        With 'maximum', the trial step then equals dt.maximum.
+        The step limits can change the trial step.
     propconst: float
         Proportionality constant (proportional method).
     atol: float

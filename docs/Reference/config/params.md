@@ -48,11 +48,10 @@ With `--offline`, a missing file can [stop the run or cause a warning](../data.m
 
 ## Time-stepping `[params.dt]`
 
-PROTEUS supports three time-stepping methods. The adaptive method is
-recommended for production runs; proportional is useful for steady-state
-problems; maximum gives a fixed step. The `atol`/`rtol`/`scale_*`/`window`
-parameters apply to the adaptive method, `propconst` to the proportional
-method.
+Use `adaptive` for production runs or `proportional` for steady-state problems.
+After the initial steps, `maximum` proposes `dt.maximum` before PROTEUS applies the step limits.
+The adaptive method uses `atol`, `rtol` and `scale_*`. The proportional method uses `propconst`.
+All 3 methods use `window` to determine how many rows they need before the first step specific to each method.
 The `mushy_*` parameters cap the step when the melt fraction lies between
 `phi_crit` and `mushy_upper`.
 The `hysteresis_*` parameters limit growth after an adaptive slowdown at any melt fraction.
@@ -63,7 +62,7 @@ The `hysteresis_*` parameters limit growth after an adaptive slowdown at any mel
 |---|---|---|---|
 | `starspec` | float | `100000000.0` | Maximum interval at which to recalculate the stellar spectrum \[yr\]. Must be >= 0. |
 | `starinst` | float | `100.0` | Maximum interval at which to recalculate instellation flux \[yr\]. Must be >= 0. |
-| `method` | str | `"adaptive"` | Time-stepping method. Choices: `"proportional"`, `"adaptive"`, `"maximum"`. |
+| `method` | str | `"adaptive"` | Time-stepping method. All methods start with a trial step of 1 yr while model time is below 2 yr. From 2 yr onwards, they use dt.initial while the history has at most dt.window + 3 rows. With 'maximum', the trial step then equals dt.maximum. The step limits can change the trial step. Choices: `"proportional"`, `"adaptive"`, `"maximum"`. |
 | `propconst` | float | `52.0` | Proportionality constant (proportional method). Must be > 0. |
 | `atol` | float | `0.02` | Absolute tolerance (adaptive method) on the change of F_atm \[W m-2\] and of Phi_global \[1\] over the last steps; the step grows while both changes are smaller than ``rtol * abs(value) + atol``. With ``atol`` above 1, the melt fraction never limits the step. Must be > 0. |
 | `rtol` | float | `0.1` | Relative tolerance on the same 2 changes (adaptive method) \[dimensionless\]. Must be > 0. |

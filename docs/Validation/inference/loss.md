@@ -4,13 +4,13 @@
 
 `proteus infer` searches for the planet whose simulated properties fit a set of targets best. The score $J$ ranks the simulations, and a larger $J$ is a better fit. This page checks $J$ for a study without a `[sigma]` table, which holds the uncertainties of the targets. We run the code on cases where the right answer follows from mathematics, and on published simulations. A wrong score would not stop a study: it would report the wrong planet as the best fit.
 
-We check the default score and the `nicholls2026` option for the published runs. The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Here $s$ is the simulated value and $t$ the target; the plot legends call them `sim` and `true`. For pressures, mixing ratios, the molecular weight and element ratios, the default uses $r=\ln(s/t)$. For other quantities, such as the radius, $r=(s-t)/|t|$. [How the score works](../../How-to/inference.md#objective-function) has the full list. The plots compare it with 2 other forms: the ratio of two logarithms, $1-\log_{10}s/\log_{10}t$, and the plain ratio, $1-s/t$.
+We check the default score and the `nicholls2026` option for the published runs. The score is $J=-\log_{10}(\sum r^2+10^{-10})$, summed over the observables. Here $s$ is the simulated value and $t$ the target; the plot legends call them `sim` and `true`. The default uses $r=\ln(s/t)$ for the [quantities compared in logarithms](../../How-to/inference.md#observables-compared-in-logarithms), such as pressures, element ratios and the density. For all other quantities, such as the radius, $r=(s-t)/|t|$. The plots compare it with 2 other forms: the ratio of two logarithms, $1-\log_{10}s/\log_{10}t$, and the plain ratio, $1-s/t$.
 
 ## One pressure with two targets gives their geometric mean
 
 **Why this check exists.** A score can prefer the wrong value when no simulation fits all targets. The user then gets a planet with a pressure far from what the data say.
 
-**What it tests.** The test sets a target of 1 bar for the surface pressure `P_surf` and of 100 bar for `P_surf_clim`. It gives both the same simulated pressure, so no value can fit both. It scans pressures from 0.3 to 300 bar in steps of 0.001 dex (a dex is a factor of 10) and takes the one with the best score.
+**What it tests.** The test sets a target of 1 bar for the surface pressure `P_surf` and of 100 bar for `P_surf_clim`. It gives both the same simulated pressure, so no value can fit both. It scans pressures from 0.316 to 316 bar in steps of 0.001 dex (a dex is a factor of 10) and takes the one with the best score.
 
 **How we know the right answer.** Tofallis (2015)[^cite-tofallis2015] shows that the smallest sum of squares of $\ln(s/t)$ lies at the geometric mean of the targets. For 1 and 100 bar this is 10 bar.
 
