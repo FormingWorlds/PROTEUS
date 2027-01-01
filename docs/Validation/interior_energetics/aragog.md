@@ -4,6 +4,7 @@
 
 This page checks 4 results of the Aragog interior solver: the buoyancy of partly molten rock, the heat flux out of the core, the rows that a run writes while the base of the mantle freezes, and the radiogenic power of the mantle.
 If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
+The buoyancy law sets how much heat convection carries through partly molten rock.
 
 The [buoyancy case](#buoyancy-of-partly-molten-rock) checks that Aragog computes the law that the config selects.
 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
@@ -86,7 +87,7 @@ Here $\alpha$ is the thermal expansivity (1/K), $T$ the temperature (K) and $c_p
 A second test checks that a change of the law on resume needs explicit permission.
 
 **How we know the right answer.**
-The phase densities of the test tables are constant, so each law follows by hand from the densities of melt and solid.
+The phase densities of the test tables are constant, so each law follows by hand from these densities and the temperatures of the tables.
 At this state the 2 laws differ by more than 1 %.
 Aragog compares the laws themselves with [differences of tabulated volumes](https://proteus-framework.org/aragog/Validation/mush_buoyancy.html).
 
@@ -94,10 +95,10 @@ Aragog compares the laws themselves with [differences of tabulated volumes](http
 The buoyancy sets how much heat convection carries through partly molten rock.
 
 **Known limit.**
-The first test needs an editable install of an Aragog with `mush_buoyancy`. Without it, pytest skips its 4 cases and only the resume test runs.
+The first test needs an installed Aragog with `mush_buoyancy`. Without it, pytest skips its 4 cases and only the resume test runs.
 
 ??? info "Test details"
-    - Reference: both laws by hand from the phase densities of the test tables. The expected $\alpha$ passes through the function that Aragog uses to keep it positive.
+    - Reference: both laws by hand from the phase densities and temperatures of the test tables. The expected $\alpha$ passes through the function that Aragog uses to keep it positive.
     - Tolerance: relative `1e-10` for the NumPy and the JAX value.
     - Test ids: `tests/interior_energetics/test_aragog_rheology_settings.py::test_mush_buoyancy_from_toml_to_adiabat` and, for the resume, `tests/interior_energetics/test_resume_laws.py::test_mush_buoyancy_and_temperature_limit_resume_independently`.
 

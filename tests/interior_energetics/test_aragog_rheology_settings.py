@@ -29,6 +29,7 @@ from proteus.config import read_config_object  # noqa: E402
 from proteus.config._interior import Rheology  # noqa: E402
 from proteus.interior_energetics.aragog_phase import (  # noqa: E402
     build_jax_phase_params,
+    check_solver_buoyancy,
     solid_rheology_kwargs,
 )
 
@@ -42,8 +43,8 @@ FRACTIONS = (1.0, 0.9, 0.8)  # temperature over the local solidus
 S_SOL, S_LIQ = 2000.0, 3000.0  # entropy of the test solidus and liquidus [J/kg/K]
 
 
-def _config(folder, rheology):
-    """Load a config file with the ``rheology`` table and the SPIDER structure (no mesh file)."""
+def _config(folder, rheology, extra=''):
+    """Load a config with the ``rheology`` table, ``extra`` TOML and the SPIDER structure."""
     lines = '\n'.join(f'    {key} = {value}' for key, value in rheology.items())
     path = folder / 'user.toml'
     path.write_text(
@@ -52,7 +53,7 @@ def _config(folder, rheology):
         '    core_density = 10738.0\n    core_heatcap = 880.0\n'
         "    melting_dir = 'Monteux-600'\n    eos_dir = 'WolfBower2018_MgSiO3'\n"
         '[interior_energetics]\n    solid_log10visc = 18.0\n'
-        f'[interior_energetics.aragog.rheology]\n{lines}\n'
+        f'[interior_energetics.aragog.rheology]\n{lines}\n{extra}'
     )
     return read_config_object(path)
 
@@ -269,18 +270,13 @@ def test_mush_buoyancy_from_toml_to_adiabat(tmp_path, mode, limited):
     from aragog.jax.phase import evaluate_phase
     from aragog.parser import _PhaseMixedParameters
 
-    from proteus.interior_energetics.aragog_phase import check_solver_buoyancy
-
     if 'mush_buoyancy' not in inspect.signature(_PhaseMixedParameters).parameters:
         pytest.skip('Requires Aragog with mush_buoyancy')
-    _config(tmp_path, {})
-    path = tmp_path / 'user.toml'
-    with path.open('a') as stream:
-        stream.write(
-            f"\n[interior_energetics.aragog]\nmush_buoyancy = '{mode}'\n"
-            f'separation_follows_temperature = {str(limited).lower()}\n'
-        )
-    config = read_config_object(path)
+    extra = (
+        f"[interior_energetics.aragog]\nmush_buoyancy = '{mode}'\n"
+        f'separation_follows_temperature = {str(limited).lower()}\n'
+    )
+    config = _config(tmp_path, {}, extra)
     solver = _table_solver(tmp_path, config)
     params = build_jax_phase_params(config)
     check_solver_buoyancy(config, solver=solver, jax_params=params)

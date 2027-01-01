@@ -419,6 +419,7 @@ def check_solver_buoyancy(
                 f'but the {site} aragog solver uses {actual!r}'
             )
 
+    # An Aragog without the option has no mush_buoyancy attribute, and it runs 'mean'.
     if solver is not None:
         for phase in (solver.state.phase_staggered, solver.state.phase_basic):
             check('numpy', 'separation_buoyancy', phase._separation_buoyancy)

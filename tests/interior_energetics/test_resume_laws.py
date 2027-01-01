@@ -1313,6 +1313,7 @@ def test_mush_buoyancy_and_temperature_limit_resume_independently(tmp_path, mode
     )
     assert check_resume_separation_laws(config, path, out) == []
     other = 'local' if mode == 'mean' else 'mean'
+    # A 'mean' request stays out of the file, so that the default is refused too.
     fields = {} if other == 'mean' else {'mush_buoyancy': other}
     config, path = _user_config(tmp_path, separation_follows_temperature=limited, **fields)
     with pytest.raises(ResumeSeparationLawError, match='aragog.mush_buoyancy is') as err:

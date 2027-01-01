@@ -145,6 +145,7 @@ proteus start -c tutorial_earth_local.toml
 
 Compare the column `Phi_global` (the melt fraction of the mantle) in `output/tutorial_earth/runtime_helpfile.csv` and `output/tutorial_earth_local/runtime_helpfile.csv`.
 Read both at the same model time (`Time`, in years), when the mantle still holds both melt and crystals.
+If no rows share a time, interpolate between rows.
 
 ### Choose the direction of separation heat
 
