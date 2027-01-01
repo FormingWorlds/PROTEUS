@@ -36,7 +36,8 @@ def request_and_report(tmp_path, monkeypatch):
     request = json.loads(Path('request.json').read_text())
     assert request['sha'] == 'a' * 40 and request['run_id'] == '42'
     assert request['github'] == ['00', '05', '06', '16', '22', '23', '24', '25']
-    assert request['known_failures'] == ['19', '20', '26']
+    assert request['known_failures'] == ['19', '20']
+    assert '26' in request['norma']
     cases = {f'{i:02}' for i in range(27)}
     assert (
         sorted(cases - set(request['github'] + request['known_failures'])) == request['norma']
@@ -55,11 +56,11 @@ def request_and_report(tmp_path, monkeypatch):
 def test_report_preserves_failures(request_and_report, verdict):
     """A known failure still needs attention and appears in both outputs."""
     reply, report = request_and_report
-    reply['cases']['26']['verdict'] = verdict
+    reply['cases']['19']['verdict'] = verdict
     Path('event.json').write_text(json.dumps({'client_payload': reply}))
     exec(report, {})
     assert json.loads(Path('results.json').read_text()) == reply
-    assert f'| 26 | {verdict} |' in Path('summary').read_text()
+    assert f'| 19 | {verdict} |' in Path('summary').read_text()
     assert Path('attention').exists() == (verdict != 'pass')
 
 
