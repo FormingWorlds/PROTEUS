@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.outgas.common import OxygenTraceSpent
 from proteus.proteus import _STRUCT_REF_KEYS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -4714,6 +4715,7 @@ def test_pass_starts_from_the_row_before_the_outgassing(converged):
         config=SimpleNamespace(interior_struct=SimpleNamespace(module='spider')),
         atmos_o=SimpleNamespace(converged=True, shell_profile=None),
         _outgas_under_the_column=outgassing,
+        _try_outgassing=lambda solve: solve() or True,
         _solve_atmosphere=column,
     )
     same_row = p.hf_row
@@ -4767,6 +4769,7 @@ def _settled_outgassing(config, row, factor, *, given=1.0, passes=True, **state)
     vars(p).update(state)
     p._run_outgassing = lambda *args, **kwargs: Proteus._run_outgassing(p, *args, **kwargs)
     p._outgas_under_the_column = lambda weight=1.0: Proteus._outgas_under_the_column(p, weight)
+    p._try_outgassing = lambda solve: Proteus._try_outgassing(p, solve)
     p._solve_atmosphere = lambda **_: factor and p.hf_row.update(atm_mass_factor=factor)
     before = dict(p.hf_row), p.lid_sealed
     with (
@@ -4824,7 +4827,6 @@ def test_outgassing_ends_at_the_pressure_of_the_last_column():
     column that fails afterward asks for no repeat. Without a column the row takes the old factor."""
     from types import SimpleNamespace
 
-    from proteus.atmos_clim.shell_profile import ShellProfile
     from proteus.outgas.mass_factor import find_mass_factor
     from tests.outgas import test_lid_seal as lid
 
@@ -4833,13 +4835,9 @@ def test_outgassing_ends_at_the_pressure_of_the_last_column():
     row |= {'atm_kg_per_mol': 0.02}
     interior = lid._interior([0.6, 0.2])
     interior.dt = 1.0e4  # yr
-    p = np.geomspace(1.0e9, 1.0, 100)
-    temp = 3000.0 * (p / p[0]) ** 0.1
-    ratio = np.full(100, row['gravity'] * row['R_int'] / 20.0 / 3000.0)
-    ends = {}
+    profile, ends = _hot_column(row), {}
     for name, given in (('column', 1.9), ('again', None), ('no column', 1.9)):
         given = given or ends['column']['atm_mass_factor_used']
-        profile = ShellProfile(p, temp, ratio, 1.0, row['atm_kg_per_mol'])
         ends[name], passes = _settled_outgassing(
             lid._config(solubility=True, tau_leak=1.0e4, delta_close=0.3),
             row,
@@ -4908,33 +4906,298 @@ def test_outgassing_that_finds_no_pressure_leaves_the_row_marked(caplog):
     assert f'{miss:+.2f} % off the last column after {MAX_SEARCHES + 1} outg' in caplog.text
 
 
+def _hot_column(row):
+    """A converged column of 3000 K at the ground and 20 scale heights per radius there."""
+    from proteus.atmos_clim.shell_profile import ShellProfile
+
+    p = np.geomspace(1.0e9, 1.0, 100)
+    ratio = np.full(100, row['gravity'] * row['R_int'] / 20.0 / 3000.0)
+    temp = 3000.0 * (p / p[0]) ** 0.1
+    return ShellProfile(p, temp, ratio, 1.0, row['atm_kg_per_mol'])
+
+
 @pytest.mark.physics_invariant
 def test_row_goes_back_when_a_later_solve_fits_no_pressure(caplog):
     """The first search asks for the factor 2, and the gas of that solve fits no pressure of the
-    column. The row ends as if no search had run: at the factor 1.2 of its last column, with one
-    leak through its crust, and not at the trial value. The log says so."""
+    column. The row ends as if no search had run: at the factor 2.5 of the row before, with one
+    leak through its crust, and not at the trial value. Its next column fails too, so the row is
+    marked, also when the first search alone found no pressure. The log says so each time."""
+    from types import SimpleNamespace
+
     from tests.outgas import test_lid_seal as lid
 
     row = lid._eq_row(lid.ATM, {'H2O': 6.0e21, 'CO2': 7.0e19})
-    row |= {'lid_weight': 1.0, 'lid_delta': 0.5, 'seal_path': 1.0}
+    row |= {'lid_weight': 1.0, 'lid_delta': 0.5, 'seal_path': 1.0, 'hill_radius': 1.5e9}
+    row |= {'atm_kg_per_mol': 0.02, 'atm_converged': -1.0}
     interior = lid._interior([0.6, 0.2])
     interior.dt = 1.0e4  # yr
     ends = []
     for answers in ([2.0, None], [None]):
         with patch('proteus.outgas.mass_factor.find_mass_factor', side_effect=answers):
-            end, _ = _settled_outgassing(
+            end, passes = _settled_outgassing(
                 lid._config(solubility=True, tau_leak=1.0e4, delta_close=0.3),
                 row,
                 None,
-                given=1.2,
+                given=2.5,
                 lid_sealed=True,
                 interior_o=interior,
+                atmos_o=SimpleNamespace(converged=True, shell_profile=_hot_column(row)),
             )
         ends.append(end)
-    assert ends[0]['atm_mass_factor_used'] == pytest.approx(1.2, rel=1e-12)
-    for key in ('P_surf', 'M_atm', 'CO2_kg_sealed', 'atm_mass_factor'):
+        assert passes == 0
+        assert end['atm_mass_factor_used'] == pytest.approx(2.5, rel=1e-12)
+        assert end['atm_mass_factor'] == pytest.approx(2.5, rel=1e-12)
+        assert end['atm_mass_unsettled'] == pytest.approx(1.0)
+    for key in ('P_surf', 'M_atm', 'CO2_kg_sealed', 'CO2_kg_atm'):
         assert ends[0][key] == pytest.approx(ends[1][key], rel=1e-12), key
-    assert caplog.text.count('No pressure of the last column fits the gas') == 1
+    assert ends[0]['CO2_kg_sealed'] < 0.7 * 7.0e19  # one leak took place
+    assert caplog.text.count('No pressure of the last column fits the gas') == 2
+
+
+def _outgassing_stand_in(tmp_path, error=None, status=1):
+    """A planet whose outgassing step notes the state that it starts from, opens the crust, halves
+    the pressure and adds a column. Its second solve writes the status of a failed chemistry and
+    raises ``error``, if given. ``status`` is that of the run before, None without a file."""
+    from types import SimpleNamespace
+
+    from proteus.proteus import Proteus
+    from proteus.utils.helper import UpdateStatusfile
+
+    row = {'P_surf': 400.0, 'M_atm': 2.0e21, 'atm_mass_factor': 1.6, 'atm_extended': 0.0}
+    row |= {'R_int': 6.4e6, 'gravity': 9.8, 'hill_radius': 1.5e9, 'atm_kg_per_mol': 0.02}
+    p = SimpleNamespace(
+        config=SimpleNamespace(
+            outgas=SimpleNamespace(module='calliope', spherical_mass=True),
+            atmos_clim=SimpleNamespace(module='agni'),
+            interior_struct=SimpleNamespace(module='spider'),
+        ),
+        hf_row=row | {'atm_mass_factor_used': 1.2, 'T_surf': 1900.0},
+        lid_sealed=True,
+        init_stage=False,
+        directories={'output': str(tmp_path)},
+        atmos_o=SimpleNamespace(converged=True, shell_profile=_hot_column(row)),
+        solves=[],
+    )
+
+    def solve(*args, **kwargs):
+        p.solves.append((args, kwargs, dict(p.hf_row), p.lid_sealed))
+        p.lid_sealed = False
+        p.hf_row['P_surf'] *= 0.5
+        p.hf_row['new_column'] = 1.0
+        if error and len(p.solves) == 2:
+            UpdateStatusfile(p.directories, 27)
+            raise error
+
+    if status is not None:
+        UpdateStatusfile(p.directories, status)
+    p._run_outgassing = solve
+    p._try_outgassing = lambda s: Proteus._try_outgassing(p, s)
+    p._outgas_under_the_column = lambda w=1.0: Proteus._outgas_under_the_column(p, w)
+    return p
+
+
+@pytest.mark.parametrize('fails', ['no pressure', 'chemistry'])
+def test_last_solve_of_a_failed_search_equals_the_first(tmp_path, caplog, fails):
+    """After a search that ends without a pressure, or at a chemistry without a solution, the
+    outgassing runs again from the row, the lid and the share of the factor of its first solve,
+    not from those of the trial. The run goes on with the status that it had, and the factor that
+    the next row starts from is that of the last column, not one of the failed search."""
+    from proteus.outgas.common import ChemistryFailed
+    from proteus.utils.helper import ReadStatus
+
+    error = ChemistryFailed('no state at 1e5 bar') if fails == 'chemistry' else None
+    p = _outgassing_stand_in(tmp_path, error)
+    with patch('proteus.outgas.mass_factor.find_mass_factor', side_effect=[2.0, None]):
+        p._outgas_under_the_column(0.77)
+    first, trial, last = p.solves
+    assert last[2:] == first[2:]
+    assert (first[0], last[1]) == ((0.77,), {'weight': 0.77}) and first[3] is True
+    assert trial[1] == {'factor': pytest.approx(2.0)} and trial[2:] == first[2:]
+    assert ReadStatus(tmp_path) == 1
+    assert p.hf_row['P_surf'] == pytest.approx(200.0, rel=1e-12)
+    assert p.hf_row['atm_mass_factor'] == pytest.approx(1.6, rel=1e-12)
+    assert p.hf_row['atm_mass_unsettled'] == pytest.approx(1.0)
+    assert ('no state at 1e5 bar' in caplog.text) == (fails == 'chemistry')
+    assert ('No pressure of the last column' in caplog.text) == (fails == 'no pressure')
+
+
+@pytest.mark.parametrize(
+    'gas, column', [(0.0, True), (2.0e21, False)], ids=['no-gas', 'no-column']
+)
+def test_row_without_a_search_has_no_mark(tmp_path, caplog, gas, column):
+    """Without a gas or a converged column there is nothing to search, and nothing failed: no
+    mark and no warning. A mark of the row before does not stay."""
+    p = _outgassing_stand_in(tmp_path)
+    p.hf_row |= {'M_atm': gas, 'atm_mass_unsettled': 1.0}
+    if not column:
+        p.atmos_o.shell_profile = None
+    p._outgas_under_the_column()
+    assert len(p.solves) == 1
+    assert p.hf_row['atm_mass_unsettled'] == pytest.approx(0.0)
+    assert 'outgassing step ends at' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('converges', [True, False], ids=['column', 'no-column'])
+def test_chemistry_that_fails_beyond_a_factor_does_not_end_the_run(tmp_path, converges):
+    """The chemistry has no solution above a factor of 1.5, and the column needs 2, in 4 rows in
+    succession. Each row goes back to the factor in use, at the pressure of its gas, and gets the
+    mark, although each of them starts from the factor 2 of the last column. A row tries this
+    factor once, and a share of the step in its pass. When the chemistry works again, the gas
+    takes the factor 2. When it fails at the factor in use too, the run ends."""
+    from proteus.outgas.common import ChemistryFailed
+    from proteus.outgas.mass_factor import settle_mass_factor, update_mass_factor
+    from proteus.proteus import Proteus
+
+    p = _outgassing_stand_in(tmp_path)
+    area = 4.0 * np.pi * p.hf_row['R_int'] ** 2
+    flat = p.hf_row['M_atm'] * p.hf_row['gravity'] / area * 1e-5  # bar
+    p.hf_row |= {'P_surf': flat / 1.2, 'atm_mass_passes': 0.0, 'atm_mass_factor': 2.0}
+    p.limit, tries = 1.5, []
+
+    def outgas(weight=1.0, factor=None):
+        update_mass_factor(p.config, p.hf_row, initial=False, weight=weight, factor=factor)
+        tries.append(p.hf_row['atm_mass_factor_used'])
+        if tries[-1] > p.limit:
+            raise ChemistryFailed('no state')
+
+    def column(**_):
+        p.atmos_o.converged = converges
+        p.hf_row['atm_converged'] = 1.0 if converges else -1.0
+        if converges:
+            p.hf_row['atm_mass_factor'] = 2.0
+
+    p._run_outgassing, p._solve_atmosphere = outgas, column
+    used = []
+    with (
+        patch('proteus.outgas.mass_factor.find_mass_factor', return_value=2.0),
+        patch('proteus.atmos_clim.agni.keep_column'),
+        patch('proteus.atmos_clim.agni.restore_column'),
+    ):
+        for _ in range(4):
+            tries.clear()
+            before = dict(p.hf_row), p.lid_sealed
+            p._outgas_under_the_column()
+            column()
+            settle_mass_factor(
+                p.config, p.hf_row, lambda: Proteus._repeat_gas_and_column(p, *before)
+            )
+            used.append(p.hf_row['atm_mass_factor_used'])
+            assert p.hf_row['P_surf'] == pytest.approx(flat / used[-1], rel=1e-12)
+            assert p.hf_row['atm_mass_unsettled'] == pytest.approx(1.0)
+            assert tries == pytest.approx([2.0, 1.2, 1.2 * (2.0 / 1.2) ** 0.77], rel=1e-9)
+        assert used == pytest.approx([1.2] * 4, rel=1e-12)
+        stuck, p.limit = dict(p.hf_row), 3.0
+        p._outgas_under_the_column()
+        assert p.hf_row['atm_mass_factor_used'] == pytest.approx(2.0, rel=1e-12)
+        assert p.hf_row['atm_mass_unsettled'] == pytest.approx(0.0)
+        p.hf_row, p.limit = stuck, 1.1
+        with pytest.raises(ChemistryFailed):
+            p._outgas_under_the_column()
+
+
+def test_row_without_a_factor_in_use_is_solved_with_no_change_of_it(tmp_path):
+    """A factor in use of 0 is no record of one, and compares as 1. When the chemistry fails at
+    the factor of the last column, the second solve takes no share of the change."""
+    from proteus.outgas.common import ChemistryFailed
+
+    p = _outgassing_stand_in(tmp_path, ChemistryFailed('no state'))
+    p.solves.append('a solve of the row before')
+    p.hf_row['atm_mass_factor_used'] = 0.0
+    p._outgas_under_the_column()
+    assert [s[:2] for s in p.solves[1:]] == [((1.0,), {}), ((), {'weight': 0.0})]
+    assert p.solves[2][2]['atm_mass_factor_used'] == pytest.approx(0.0)
+    assert p.hf_row['atm_mass_unsettled'] == pytest.approx(1.0)
+
+
+def test_stop_signal_in_a_failed_repeat_ends_the_run(tmp_path, monkeypatch):
+    """A solver can turn the exception of a stop signal into its own error. The run then ends
+    with the stop, and no further outgassing solve starts."""
+    from proteus.outgas.common import ChemistryFailed
+
+    p = _outgassing_stand_in(tmp_path, ChemistryFailed('interrupted'))
+    monkeypatch.setattr('proteus.utils.julia_env.STOP_SIGNAL', 15)
+    with (
+        patch('proteus.outgas.mass_factor.find_mass_factor', return_value=2.0),
+        pytest.raises(SystemExit) as stop,
+    ):
+        p._outgas_under_the_column(0.77)
+    assert stop.value.code == 128 + 15
+    assert len(p.solves) == 2
+
+
+@pytest.mark.parametrize('status, after', [(0, 0), (None, 27)], ids=['started', 'no-file'])
+def test_status_of_before_comes_back_after_a_failed_repeat(tmp_path, status, after):
+    """The status of the run before the failed solve comes back, whatever it was. Without a
+    readable one there is nothing to put back, and the row goes back all the same."""
+    from proteus.outgas.common import ChemistryFailed
+    from proteus.utils.helper import ReadStatus
+
+    p = _outgassing_stand_in(tmp_path, ChemistryFailed('no state'), status)
+    with patch('proteus.outgas.mass_factor.find_mass_factor', return_value=2.0):
+        p._outgas_under_the_column(0.77)
+    assert ReadStatus(tmp_path) == after
+    assert len(p.solves) == 3
+    assert p.hf_row['atm_mass_unsettled'] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize('error', [RuntimeError, ValueError, OxygenTraceSpent])
+def test_error_other_than_the_chemistry_ends_a_search(tmp_path, error):
+    """A failed mass balance, a wrong setting or a spent oxygen budget in a repeated outgassing
+    solve is no missing solution: it leaves the search, with the status of its error site."""
+    from proteus.utils.helper import ReadStatus
+
+    args = (1.0e5, 1.0e6) if error is OxygenTraceSpent else ('mass balance',)
+    p = _outgassing_stand_in(tmp_path, error(*args))
+    with (
+        patch('proteus.outgas.mass_factor.find_mass_factor', side_effect=[2.0, None]),
+        pytest.raises(error),
+    ):
+        p._outgas_under_the_column(0.77)
+    assert len(p.solves) == 2
+    assert ReadStatus(tmp_path) == 27
+
+
+@pytest.mark.parametrize('atmosphere, factor', [('agni', 1.2001), ('janus', 1.6)])
+def test_chemistry_that_fails_without_another_factor_ends_the_run(tmp_path, atmosphere, factor):
+    """The row has no other factor to go back to: the last column asks for the one in use to
+    0.01 %, or the run now takes a flat layer, where a factor of the shell would be wrong. A
+    chemistry without a solution then ends the run at its first solve, with its error status."""
+    from proteus.outgas.common import ChemistryFailed
+    from proteus.utils.helper import ReadStatus
+
+    p = _outgassing_stand_in(tmp_path, ChemistryFailed('no state'))
+    p.solves.append('a solve of the row before')
+    p.config.atmos_clim.module = atmosphere
+    p.hf_row |= {'atm_mass_factor': factor, 'atm_mass_factor_used': 1.2}
+    with pytest.raises(ChemistryFailed, match='no state'):
+        p._outgas_under_the_column()
+    assert len(p.solves) == 2
+    assert ReadStatus(tmp_path) == 27
+
+
+def test_pass_without_a_chemistry_solution_keeps_the_row(tmp_path):
+    """The chemistry of a pass has no solution at the new factor. The row already holds a gas and
+    a converged column, so it keeps them, with its lid and its status, and AGNI does not run."""
+    from proteus.outgas.common import ChemistryFailed
+    from proteus.proteus import Proteus
+    from proteus.utils.helper import ReadStatus
+
+    p = _outgassing_stand_in(tmp_path, ChemistryFailed('no state'))
+    p.solves.append('the solve of the row')
+    p._solve_atmosphere = MagicMock()
+    row, same_row = dict(p.hf_row), p.hf_row
+    with (
+        patch('proteus.atmos_clim.agni.keep_column', return_value='column'),
+        patch('proteus.atmos_clim.agni.restore_column') as restore,
+    ):
+        assert Proteus._repeat_gas_and_column(p, row | {'P_surf': 90.0}, False) is False
+    assert len(p.solves) == 2 and p.solves[1][2]['P_surf'] == pytest.approx(90.0)
+    assert p.hf_row is same_row and p.hf_row == row
+    assert p.lid_sealed is True
+    assert ReadStatus(tmp_path) == 1
+    p._solve_atmosphere.assert_not_called()
+    restore.assert_called_once_with(p.atmos_o, 'column')
 
 
 @pytest.mark.physics_invariant
@@ -5009,6 +5272,7 @@ def test_failed_pass_leaves_the_dummy_structure_files_of_the_row(tmp_path, energ
         p.atmos_o.converged = False
 
     p._outgas_under_the_column, p._solve_atmosphere = outgassing, column
+    p._try_outgassing = lambda solve: solve() or True
     row = dict(p.hf_row)
     with (
         patch('proteus.atmos_clim.agni.keep_column'),

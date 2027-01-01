@@ -32,9 +32,12 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from calliope.solve import NoOffsetHoldsO
 
+from proteus.outgas.common import ChemistryFailed
 from proteus.outgas.wrapper import (
     _resolve_oxygen_budget,
+    _solve_chemistry,
     calc_target_elemental_inventories,
     check_desiccation,
     check_ic_oxygen_budget,
@@ -764,6 +767,30 @@ def test_held_layer_is_hidden_from_the_solve_and_only_grows(new):
     assert hf_row['C_kg_condensed'] == pytest.approx(layer + new, rel=1e-12)
     assert hf_row['C_cd_kg'] == pytest.approx(layer + new, rel=1e-12)
     assert hf_row['C_kg_condensed'] >= layer
+
+
+@pytest.mark.parametrize('error', [RuntimeError, NoOffsetHoldsO])
+def test_calliope_without_a_solution_raises_an_error_of_its_own(error):
+    """A RuntimeError of CALLIOPE, also its own class for an oxygen budget, becomes ChemistryFailed with the same message, so that a caller
+    can tell it from a failed mass balance. An error of the settings stays a ValueError, and the
+    dummy outgassing, which needs no solver, keeps its errors."""
+    config = MagicMock()
+    config.outgas.module = 'calliope'
+    solver = 'proteus.outgas.calliope.calc_surface_pressures'
+    with patch(solver, side_effect=error('no state at IW+4')):
+        with pytest.raises(ChemistryFailed, match=r'no state at IW\+4') as err:
+            _solve_chemistry({}, config, {}, initial=False)
+    assert type(err.value.__cause__) is error
+    with patch(solver, side_effect=ValueError('H2O is excluded')):
+        with pytest.raises(ValueError, match='H2O is excluded'):
+            _solve_chemistry({}, config, {}, initial=False)
+    config.outgas.module = 'dummy'
+    with patch(
+        'proteus.outgas.dummy.calc_surface_pressures_dummy', side_effect=RuntimeError('tally')
+    ):
+        with pytest.raises(RuntimeError, match='tally') as err:
+            _solve_chemistry({}, config, {}, initial=False)
+    assert not isinstance(err.value, ChemistryFailed)
 
 
 def test_held_layer_is_restored_when_the_solve_raises():

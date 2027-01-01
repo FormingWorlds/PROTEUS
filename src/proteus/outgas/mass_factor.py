@@ -109,6 +109,13 @@ def start_check_done(rows, tol: float) -> bool:
     return bool(np.any((asked != 0.0) & (flat | (np.abs(used - 1.0) > tol))))
 
 
+def has_search(config: Config, hf_row: dict, profile: ShellProfile | None) -> bool:
+    """Whether the row has a gas and a converged column, in a run with the mass of the shell."""
+    if flat_layer_reason(config) or profile is None:
+        return False
+    return hf_row['M_atm'] > 0.0 and hf_row['P_surf'] > 0.0
+
+
 def find_mass_factor(
     config: Config, hf_row: dict, profile: ShellProfile | None
 ) -> float | None:
@@ -131,12 +138,9 @@ def find_mass_factor(
     Returns
     -------
     float or None
-        None without a gas, for a run with a flat layer, without a column, and where no factor
-        fits the column.
+        None where no factor fits the column, and where :func:`has_search` is False.
     """
-    if flat_layer_reason(config) or profile is None:
-        return None
-    if not (hf_row['M_atm'] > 0.0 and hf_row['P_surf'] > 0.0):
+    if not has_search(config, hf_row, profile):
         return None
     from proteus.atmos_clim.shell_profile import factor_at_pressure
 
@@ -288,9 +292,10 @@ def _mass_error(config: Config, hf_row: dict) -> float:
 def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bool]) -> int:
     """Repeat the outgassing and the AGNI column until the gas mass fits the column.
 
-    Called after the first column of a row. A pass whose column does not converge ends the
-    passes. A row that ends more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and
-    a warning.
+    Called after the first column of a row. A pass that fails ends the passes. A row that ends
+    more than ``MASS_TOL`` off gets the flag ``atm_mass_unsettled`` and a warning. A flag from
+    the outgassing, where the search on the last column failed, stays in a row whose own column
+    does not converge.
 
     Parameters
     ----------
@@ -300,7 +305,8 @@ def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bo
         Helpfile row of this iteration. Gets ``atm_mass_unsettled``; the passes are added to
         ``atm_mass_passes``, so row 0 counts those of both of its starts.
     solve_pass : callable
-        Takes the new factor, solves the gas and the column and returns True. When the column does not converge, it puts the row back and returns False.
+        Takes the new factor, solves the gas and the column and returns True. Where that fails,
+        it puts the row back and returns False.
 
     Returns
     -------
@@ -312,13 +318,15 @@ def settle_mass_factor(config: Config, hf_row: dict, solve_pass: Callable[[], bo
     passes = 0
     while abs(_mass_error(config, hf_row)) > _PASS_ABOVE and passes < _MAX_PASSES:
         if not solve_pass():
-            log.warning('The column of a pass did not converge; the row keeps the one before')
+            log.warning('A pass failed; the row keeps the gas and the column before it')
             break
         passes += 1
     error = _mass_error(config, hf_row)
     hf_row['atm_mass_passes'] += passes
-    hf_row['atm_mass_unsettled'] = float(abs(error) > MASS_TOL)
-    if hf_row['atm_mass_unsettled']:
+    off = abs(error) > MASS_TOL
+    no_fit = hf_row.get('atm_mass_unsettled') and hf_row.get('atm_converged') == -1.0
+    hf_row['atm_mass_unsettled'] = float(off or bool(no_fit))
+    if off:
         log.warning(
             'The gas mass is %+.2f %% off the shell of the AGNI column after %d passes',
             100.0 * error,

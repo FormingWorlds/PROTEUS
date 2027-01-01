@@ -12,6 +12,7 @@ from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas import fo2_start
 from proteus.outgas.common import (
     EMPTY_ATMOSPHERE_KEPT_KEYS,
+    ChemistryFailed,
     expected_keys,
     o_is_trace_constraint,
     set_element_ratios,
@@ -414,11 +415,19 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
 
     Dispatches to the configured chemistry backend, then applies the bulk H2
     binodal override where it is enabled.
+
+    Raises
+    ------
+    ChemistryFailed
+        If CALLIOPE raises a RuntimeError, its error for a solve without a solution.
     """
     if config.outgas.module == 'calliope':
         from proteus.outgas.calliope import calc_surface_pressures
 
-        calc_surface_pressures(dirs, config, hf_row)
+        try:
+            calc_surface_pressures(dirs, config, hf_row)
+        except RuntimeError as err:
+            raise ChemistryFailed(str(err)) from err
     elif config.outgas.module == 'atmodeller':
         from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 

@@ -38,10 +38,11 @@ Two examples on an Earth, each with one temperature: steam at 1500 K has $\lambd
 
 **Short answer.** It integrates the hydrostatic balance over the pressure of the AGNI column, with the temperature and density that AGNI found.
 
-Take a layer at radius $r$ [m] over which the pressure falls by $\mathrm{d}p$ [Pa]. With $M$ the interior mass (`M_int`) [kg], $m$ the gas mass below the layer [kg] and $G$ the gravitational constant, the layer holds the gas mass $4\pi r^4\,\mathrm{d}p / (G(M+m))$. Divide by the flat mass and add up all layers, from the pressure $p_t$ at the top of the shell to $p_s$. This gives the first equation. The second gives the radius of each level from the gas density $\rho$ [kg m$^{-3}$]:
+Take a layer at radius $r$ [m] over which the pressure falls by $\mathrm{d}p$ [Pa]. With $M$ the interior mass (`M_int`) [kg], $m$ the gas mass below the layer [kg] and $G$ the gravitational constant, the layer holds the gas mass $4\pi r^4\,\mathrm{d}p / (G(M+m))$. Divide by the flat mass and add up all layers, from the pressure $p_t$ at the top of the shell to $p_s$. This gives the integral of the first equation. Its last term is the gas beyond the end of the shell, with $m_t$ the gas mass of the shell: the pressure $p_t$ that is left there counts as a flat layer on the ground, under the pull of the planet and the shell ([Where the shell ends](#where-the-shell-ends)). The second equation gives the radius of each level from the gas density $\rho$ [kg m$^{-3}$]:
 
 $$
-c = \int_{p_t}^{p_s} \left(\frac{r}{R}\right)^4 \frac{M}{M+m}\,\frac{\mathrm{d}p}{p_s},
+c = \int_{p_t}^{p_s} \left(\frac{r}{R}\right)^4 \frac{M}{M+m}\,\frac{\mathrm{d}p}{p_s}
++ \frac{p_t}{p_s}\,\frac{M}{M+m_t},
 \qquad
 \mathrm{d}\!\left(\frac{1}{r}\right) = \frac{p}{\rho}\,\frac{\mathrm{d}\ln p}{G\,(M+m)} .
 $$
@@ -107,15 +108,17 @@ On pairs of AGNI columns of one planet at pressures that differ by 6 to 60 %, th
 
 The search starts at the factor in use and goes outward until it passes a pressure at which the gas mass of the row fits. Most columns have one such pressure. Where the end of the shell jumps to another level there can be more, and the run stays at the one next to its last factor. The outgassing then runs again at this pressure, because a new pressure also changes how much gas the melt dissolves. PROTEUS repeats this until the factor changes by less than 0.1 %, up to 8 times, and logs a warning if it does not. Each repeat uses the solves before it to close in on the solution, because the factors can swing around it: a lower pressure can make the gas heavier, and a heavier gas has a smaller $c$.
 
+**When the search fails.** Some gas masses fit no pressure of the column ([Where the shell ends](#where-the-shell-ends)), and the chemistry can have no solution at a pressure of the search. The row then goes back to its first outgassing solve, and the log has a warning. AGNI solves the new column at that pressure, and the repeats below follow. When the chemistry already fails in the first solve of a row, because the last column asks for another factor, PROTEUS solves it again with the factor in use before and makes no search. The run stops only when this solve fails too. While the chemistry keeps failing there, the gas can stay at the old factor for many rows, each with the mark below and a warning.
+
 **The repeats.** The temperatures of the new column differ from those of the last one. When the gas mass of the row then differs from the mass of the shell by more than 0.4 %, PROTEUS repeats the outgassing, now with the new column, and the column, up to 5 times.
 
 - Each repeat starts from the state before the outgassing of this row. So the escape from the atmosphere of a frozen mantle and the leak through a closed crust enter the row once, at the last pressure.
-- If the column of a repeat does not converge, the row keeps the last column that did, and the repeats end.
+- If the first chemistry solve of a repeat has no solution or its column does not converge, the row keeps the gas and the column from before the repeat, and the repeats end.
 - A row that is still more than 0.5 % off gets the mark `atm_mass_unsettled`, and the log has a warning.
 
 **Without a search.** The first row of a run has no column yet, and so has the first row after a resume when no snapshot of the last converged column exists. In these cases a repeat takes a fixed part of the change of $c$ ([reference page](../Reference/api/outgas_mass_factor.md#how-a-row-settles)).
 
-**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference. The next row starts from the factor of the last column, so one marked row does little harm where $c$ changes smoothly. A mark of 0 says nothing about a row whose own column did not converge (`atm_converged = -1`): its gas then fits the last column that did. The run does not stop at energy balance in a marked row, because its heat loss belongs to another pressure. When many rows in succession have the mark, do not use their surface pressure and temperature.
+**What the mark means.** In a row with `atm_mass_unsettled = 1`, the surface pressure and the column belong to 2 different gas masses. The outgassing still conserves every element, with the factor `atm_mass_factor_used`. The ratio of this factor to `atm_mass_factor` gives the size of the difference, except in a row whose search failed and whose column did not converge: `atm_mass_factor` then keeps the value of the row before. The next row starts from the factor of the last column, so one marked row does little harm where $c$ changes smoothly. In a row whose own column did not converge (`atm_converged = -1`), the mark compares the gas with the last column that did. It is 1 when the search on that column failed or ended more than 0.5 % off, or when the chemistry failed at the factor of that column. Where there is no column to search on, for example before the first converged column or after a resume without its snapshot, a mark of 0 says nothing. The run does not stop at energy balance in a marked row, because its heat loss belongs to another pressure. A run in which every row has the mark ends at another stop criterion, for example the maximum time. When many rows in succession have the mark, do not use their surface pressure and temperature.
 
 ### The start of a run
 

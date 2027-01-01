@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Callable
 
 import numpy as np
 
+from proteus.outgas.common import ChemistryFailed
+
 if TYPE_CHECKING:
     import pandas as pd
 
@@ -222,7 +224,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     On RuntimeError, ValueError or a missed offset, warn and restore the start row.
     This fallback and the explicit start option seed there at the buffered offset,
     record T_O_seed as T_magma clipped to T_floor [K] and return None. If both
-    attempts fail, raise RuntimeError with both errors.
+    attempts fail, raise ChemistryFailed with both errors.
     """
     offset = float(config.outgas.fO2_shift_IW)
     temperature = float(hf_row['T_magma'])
@@ -261,7 +263,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
         try:
             _seed_at_start(hf_row, solve, T0)
         except (RuntimeError, ValueError) as err_start:
-            raise RuntimeError(
+            raise ChemistryFailed(
                 f'The O seed failed at T_ref = {T_ref} K (solve {step}: {err}) and at the '
                 f'start state, T = {T0} K: {err_start}'
             ) from err_start

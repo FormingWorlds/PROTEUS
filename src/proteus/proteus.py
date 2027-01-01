@@ -7,7 +7,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from operator import attrgetter
 from pathlib import Path
@@ -34,6 +34,7 @@ from proteus.grid.summarise import status_category
 from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
+    STATUS_MISSING,
     CleanDir,
     PrintHalfSeparator,
     PrintSeparator,
@@ -358,45 +359,95 @@ class Proteus:
         It gives the gas mass, and the last converged column then gives the factor at the pressure
         of that mass (:func:`proteus.outgas.mass_factor.find_mass_factor`). Each further solve
         starts from the row before the outgassing, so a leak or a loss enters the row once.
+
+        Where no pressure fits, or the chemistry of a further solve fails, the row goes back to
+        its first solve and is marked with ``atm_mass_unsettled``. Where the chemistry of a row
+        fails at the new factor itself, the row takes the factor in use before, without a search.
         """
         from proteus.outgas.mass_factor import (
             MAX_SEARCHES,
             SEARCH_TOL,
+            column_factor,
             find_mass_factor,
+            flat_layer_reason,
+            has_search,
             next_factor,
         )
 
+        log = logging.getLogger('fwl.' + __name__)
         start, was_sealed = dict(self.hf_row), self.lid_sealed
-        self._run_outgassing(weight)
-        tried = []
-        for solves in range(MAX_SEARCHES + 1):
+
+        def solve_from_start(**factor):
+            self.hf_row.clear()
+            self.hf_row.update(start)
+            self.lid_sealed = was_sealed
+            self._run_outgassing(**factor)
+
+        change = column_factor(self.config, start) / (start.get('atm_mass_factor_used') or 1.0)
+        tried, factor, failure = [], None, ''
+        if weight < 1.0 or flat_layer_reason(self.config) or abs(change - 1.0) <= SEARCH_TOL:
+            self._run_outgassing(weight)
+        elif not self._try_outgassing(lambda: self._run_outgassing(weight)):
+            failure = 'The chemistry fails at the factor of the last column'
+            solve_from_start(weight=0.0)
+        for solves in range(0 if failure else MAX_SEARCHES + 1):
             factor = find_mass_factor(self.config, self.hf_row, self.atmos_o.shell_profile)
             if factor is None:
                 break
-            # A row whose next column fails keeps the factor of the last column at this pressure
+            # A row whose next column fails keeps the factor that the last column needs
             self.hf_row['atm_mass_factor'] = factor
             used = self.hf_row['atm_mass_factor_used']
             tried.append((used, factor))
             miss = used / factor - 1.0
             if abs(miss) <= SEARCH_TOL or solves == MAX_SEARCHES:
                 break
-            self.hf_row.clear()
-            self.hf_row.update(start)
-            self.lid_sealed = was_sealed
-            self._run_outgassing(factor=next_factor(tried))
-        log = logging.getLogger('fwl.' + __name__)
+            new = next_factor(tried)
+            if not self._try_outgassing(lambda: solve_from_start(factor=new)):
+                factor, failure = None, 'The chemistry fails at a pressure of the search'
+                break
         if factor is None and tried:
-            log.warning('No pressure of the last column fits the gas: the row keeps its factor')
-            self.hf_row.clear()
-            self.hf_row.update(start)
-            self.lid_sealed = was_sealed
-            self._run_outgassing(weight)
-        elif tried and abs(miss) > SEARCH_TOL:
+            solve_from_start(weight=weight)
+        profile = self.atmos_o.shell_profile
+        if factor is None and not failure and has_search(self.config, self.hf_row, profile):
+            failure = 'No pressure of the last column fits the gas'
+        self.hf_row['atm_mass_unsettled'] = float(bool(failure))
+        if failure:
+            log.warning(
+                '%s: this outgassing step ends at the mass factor %.4f',
+                failure,
+                self.hf_row['atm_mass_factor_used'],
+            )
+        elif factor is not None and abs(miss) > SEARCH_TOL:
             log.warning(
                 'The gas mass is %+.2f %% off the last column after %d outgassing solves',
                 100.0 * miss,
                 MAX_SEARCHES + 1,
             )
+
+    def _try_outgassing(self, solve: Callable[[], None]) -> bool:
+        """Run ``solve``, an outgassing step that the row can do without.
+
+        Returns False where its chemistry has no solution. The status file then gets back the
+        status of before, as CALLIOPE writes an error status. Every other error ends the run.
+        """
+        from proteus.outgas.common import ChemistryFailed
+
+        output = self.directories.get('output')
+        status = ReadStatus(output) if output else STATUS_MISSING
+        try:
+            solve()
+        except ChemistryFailed as exc:
+            exit_if_stopped()
+            logging.getLogger('fwl.' + __name__).warning(
+                'The chemistry has no solution at the mass factor %.4f. The row goes back to '
+                'another factor (%s)',
+                self.hf_row['atm_mass_factor_used'],
+                exc,
+            )
+            if status != STATUS_MISSING:
+                UpdateStatusfile(self.directories, status)
+            return False
+        return True
 
     def _run_outgassing(self, weight: float = 1.0, factor: float | None = None) -> None:
         """Exchange the volatiles of the row between the mantle and the atmosphere.
@@ -409,6 +460,8 @@ class Proteus:
         ------
         OxygenTraceSpent
             If the oxygen budget of the solve is spent.
+        ChemistryFailed
+            If the chemistry has no solution.
         """
         from proteus.outgas.fo2_start import seed_due
         from proteus.outgas.lid_seal import run_lid_seal_step, seal_enabled
@@ -679,8 +732,9 @@ class Proteus:
 
         The pass starts from the row before its outgassing, so that the leak of a sealed crust,
         the escape from a frozen mantle and the XUV level of the escape step enter the row once.
-        A column that does not converge is dropped: the row, the atmosphere and the files of a
-        dummy structure go back to the last converged column.
+        A pass is dropped when its first chemistry solve has no solution or its column does not
+        converge: the row, the atmosphere and the files of a dummy structure go back to the state
+        before the pass.
 
         Parameters
         ----------
@@ -692,7 +746,7 @@ class Proteus:
         Returns
         -------
         bool
-            Whether the column converged.
+            Whether the pass gave a converged column.
         """
         from proteus.atmos_clim.agni import keep_column, restore_column
         from proteus.outgas.mass_factor import PASS_WEIGHT
@@ -704,10 +758,10 @@ class Proteus:
         for key in ('atm_mass_factor', 'atm_mass_factor_used', 'atm_extended', 'T_surf'):
             self.hf_row[key] = row[key]
         self.lid_sealed = was_sealed
-        self._outgas_under_the_column(PASS_WEIGHT)
-        self._solve_atmosphere(update_stellar_spectrum=False)
-        if self.atmos_o.converged:
-            return True
+        if self._try_outgassing(lambda: self._outgas_under_the_column(PASS_WEIGHT)):
+            self._solve_atmosphere(update_stellar_spectrum=False)
+            if self.atmos_o.converged:
+                return True
         self.hf_row.clear()
         self.hf_row.update(row)
         self.lid_sealed = sealed

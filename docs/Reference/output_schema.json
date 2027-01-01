@@ -1961,6 +1961,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "utils"
       ],
       "consumers_possible": []
@@ -3866,7 +3867,7 @@
     {
       "name": "atm_mass_factor",
       "unit": "1",
-      "description": "gas mass of the last usable AGNI column, laid under P_surf where its row has none, over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa; 0 while no AGNI column has converged",
+      "description": "gas mass of the last usable AGNI column, laid under P_surf where its row has none and the search for the pressure did not fail, over the flat mass 4 pi R_int^2 P_surf/gravity, P_surf in Pa; 1 with another atmosphere module, and 0 in an AGNI run before its first converged column",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3936,12 +3937,16 @@
     {
       "name": "atm_mass_unsettled",
       "unit": "1",
-      "description": "1 when the gas mass of this row is more than 0.5 % off the shell that its column needs",
+      "description": "1 when the gas mass of this row is more than 0.5 % off the shell that its column needs, or the search for its pressure or the chemistry at the factor of the last column failed and the column of this row did not converge",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/outgas/mass_factor.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
           "condition": "always"
         }
       ],

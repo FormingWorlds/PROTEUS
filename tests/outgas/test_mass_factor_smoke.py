@@ -9,11 +9,13 @@ See ``docs/Validation/atmos_clim/gas_shell.md``.
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
+import proteus.outgas.calliope as calliope_wrapper
 from proteus.atmos_clim.gas_shell import EXTENDED_SLOPE, shell_mass_factor
 from proteus.atmos_clim.shell_profile import ShellProfile
 from proteus.outgas.calliope import calc_surface_pressures
@@ -22,6 +24,7 @@ from proteus.outgas.wrapper import run_outgassing
 from proteus.proteus import Proteus
 from proteus.utils.constants import const_G, const_R, vol_gas_list
 from proteus.utils.coupler import ZeroHelpfileRow
+from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
 from ._from_o_budget_helpers import _earth_hf_row, _make_from_o_budget_config
 from .test_fo2_start_smoke import _assert_legend_clear
@@ -196,12 +199,75 @@ def test_chemistry_ends_at_the_pressure_of_the_last_column(h_budget):
         lid_sealed=False,
         atmos_o=SimpleNamespace(shell_profile=profile),
         _run_outgassing=outgas,
+        _try_outgassing=lambda solve: solve() or True,
     )
     Proteus._outgas_under_the_column(planet)
     assert 2 <= len(solves) <= 6
     assert row['atm_mass_factor_used'] > 1.3
     shell = _shell_mass(row['P_surf'] * 1e5, row)
     assert _gas_mass(row) == pytest.approx(shell, rel=2e-3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget'])
+def test_row_keeps_its_first_chemistry_when_a_later_solve_fails(source, tmp_path):
+    """The search of a run asks for a second chemistry solve, and CALLIOPE uses up its guesses
+    there, and again with 10 times as many. The row then equals one that made no search, in each
+    column but the mark: same pressures, and the same mass of each element in gas and melt."""
+    config, dirs = _config(spherical=True), {'output': str(tmp_path)}
+    config.planet.fO2_source = source
+    first = ZeroHelpfileRow() | _earth_hf_row(O_kg_total=2.0e21)
+    first |= {'H_kg_total': 1.0e22, 'T_magma': T_GROUND, 'fO2_shift_IW_derived': -2.0}
+    first |= {'atm_mass_factor': 1.0, 'atm_mass_factor_used': 1.0, 'hill_radius': R_HILL}
+    name = 'equilibrium_atmosphere'
+    message = 'Could not find solution for volatile abundances (max attempts, {})'
+    if source == 'from_O_budget':
+        name += '_authoritative_O'
+        message = (
+            'Could not find solution for volatile abundances + fO2 under authoritative-O mode '
+            '(max attempts: {}). Final attempt: none'
+        )
+    real, guesses, ends = getattr(calliope_wrapper, name), [], []
+
+    def solver(*args, **kwargs):
+        guesses.append(kwargs['nguess'])
+        if len(guesses) in (3, 4):  # the first is the solve of the row without a search
+            raise RuntimeError(message.format(kwargs['nguess']))
+        return real(*args, **kwargs)
+
+    UpdateStatusfile(dirs, 1)
+    with patch.object(calliope_wrapper, name, solver):
+        for search in (False, True):
+            row = dict(first)
+
+            def outgas(weight=1.0, factor=None):
+                update_mass_factor(config, row, initial=False, weight=weight, factor=factor)
+                run_outgassing(dirs, config, row, initial=False)
+                row['M_atm'] = _gas_mass(row)
+
+            planet = SimpleNamespace(
+                config=config,
+                hf_row=row,
+                lid_sealed=False,
+                directories=dirs,
+                atmos_o=SimpleNamespace(shell_profile=None),
+                _run_outgassing=outgas,
+            )
+            planet._try_outgassing = lambda solve: Proteus._try_outgassing(planet, solve)
+            if search:
+                p = np.geomspace(ends[0]['P_surf'] * 1e5, P_TOP, 300)
+                mu = ends[0]['atm_kg_per_mol']
+                planet.atmos_o.shell_profile = ShellProfile(
+                    p, _temperature(p, p[0]), np.full(300, const_R / mu), 1.0, mu
+                )
+            Proteus._outgas_under_the_column(planet)
+            ends.append(row)
+    assert len(guesses) == 5 and guesses[3] == 10 * guesses[2]
+    assert ReadStatus(tmp_path) == 1
+    alone, back = ends
+    assert (alone.pop('atm_mass_unsettled'), back.pop('atm_mass_unsettled')) == (0.0, 1.0)
+    assert alone['P_surf'] > 100.0  # bar
+    assert back == alone
 
 
 @pytest.mark.physics_invariant

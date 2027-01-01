@@ -20,6 +20,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config._config import CURRENT_CONFIG_VERSION
 from proteus.outgas import fo2_start
+from proteus.outgas.common import ChemistryFailed
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 from proteus.utils.constants import gas_list
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
@@ -694,7 +695,7 @@ def test_reference_seed_raises_when_the_start_state_seed_also_fails(exc):
     """With the reference seed and the start-state seed both failing, nothing is left: raise."""
     config = _config(seed_at='reference')
     chem = _RefChemistry(fail=(1, 2), exc=exc)
-    with pytest.raises(RuntimeError, match='start state') as err:
+    with pytest.raises(ChemistryFailed, match='start state') as err:
         _outgas(config, _start_row(), chem)
     assert 'solve 1' in str(err.value)
     assert len(chem.calls) == 2

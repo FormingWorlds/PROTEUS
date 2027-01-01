@@ -656,7 +656,35 @@ def test_column_that_fails_ends_the_passes(factor, failed, unsettled, caplog):
     assert planet.passes == failed
     assert error == pytest.approx(factor ** -((1.0 - PASS_WEIGHT) ** (failed - 1)) - 1.0)
     assert planet.row['atm_mass_unsettled'] == unsettled == float(abs(error) > MASS_TOL)
-    assert 'did not converge' in caplog.text
+    assert 'A pass failed' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'converged, before, mark', [(-1.0, 1.0, 1.0), (1.0, 1.0, 0.0), (-1.0, 0.0, 0.0)]
+)
+def test_mark_of_a_failed_search_stays_only_without_a_new_column(
+    converged, before, mark, caplog
+):
+    """The gas fits the factor of the row, so the mass alone gives no mark. A mark of the search
+    on the last column stays when the column of the row fails; a new column that fits clears it.
+    The log gives no difference of the masses, since there is none."""
+    row = _row(atm_mass_factor=1.0) | {'atm_mass_unsettled': before, 'atm_converged': converged}
+    solves = []
+    assert settle_mass_factor(_config(), row, lambda: solves.append(1)) == 0
+    assert not solves
+    assert row['atm_mass_unsettled'] == pytest.approx(mark)
+    assert 'off the shell' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_gas_far_from_the_last_column_is_marked_without_a_new_column(caplog):
+    """The gas of the row belongs to a flat layer, the last column holds 1.6 times that mass, and
+    no column of the row converges. The mark and the log say that the gas is 37.5 % too light,
+    also when the search itself left no mark."""
+    row = _row(atm_mass_factor=1.6) | {'atm_converged': -1.0}
+    assert settle_mass_factor(_config(), row, lambda: False) == 0
+    assert row['atm_mass_unsettled'] == pytest.approx(1.0)
+    assert '-37.50 % off the shell' in caplog.text
 
 
 def test_row_without_gas_makes_no_pass():
