@@ -1236,8 +1236,8 @@ def GetHelpfileKeys():
         'lid_F_error',  # predicted minus converged top flux, 0 without a comparison [W m-2]
         'lid_F_predicted',  # predicted top flux at the final lid temperature [W m-2]
         'lid_range_heat',  # heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step [J]
-        'lid_slope_applied',  # surface derivative used by the interior [W m-2 K-1]
-        'lid_slope_source',  # 0 inactive, 1 column, 2 secant, 3 held flux, 4 earlier column [1]
+        'lid_slope_applied',  # surface derivative used by the interior, 0 after handover to the mesh [W m-2 K-1]
+        'lid_slope_source',  # 0 inactive or after handover to the mesh, 1 column, 2 secant, 3 held flux, 4 earlier column [1]
         'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_remnant_time',  # time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one [yr]
@@ -1247,7 +1247,7 @@ def GetHelpfileKeys():
         'lid_stop_with_melt',  # 1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off [1]
         'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
         'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
-        'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
+        'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged or after handover to the mesh, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
         'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
 
         # Temperatures

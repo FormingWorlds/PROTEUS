@@ -374,6 +374,7 @@ def test_a_nonfinite_flux_difference_stops_and_is_not_recorded(predicted):
 
 
 @pytest.mark.parametrize('change', [{}, {'P_surf': 0.1}, {'F_ins': 5000.0}, {'T_surf': 1500.0}])
+@pytest.mark.physics_invariant
 def test_singular_column_uses_only_temperature_for_the_previous_slope(monkeypatch, change):
     """At a singular Jacobian the missing share permits reuse within half the temperature range."""
     column = SimpleNamespace(transparent=False, skin_d=0.01, skin_k=2.0)

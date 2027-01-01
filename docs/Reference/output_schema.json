@@ -1263,6 +1263,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "outgas"
       ],
       "consumers_possible": []
@@ -1450,7 +1451,7 @@
     {
       "name": "lid_slope_applied",
       "unit": "W m-2 K-1",
-      "description": "surface derivative used by the interior",
+      "description": "surface derivative used by the interior, 0 after handover to the mesh",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1475,7 +1476,7 @@
     {
       "name": "lid_slope_source",
       "unit": "1",
-      "description": "0 inactive, 1 column, 2 secant, 3 held flux, 4 earlier column",
+      "description": "0 inactive or after handover to the mesh, 1 column, 2 secant, 3 held flux, 4 earlier column",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1674,7 +1675,7 @@
     {
       "name": "lid_slope_guard",
       "unit": "1",
-      "description": "surface derivative for the step that ends here (0 unchanged, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope)",
+      "description": "surface derivative for the step that ends here (0 unchanged or after handover to the mesh, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope)",
       "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
@@ -1691,7 +1692,9 @@
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "interior_energetics"
+      ],
       "consumers_possible": []
     },
     {

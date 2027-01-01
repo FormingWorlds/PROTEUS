@@ -675,6 +675,7 @@ def run_atmosphere(
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
     hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
+    hf_row['lid_F_open'] = lid_or_stop(dirs, lid_open_flux, hf_row)
     _check_lid_prediction(atmos_o, hf_row)
 
     # A rejected column cannot supply a tangent to a flux from another solve.
@@ -695,7 +696,6 @@ def run_atmosphere(
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)
     hf_row['F_net'] = hf_row['F_int'] - hf_row['F_atm']
-    hf_row['lid_F_open'] = lid_or_stop(dirs, lid_open_flux, hf_row)
     hf_row['lid_F_resid'] = lid_open_residual(hf_row)
     if not abs(hf_row['lid_F_resid']) <= LID_RESID_WARN:  # 0 without a live lid; NaN warns
         log.warning(

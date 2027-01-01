@@ -44,16 +44,16 @@ The lid and the exposed melt use the same derivative $F'$ of the net atmosphere 
 
 | Code | Condition | Slope |
 |---|---|---|
-| 0 | At or below the limit, or the model is off | Unchanged |
+| 0 | At or below the limit, the model is off, or the lid passes to the mesh | Unchanged where the lid remains, otherwise recorded as zero |
 | 1 | Non-positive response | Zero |
 | 2 | Above the grey limit | Grey limit |
 | 6 | No usable derivative or secant | Zero with a warning |
 
-`lid_slope_source` records where the slope comes from, and `lid_slope_applied` its value after the guard.
+`lid_slope_source` records where the slope comes from, and `lid_slope_applied` its value after the guard. If the lid passes to the mesh during a step, all three slope fields are zero at the end of that step, even if the step used a slope.
 
 | Source | Slope from | Used when |
 |---|---|---|
-| 0 | None | No lid step in flux mode, a skipped interior step, or a re-melt by a giant impact |
+| 0 | None | No lid step in flux mode, handover to the mesh, a skipped interior step, or a re-melt by a giant impact |
 | 1 | The [AGNI column](#the-slope-with-agni) of the row | Its derivative is usable |
 | 2 | The secant of the last two rows (`lid_flux_secant`), or of one step with the dummy atmosphere | The dummy atmosphere, not in the first step after a restart |
 | 3 | None: the flux is held | Neither of the other sources is usable |
@@ -70,9 +70,13 @@ A secant must be finite and positive, and the absolute change in `T_surf` must r
 
 Either check stops the run if its window is full and its result is below 1 %. If most steps in that window started outside the range or ended at a limit, the error gives the lowest and highest atmosphere surface temperatures for those steps.
 
-**A step that starts outside the range.** The lid surface at the start of a step can lie outside the range, for example after a jump of the lid. Aragog then refuses the call with `LidRangeError`. PROTEUS takes at most one consecutive step without the range, for the shorter of the requested interval and $d =$ `params.dt.minimum` + `params.dt.minimum_rel` × `Time`. The next atmosphere call solves the balance again at the new surface. The log gives one warning.
+**A step that starts outside the range.** The lid surface at the start of a step can lie outside the range, for example after a jump of the lid. Aragog then refuses the call with `LidRangeError`. PROTEUS runs one step without the range, for the shorter of the requested interval and $d =$ `params.dt.minimum` + `params.dt.minimum_rel` × `Time`. The next atmosphere call finds a new surface temperature for the new lid. It does not change the heat lost during the step.
 
-The column `lid_range_heat` gives the heat lost in this step minus the loss at the initial `F_atm`, in J (`lid_F_diff` times area and duration), so it cannot measure the error of the tangent. At fixed area, if the flux error equals the outward flux $F$ of the step, the error in the heat lost over the age $t > 0$ is at most $(F/\bar F)d/t$ for this step, or $d/t$ if $F$ equals the positive mean flux $\bar F$ over that age. With a held flux (source 3) the two are equal and the column is 0 to rounding, although the flux of the atmosphere can change. A step that ends on a giant impact can be longer than its solve, by up to 10⁻¹² of the age, and the column then also holds the loss of this time. A second such start in a row is a failed interior call, and the third failed call in a row stops the run. This count starts again after a restart. Only on normal exit does the log report a nonzero sum of the absolute values of `lid_range_heat`, also as a percentage of the net heat lost. The percentage is NaN without a known net loss.
+The column `lid_range_heat` gives the heat lost in this step minus the loss at the initial `F_atm`, in J (`lid_F_diff` times area and duration). With a held flux (source 3) the difference is zero to rounding even if the atmosphere flux changes, so this column cannot measure the error of the tangent. A step that ends on a giant impact can be longer than its solve by up to 10⁻¹² of the age. The column includes the heat lost over that extra time.
+
+Let $\Delta F$ be the mean flux error of the tangent over the solve and $\bar F > 0$ the mean outward flux over the age $t > 0$. At fixed area the fractional error in heat loss due to this solve is at most $|\Delta F|d/(\bar F t)$, or $d/t$ for an error as large as $\bar F$. Far from the initial temperature the error can exceed even the flux of the step.
+
+A second start outside the range in a row counts as a failed interior call. The third failed call in a row stops the run. This count starts again after a restart. Only on normal exit does the log report a nonzero sum of the absolute values of `lid_range_heat`, also as a percentage of the net heat lost. The percentage is NaN without a known net loss.
 
 **Check of the prediction.** After the next converged atmosphere solve, `lid_F_error` holds the predicted flux `lid_F_predicted` minus the new flux, both in W m$^{-2}$, and `lid_F_compared` is 1. The log warns above 0.05 W m$^{-2}$ and 5 % of the new flux, whichever is larger. The error also contains the change of the gas and the starlight between the two solves.
 
@@ -92,7 +96,7 @@ Limits of these columns:
 
 - A call whose residual has a size above 1 W m$^{-2}$, or is not finite, logs a warning with the value and the model time; the run goes on. The bound is absolute: a bound relative to `F_atm` would warn on every step where `F_atm` crosses 0.
 - Where $1 - w$ is $10^{-9}$ or less, $F_\mathrm{open,0}$ is `F_atm`. $F_\mathrm{open,0}$ tends to `F_atm` as $w$ goes to 0.
-- Under a live lid, an `F_atm` or $T_\mathrm{surf}$ that is not finite stops the run with status 22. So does a lid weight that is not finite, a lid conductance that is not finite under a weight above 0, or a node or lid base temperature that is not finite. The check of the lid columns runs before the atmosphere call.
+- For a lid of positive thickness, even at zero cover, a nonfinite `F_atm` stops the run with status 22. Under a live lid this also applies to $T_\mathrm{surf}$. So does a lid weight that is not finite, a lid conductance that is not finite under a weight above 0, or a node or lid base temperature that is not finite. The check of the lid columns runs before the atmosphere call.
 
 ## Resume of a run with the lid
 

@@ -2311,7 +2311,7 @@ def guard_lid_remnant(
 
 
 def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
-    """Log the heat error of the steps that ran without the temperature range of the lid surface.
+    """Compare heat loss outside the lid temperature range with loss at the initial flux.
 
     Parameters
     ----------
@@ -2327,8 +2327,9 @@ def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
         return
     lost = -hf_all['step_dE_F_int_J'].sum(skipna=False)
     log.warning(
-        'The sizes of the heat errors of the interior steps that started outside the temperature '
-        'range of the lid add up to %.4g J, %.3g %% of the heat that the planet lost',
+        'For steps that started outside the lid temperature range, the absolute differences '
+        'in heat loss relative to the initial F_atm of each step add up to %.4g J, '
+        '%.3g %% of the heat that the planet lost',
         size,
         100.0 * size / lost if lost > 0.0 else np.nan,
     )

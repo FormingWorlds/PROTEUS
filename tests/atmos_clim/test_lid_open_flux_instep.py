@@ -362,6 +362,7 @@ def test_the_response_caps_the_lid_conductance_at_the_skin():
     assert abs(G_eff / uncapped - 1.0) > 0.5
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('bad', [math.nan, math.inf, -math.inf])
 def test_zero_cover_rejects_nonfinite_flux_on_a_lid(tmp_path, bad):
     """A lid with zero cover passes signed flux through but still requires finite flux."""

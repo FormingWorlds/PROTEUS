@@ -67,9 +67,10 @@ def _report_interior_stop(
 ) -> None:
     """Report a stop with ``code``, or with 21 and the criterion after a failed interior solve."""
     if failed:
-        if handler.config.params.stop.strict and not handler.finished_prev:
-            return
         message = f'{criterion} reached after a failed interior solve'
+        if handler.config.params.stop.strict and not handler.finished_prev:
+            log.info('%s. Strict mode requires a second stop.', message)
+            return
         UpdateStatusfile(handler.directories, 21, reason=message)
     else:
         UpdateStatusfile(handler.directories, code)
@@ -458,6 +459,7 @@ def check_termination(handler: Proteus) -> bool:
             # convergence no longer satisfied - reset flags
             else:
                 handler.finished_prev = False
+                UpdateStatusfile(handler.directories, 1)
                 log.warning('Termination criteria no longer satisfied')
 
         # previous iteration DID NOT satisfy criteria...

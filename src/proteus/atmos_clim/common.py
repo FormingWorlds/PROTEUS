@@ -712,7 +712,7 @@ LID_RESID_WARN = 1.0
 
 
 class LidOpenFluxError(RuntimeError):
-    """The open part of a live lid has no start value: an input of it is not finite."""
+    """A nonfinite input prevents the lid flux calculation, even at zero cover for a nonfinite atmospheric flux."""
 
 
 def check_lid_inputs(hf_row: dict) -> None:

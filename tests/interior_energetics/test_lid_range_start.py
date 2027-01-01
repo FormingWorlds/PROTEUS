@@ -606,11 +606,12 @@ def test_short_step_tangent_and_next_atmosphere_balance(monkeypatch):
     """Compare a frozen, fully covered lid with the grey balance at the same base.
 
     The tangent at 1500 K extrapolates far below that temperature. The next
-    atmosphere solve restores the flux balance but cannot recover the lost heat.
+    atmosphere solve finds its own surface temperature at the same base.
     """
     from aragog.lid_balance import SurfaceLaw, at_cover
     from scipy.optimize import brentq
 
+    from proteus.atmos_clim.common import lid_open_fields
     from proteus.atmos_clim.dummy import RunDummyAtm
     from proteus.utils.constants import const_sigma
 
@@ -619,16 +620,27 @@ def test_short_step_tangent_and_next_atmosphere_balance(monkeypatch):
     initial = const_sigma * column**4 - absorbed
     slope = 4 * const_sigma * column**3
     runner, interior, row = _step(column)
-    row.update(F_atm=initial, T_surf=column, lid_slope_applied=slope, lid_slope_source=1)
+    row.update(F_atm=initial, T_surf=column, boundary_layer_conductivity=2.0)
+    fields, guard = lid_open_fields(row, slope)
     solver = interior.aragog_solver
     bc = solver.parameters.boundary_conditions
-    bc.open_surface_slope = slope
+    bc.open_surface_slope = fields['open_surface_slope']
+    row.update(
+        lid_slope_applied=bc.open_surface_slope, lid_slope_source=1, lid_slope_guard=guard
+    )
     solve = solver.solve
 
     def solve_at_full_cover():
         """Use the Aragog surface balance on both attempts at fixed base temperature."""
         law = SurfaceLaw(
-            initial, bc.open_surface_slope, 200.0, base - column, 0.0, 0.0, 0.0, 1.0
+            initial,
+            bc.open_surface_slope,
+            fields['open_skin_conductance'],
+            base - column,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
         )
         balance = at_cover(law, conductance, 1.0)
         solver.surface = base - balance.drop
@@ -643,6 +655,7 @@ def test_short_step_tangent_and_next_atmosphere_balance(monkeypatch):
     assert time - AGE == pytest.approx(SHORTEST)
     assert solver.surface == pytest.approx(1129.14, abs=0.01)
     assert result['F_int'] == pytest.approx(2708.62, abs=0.01)
+    assert result['lid_F_predicted'] == pytest.approx(result['F_int'], rel=1e-10)
     exact = brentq(
         lambda t: const_sigma * t**4 - absorbed - conductance * (base - t), 300.0, base
     )
@@ -650,6 +663,7 @@ def test_short_step_tangent_and_next_atmosphere_balance(monkeypatch):
     scale = AREA * SHORTEST * secs_per_year
     error = (result['F_int'] - true_flux) * scale
     assert error == pytest.approx(-1.6601054e28, rel=1e-7)
+    assert abs(error) > abs(result['step_dE_F_int_J'])
     assert result['lid_range_heat'] == pytest.approx((result['F_int'] - initial) * scale)
     assert abs(result['lid_range_heat']) > 50 * abs(error)
 
