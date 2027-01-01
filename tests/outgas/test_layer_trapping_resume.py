@@ -20,6 +20,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time as clock
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -527,7 +528,10 @@ def test_metadata_change_preserves_the_layer_record(tmp_path):
     interior = _interior(_X_FREEZE)
     _written(interior, path, row['Time'])
     before = os.stat(path)
-    os.chmod(path, before.st_mode ^ 0o040)
+    # Linux stamps ctime from a coarse clock: repeat the change until its next tick.
+    deadline = clock.monotonic() + 1
+    while os.stat(path).st_ctime_ns == before.st_ctime_ns and clock.monotonic() < deadline:
+        os.chmod(path, before.st_mode ^ 0o040)
     assert os.stat(path).st_ctime_ns != before.st_ctime_ns
     with patch('subprocess.run', wraps=subprocess.run) as probe:
         run_trapping(_config(), row, _hf_all(), interior, dirs={'output': str(tmp_path)})

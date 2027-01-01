@@ -2673,7 +2673,7 @@ def test_get_cvode_checks_the_binding_at_the_aragog_floor(
     python.write_text(
         '#!/bin/bash\n'
         f'if [[ $1 == */_module_pins.py ]]; then exec "{sys.executable}" "$@"; fi\n'
-        f'echo "$*" >> "{log}"\n'
+        f'printf "%s\\n" "$*" >> "{log}"\n'
         f'if [[ $* == "-m pip show sundials4py" ]]; then exit {int(state == "missing")}; fi\n'
         f'if [[ $* == "-m pip install "* ]]; then touch "{tmp_path}/ran"; exit {pip_code}; fi\n'
         f'if [[ $* == *"from sundials4py"* ]]; then exit {int(state == "broken")}; fi\n'
@@ -3467,7 +3467,7 @@ def test_cvode_requires_an_aragog_floor_before_pip(tmp_path):
         'python',
         '#!/bin/sh\n'
         f'if [ "$1" != -m ]; then exec "{sys.executable}" "$@"; fi\n'
-        'echo "$@" >> "$STUB_PIP_LOG"\n',
+        'printf "%s\\n" "$*" >> "$STUB_PIP_LOG"\n',
     )
     result = _run_tool(site, 'get_aragog.sh', '--cvode')
     assert result.returncode == 1
@@ -5183,7 +5183,7 @@ def _obliqua_site(tmp_path: Path) -> dict:
         site['stubs'],
         'julia',
         '#!/bin/sh\n'
-        'echo "$@" >> "$STUB_JULIA_LOG"\n'
+        'printf "%s\\n" "$*" >> "$STUB_JULIA_LOG"\n'
         'if [ ! -f "Project.toml" ]; then\n'
         '    echo "ERROR: no Project.toml in $PWD" >&2\n'
         '    exit 1\n'
@@ -7010,7 +7010,7 @@ def test_modules_ssh_probe_batch_mode_arguments(tmp_path, script, fixture_fn):
     _write_stub(
         site['root'].parent / 'stubs',
         'ssh',
-        f'#!/bin/sh\necho "$@" >> {shlex.quote(str(ssh_log))}\nexit 255\n',
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(ssh_log))}\nexit 255\n',
     )
     res = _run_tool(site, script)
     assert res.returncode == 0, res.stdout + res.stderr
@@ -7309,12 +7309,12 @@ def test_obliqua_refuses_filesystem_root_without_force(tmp_path):
     _write_stub(
         site['stubs'],
         'git',
-        f'#!/bin/sh\necho "$@" >> {shlex.quote(str(git_log))}\nexit 1\n',
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(git_log))}\nexit 1\n',
     )
     _write_stub(
         site['stubs'],
         'julia',
-        f'#!/bin/sh\necho "$@" >> {shlex.quote(str(julia_log))}\nexit 1\n',
+        f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(julia_log))}\nexit 1\n',
     )
     res = _run_tool(site, 'get_obliqua.sh', '/')
     assert res.returncode == 1, res.stdout + res.stderr

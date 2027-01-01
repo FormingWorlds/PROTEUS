@@ -168,13 +168,13 @@ The study stops at start, with a message, for a target that allows no relative d
 
 For a new study without measured uncertainties, keep the default. It gives the same penalty to an element ratio that is too high or too low by the same factor.
 
-To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. This score takes no uncertainties and uses one Gaussian process. Omit `[sigma]`, `[correlation]` and `upper_limits`, and leave `correlate_ratios`, `noise`, `posterior_samples`, `posterior_per_observable` and `bo_per_observable` out or off.
+To reproduce the scores in the archive of Nicholls et al. (2026)[^cite-nicholls2026], put this line before the first table in the inference file. This score takes no uncertainties and uses one Gaussian process. Omit `[sigma]`, `[correlation]`, `upper_limits`, `student_t_dof` and `huber_k`. Leave `correlate_ratios`, `noise`, `posterior_samples`, `posterior_per_observable` and `bo_per_observable` out or off.
 
 ```toml
 objective = "nicholls2026"
 ```
 
-The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Eq. 1 in the paper adds 1e-10 to the target in this comparison space. The archived code adds it for a non-negative target and subtracts it for a negative target. This option follows the code.
+The published code uses `r = 1 - sim / d`. For the [logarithmic quantities](#observables-compared-in-logarithms) except element ratios, it first takes the log10 of both values, with a lower bound of 1e-20. Eq. 1 in the paper adds 1e-10 to the target in this comparison space. The archived code adds it for a non-negative target and subtracts it for a negative target. This option uses the target with that signed offset as the denominator `d`. The score reaches 10 when `sim = d` for every observable in the comparison space.
 
 Give targets in the [units of the output columns](../Reference/output.md). The ratio of logarithms depends on the unit. At a target of 1 bar the logarithm is zero, so the offset alone sets the denominator. An exact match then scores close to 0. The score reaches its maximum of 10 when the simulated log pressure equals the offset. A simulated pressure of 1.01 bar gives `J = -15.27` for that pressure alone. The offset also matters for small targets that this score compares linearly, such as C/O. For a C/O target of 1e-12, a value of 1.01e-10 scores higher than an exact match.
 

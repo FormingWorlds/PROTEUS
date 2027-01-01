@@ -21,6 +21,7 @@ step-by-step guide or the advice below,
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
+| `Cannot determine the IW buffer from` or `The IW offsets in ... are relative to the buffer` | [Resume a run](config.md#resume-a-run) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
@@ -172,7 +173,7 @@ version that wrote it.
 A missing required column stops the restart unless the reader defines a default.
 The reader fills missing diagnostic columns, selected restart fields and columns for solid trapping, the lid seal and condensates with zero.
 For a cumulative field, such as `esc_kg_cumulative` or the total mass trapped in solids, a zero discards the history before the restart.
-Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them.
+Some missing escape diagnostics, such as `esc_efficiency` and `esc_kn_sonic`, take the value `-1` to indicate that the model did not evaluate them. `desiccated` also takes `-1`; the restart then checks whether the planet still has volatiles.
 Once it can read the table, PROTEUS searches backwards for the latest eligible row with readable snapshots for the active modules.
 
 Either run the configuration again from `t = 0`, or check out the PROTEUS version the run was launched with and read it under that version. Do not invent values for the missing required columns, because several modules decide what to do by testing whether a quantity is present at all: CALLIOPE refuses a run whose oxygen budget is missing, the dummy interior falls back to a configured core size where the boundary interior requires the core radius from the structure, and the atmosphere lower boundary moves to the solvus only when a solvus radius exists. Supplying a placeholder satisfies each of those tests and passes the placeholder to the solver behind it, which produces a result that looks ordinary and is wrong.
@@ -319,10 +320,10 @@ This needs a mesh file of the earlier structure: the copy saved with its row (`d
 
 ```text
 Resume: the interior snapshot at t = 3.220037e+02 yr is on an earlier structure (...) and no row with a mesh file of that structure is left.
-Resume: a structure update was pending at the stop. With core_bc = 'core_module' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
+Resume: a structure update was pending at the stop. With core_bc = 'gradient' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
 ```
 
-The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
+The first appears when no mesh file of the earlier structure is left. The second appears when `core_bc` is neither `energy_balance` nor `core_module`, or when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
 
 ### A resumed run with the sub-grid lid {#a-resumed-run-with-the-sub-grid-lid}
 

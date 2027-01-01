@@ -206,9 +206,9 @@ across runs: tables are stored in a subdirectory keyed by pressure ceiling,
 resolution, mushy zone factor, table layout, the resolved mantle-EOS identity,
 and the Zalmoxis table generator, so a run reuses the cache only when every one
 of those matches and different equations of state never collide. The generator
-identity is the Zalmoxis version plus a digest of four source files,
+identity is the Zalmoxis version plus a digest of five source files,
 `zalmoxis/eos_export.py`, `zalmoxis/melting_curves.py`,
-`zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new
+`zalmoxis/eos/interpolation.py`, `zalmoxis/eos/paleos_overlay.py` and `zalmoxis/eos/melt_overlay.py`; a new
 version or an edit to one of these files starts a new subdirectory. The digest
 does not cover other Zalmoxis modules (for example the PALEOS-API cache modules) or the contents of
 the EOS data files, which enter the key only through their resolved paths. A

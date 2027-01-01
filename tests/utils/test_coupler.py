@@ -3687,6 +3687,47 @@ def test_validate_module_versions_raises_when_module_out_of_date(tmp_path):
 
 
 @pytest.mark.usefixtures('fwl_io_current')
+@pytest.mark.parametrize(
+    ('struct', 'energetics', 'checked'),
+    [
+        ('dummy', 'aragog', True),
+        ('dummy', 'spider', True),
+        ('zalmoxis', 'dummy', True),
+        ('dummy', 'dummy', False),
+        ('spider', 'spider', False),
+    ],
+)
+def test_validate_module_versions_checks_zalmoxis_for_the_entropy_tables(
+    tmp_path, caplog, struct, energetics, checked
+):
+    """The dummy structure imports the Zalmoxis coupling for the tables of Aragog and SPIDER, so an
+    old Zalmoxis stops the run with its installed and expected version. Without either module and
+    with the SPIDER structure the version is not checked."""
+    from proteus.utils.coupler import validate_module_versions
+
+    config = _all_dummy_modules_config()
+    config.interior_struct.module = struct
+    config.interior_energetics.module = energetics
+    modules = {
+        'aragog': MagicMock(__version__='26.12.28'),
+        'zalmoxis': MagicMock(__version__='26.12.10'),
+    }
+    with (
+        patch.dict('sys.modules', modules, clear=False),
+        patch('importlib.metadata.requires', return_value=['fwl-zalmoxis>=26.12.28']),
+        patch('proteus.utils.coupler.UpdateStatusfile') as status,
+        caplog.at_level('ERROR', logger='fwl.proteus.utils.coupler'),
+        pytest.raises(EnvironmentError, match='Out-of-date modules')
+        if checked
+        else contextlib.nullcontext(),
+    ):
+        validate_module_versions({'rad': str(tmp_path)}, config)
+    message = 'Zalmoxis module is out of date: installed 26.12.10 < expected 26.12.28'
+    assert (message in caplog.text) is checked
+    assert [call.args[1] for call in status.call_args_list] == ([20] if checked else [])
+
+
+@pytest.mark.usefixtures('fwl_io_current')
 def test_validate_module_versions_accepts_compatible_versions(tmp_path):
     """Installed version above the expected minimum: no raise, no
     status-file write.

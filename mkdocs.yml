@@ -27,6 +27,7 @@ nav:
               - Core evolution: How-to/usage_core_evolution.md
               - Lid seal: How-to/usage_lid_seal.md
               - Parameter grids: How-to/usage_grids.md
+              - Compare planetary regimes: How-to/regime_set.md
               - Postprocessing and chemistry: How-to/usage_postprocessing.md
               - Synthetic observations: How-to/usage_observations.md
               - Choose stellar spectrum: How-to/switch_spectrum.md
@@ -87,6 +88,7 @@ nav:
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
+          - Loss of a thin atmosphere (wrapper.py): Validation/escape/wrapper.md
       - Inference:
           - Score of the parameter inference (loss.py): Validation/inference/loss.md
       - Interior chemistry:
@@ -155,6 +157,9 @@ nav:
           - Interior structure (Zalmoxis wrapper): Reference/api/interior_struct_zalmoxis.md
           - Interior structure config: Reference/api/config_struct.md
           - Interior energetics wrapper: Reference/api/interior_energetics_wrapper.md
+          - Escape:
+              - Wrapper: Reference/api/escape_wrapper.md
+              - Shared code: Reference/api/escape_common.md
           - Outgassing:
               - Wrapper: Reference/api/outgas_wrapper.md
               - Shared code: Reference/api/outgas_common.md

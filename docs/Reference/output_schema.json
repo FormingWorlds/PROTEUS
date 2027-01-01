@@ -49,7 +49,7 @@
     {
       "name": "escape_dt_limit",
       "unit": "yr",
-      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "description": "upper limit on the next step from escape before the timestep floor, zero after a step without a loss",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [
@@ -2137,6 +2137,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "interior_struct",
         "outgas",
@@ -3633,6 +3634,10 @@
       "origin": "literal",
       "producers": [
         {
+          "file": "src/proteus/accretion/wrapper.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
         },
@@ -3658,6 +3663,8 @@
         }
       ],
       "consumers": [
+        "accretion",
+        "escape",
         "interior_energetics",
         "outgas",
         "plot",
@@ -3877,8 +3884,8 @@
     },
     {
       "name": "fO2_shift_IW_derived",
-      "unit": "log10 bar",
-      "description": "offset of the fO2 from the CALLIOPE IW buffer",
+      "unit": "dex",
+      "description": "offset of the fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -3948,8 +3955,8 @@
     },
     {
       "name": "fO2_vapourise_shift_IW_derived",
-      "unit": "log10 bar",
-      "description": "rock-vapour IW offset",
+      "unit": "dex",
+      "description": "offset of the rock-vapour fO2 from outgas.iw_buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4079,7 +4086,7 @@
     },
     {
       "name": "fO2_shift_IW_mantle",
-      "unit": "log10 bar",
+      "unit": "dex",
       "description": "tracked-melt-redox surface Delta-IW",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
@@ -4261,7 +4268,7 @@
     {
       "name": "O_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees",
+      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4354,10 +4361,6 @@
         {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
-        },
-        {
-          "file": "src/proteus/proteus.py",
-          "condition": "always"
         }
       ],
       "consumers": [
@@ -4382,6 +4385,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -23575,6 +23579,23 @@
       "consumers_possible": []
     },
     {
+      "name": "desiccated",
+      "unit": "1",
+      "description": "1 if the planet was desiccated in the step, else 0; -1 in a row from before this column; a resumed run starts from it",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "outgas_called",
       "unit": "1",
       "description": "1 if an outgassing solve ran in the step, else 0",
@@ -31619,6 +31640,12 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/common.py",
+      "kind": "read",
+      "reason": "template <s>_bar",
+      "function": "solve_threshold"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

@@ -17,6 +17,7 @@ The chemistry dissolves volatiles into the melt of the ocean alone, because the 
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
+The example results use Aragog, Zalmoxis and CALLIOPE 26.12.28.
 
 ## Step 1: the configuration
 
@@ -73,7 +74,7 @@ The run without trapping is the control: it shows what the atmosphere gets when 
 
 ## Step 4: how much does the mantle keep?
 
-The columns `{e}_kg_trapped` hold the mass of element `{e}` kept in the mantle, and `{e}_kg_total` the mass of the whole planet:
+The columns `{e}_kg_trapped` hold the mass of element `{e}` kept in the mantle, and `{e}_kg_total` the total mass of that element in the planet:
 
 ```python
 import pandas as pd
@@ -94,6 +95,7 @@ for mode, df in runs.items():
     print(f"{mode:6s} t = {end['Time'] / 1e6:.2f} Myr, P_surf = {end['P_surf']:.0f} bar, kept: {shares}")
 ```
 
+At the end of the example runs the mantle holds 96.6 % of the hydrogen with the layer scheme and 29.9 % with the front scheme.
 The run without trapping keeps nothing.
 Hydrogen, carried mostly as water, dissolves well in the melt, so the mush buries much of it.
 Carbon and nitrogen dissolve poorly: most of them are in the atmosphere before the mush forms, and the mantle keeps only a small share.
@@ -111,7 +113,9 @@ for frac in (0.25, 0.5, 0.75):
           f"ocean melt {row['trap_Phi_ocean']:.3f}, mush nodes {row['trap_n_mush']:.0f}")
 ```
 
-Once the mush forms, the ocean melt falls faster than the global melt fraction, because more and more of the melt sits between the crystals of the mush.
+Once the mush forms, the ocean melt fraction stays below the global melt fraction.
+The difference measures the mass of melt outside the ocean as a fraction of the mantle mass.
+This difference can grow or shrink as the mantle cools.
 The chemistry dissolves the volatiles into the ocean melt alone, so the water the shrinking ocean cannot hold goes to the atmosphere, or is buried by the nodes that leave the ocean.
 
 ### Check the drainage step
@@ -144,7 +148,9 @@ fig.savefig('output/tutorial_layer_trapping/trapping.png', dpi=150)
 ```
 
 The trapped share of the layer run can step down as well as up: melt that drains out of the mush returns its volatiles to the ocean, and `trap_kg_returned` holds that mass in each step.
-The CO$_2$ and N$_2$ pressures of a run can fall while the mass of carbon and nitrogen in its atmosphere stays the same: the water that the ocean releases lowers the mean molar mass of the atmosphere, so the same mass of CO$_2$ is a smaller share of the surface pressure.
+The partial pressures of CO$_2$ and N$_2$ can fall even when the atmospheric masses of carbon and nitrogen change very little.
+As the ocean releases water, the mean molar mass of the atmosphere falls.
+At a given mass of CO$_2$, its partial pressure then falls too.
 
 ## Step 7: try it yourself
 

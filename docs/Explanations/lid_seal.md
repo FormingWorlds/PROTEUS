@@ -6,7 +6,7 @@ The short answer: with `outgas.lid_seal.enabled = true`, a crust that is thick e
 
 The seal opens again in 3 cases: the crust thins, the top cell of the mesh holds a set share of melt again (35 % by default), or a giant impact happens. With the default, `false`, the seal never closes.
 
-**Why it matters.** Without the seal, the chemistry keeps the melt in equilibrium with the atmosphere at every step, so a crust does not change where the volatiles go. With the seal, the atmosphere gets the gas of the melt only through the leak. This changes the atmospheric mass, the surface pressure and the mass that escape can take. In the stored tutorial runs the atmosphere with the seal holds 0.82 % less water at 140 kyr than the atmosphere without it. The same path with $\tau$ = 100 yr in place of 100 kyr reverses the difference ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
+**Why it matters.** Without the seal, the chemistry keeps the melt in equilibrium with the atmosphere at every step, so a crust does not change where the volatiles go. With the seal, the atmosphere gets the gas of the melt only through the leak. This changes the atmospheric mass, the surface pressure and the mass that escape can take. In the stored tutorial runs the atmosphere with the seal holds 1.17 % less water at 140 kyr than the atmosphere without it. The same path with $\tau$ = 100 yr in place of 100 kyr reverses the difference ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
 
 The seal is one path of the outgassing step; [Outgassing, rock vapour and volatile trapping](outgas.md) gives the order of the steps around it.
 
@@ -105,7 +105,7 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
-**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.21229$. The held water is the dissolved water of the melt and equals its floor. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
+**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.21508$. The held water is the dissolved water of the melt and equals its floor, which the column `H2O_kg_eq` gives from the next step on. The floor falls overall as the mantle freezes, and water, CO$_2$, CO and CH$_4$ leak from the first held step.
 
 ### The reservoir with front trapping
 
@@ -143,7 +143,7 @@ After each step the code checks that every species that leaked ends at or above 
 - **First order in the step.** Within a step the floor moves for 3 reasons: the melt fraction falls, the leak fills the atmosphere, and escape thins it. The step takes the floor of its end state, so its error falls in proportion to $\Delta t$ where the step is short against the leak ($\lambda_i \Delta t < 0.1$). [Validation](../Validation/outgas/lid_seal.md#the-step-converges-to-the-continuous-law) gives the size of the error.
 - **Crystals.** Without trapping the floor counts no crystals, as the CALLIOPE solve, so closure is a fixed point of the leak. With front trapping it counts the solid formed since closure at $(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}$ at [one melt concentration](../Validation/outgas/lid_seal.md#with-front-trapping-the-floor-counts-the-solid-formed-since-closure). At opening all held mass returns to the melt.
 - **Erupted melt.** Of the volatile in the melt that reaches the crust, only the degassed share leaves the held mass; the rest stays counted as held.
-- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run solves the equilibrium of gas and melt again at each step. In the stored tutorial runs the open atmosphere holds $1.3\times10^{15}$ kg of H$_2$ at 140 kyr, the sealed one $1.2\times10^{13}$ kg; their CO and CO$_2$ masses differ by less than 3 % ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
+- **Frozen chemistry.** The held and leaked gas keep the species they had at closure; the floor does not see a change of speciation in the atmosphere. The open run solves the equilibrium of gas and melt again at each step. In the stored tutorial runs the open atmosphere holds $1.8\times10^{15}$ kg of H$_2$ at 140 kyr, the sealed one $1.2\times10^{13}$ kg; their CO and CO$_2$ masses differ by less than 3 % ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
 
 ## Laws that fall with pressure
 
@@ -160,7 +160,7 @@ The seal needs the Aragog interior solver, because it reads the melt fraction an
 ## What the seal changes elsewhere
 
 - Escape takes mass from the atmosphere only, as on a mantle frozen with `freeze_volatiles`.
-- The escape step does not count the held mass; the desiccation check does, so a planet that holds volatiles under its crust is not desiccated. If the planet desiccates, a held rest below `outgas.mass_thresh` leaves with the atmosphere.
+- The escape step does not count the held mass; the desiccation check does, so a planet that holds volatiles under its crust is not desiccated. If the planet desiccates, a held rest below the [mass threshold](outgas.md#terms-used-on-this-page) leaves with the atmosphere.
 - The per-element mass closure includes the held mass: atmosphere + melt + solid + condensed + held = total.
 
 **Where this is checked.** [Volatiles under a closed crust](../Validation/outgas/lid_seal.md).

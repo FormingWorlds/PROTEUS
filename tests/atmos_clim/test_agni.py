@@ -51,7 +51,7 @@ from proteus.atmos_clim.agni import (
 )
 from proteus.atmos_clim.common import Atmos_t, get_spfile_path
 from proteus.atmos_clim.spectral_cache import cache_key
-from proteus.utils.constants import noble_gases
+from proteus.utils.constants import const_sigma, noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
 from proteus.utils.helper import snapshot_names_for_time
 
@@ -561,6 +561,7 @@ class _FakeAtmosphere:
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
         self.tmp_magma = 1500.0
+        self.tmp_floor, self.tmp_ceiling = 1.0, 2.0e4
         # Cell-centre gravity, read at the XUV level
         self.g = [9.8]
         # Hill radius, used by hydrostatic integration to mark unbound layers
@@ -592,6 +593,7 @@ class _FakeAtmosphere:
         self.ocean_tot = 0.0
         # Stellar / transit
         self.instellation = 1361.0
+        self.toa_heating = 340.0
         self.transspec_p = 1e2
         self.transspec_r = 6.371e6
         self.transspec_tmp = 295.0
@@ -2230,6 +2232,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         ocean_maxdepth=0.0,
         ocean_tot=0.0,
         instellation=1361.0,
+        toa_heating=340.0,
         transspec_p=1e2,
         transspec_r=6.371e6,
         transspec_tmp=295.0,
@@ -2290,12 +2293,13 @@ def test_check_agni_schema_rejects_multiple_missing_fields(tmp_path):
     del atmos.tau_band
     del atmos.flux_tot
     del atmos.gas_vmr
+    del atmos.toa_heating
     del atmos.p_toa
     dirs = {'output': str(tmp_path)}
     with pytest.raises(RuntimeError) as excinfo:
         agni_mod._check_agni_schema(atmos, dirs)
     message = str(excinfo.value)
-    for name in ('tau_band', 'flux_tot', 'gas_vmr', 'p_toa'):
+    for name in ('tau_band', 'flux_tot', 'gas_vmr', 'toa_heating', 'p_toa'):
         assert name in message, f'{name} must appear in the schema-mismatch message'
     # Discriminating: a regression that reported only the first missing
     # field would fail this test because the other two would be absent
@@ -2628,6 +2632,7 @@ def _make_run_agni_atmos(*, transparent=False):
     atmos.r = [6.5e6, 6.4e6]
     # Cell-centre profiles read at the XUV level; two entries to match p
     atmos.tmp = [280.0, 900.0]
+    atmos.pl = [100.0, 1.0e4, 1.0e5]
     atmos.g = [9.5, 9.8]
     atmos.is_converged = True
     atmos.tau_band = [[0.01, 0.02], [0.5, 0.6]]
@@ -3380,6 +3385,30 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
     assert captured_kwargs['conv_rtol'] == pytest.approx(7e-3, rel=1e-12)
 
 
+def test_agni_retry_comparisons_distinguish_the_accepted_attempt():
+    """Data consistency of the stored runs behind the Validation page; it calls no PROTEUS or
+    AGNI code. The dry oxygen errors are against the solve with 100 times tighter tolerances."""
+    path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'agni_retry.csv'
+    data = pd.read_csv(path, comment='#', keep_default_na=False, na_values=[''])
+    assert list(data['case']) == ['26', '26', 'oxygen', 'oxygen', 'oxygen']
+    assert list(data.method) == ['grey', 'skin', '1500 K', 'Attempt 3', '1500 K']
+    assert list(data.attempts) == [3, 2, 1, 3, 1]
+    assert list(data.accepted) == [0, 1, 1, 1, 1]
+    assert list(data.tolerance_divisor) == [1, 1, 1, 1, 100]
+    # The archive records no surface temperature or flux for the rejected grey solve.
+    outputs = data[['surface_K', 'flux_W_m2']]
+    assert outputs.iloc[0].isna().all() and outputs.iloc[1:].notna().all(axis=None)
+    grey, skin, control, third, _ = data.seconds
+    assert (round(grey), round(skin), round(control), round(third)) == (2676, 1515, 338, 2266)
+    assert 100 * (1 - skin / grey) == pytest.approx(43.40, abs=0.005)
+    temperature, flux = outputs.iloc[2:].to_numpy().T
+    assert (round(temperature[2], 3), round(flux[2])) == (1683.193, 396021)
+    np.testing.assert_allclose(
+        temperature[2] - temperature[:2], [0.99, 0.90], rtol=0, atol=0.005
+    )
+    np.testing.assert_allclose(100 * (1 - flux[:2] / flux[2]), [0.24, 0.22], rtol=0, atol=0.005)
+
+
 def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2():
     """Data consistency of the stored profile that the skin balance Validation plot draws; it
     calls no PROTEUS or AGNI code. The file keeps its own numbers:
@@ -3419,6 +3448,201 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
     assert cost(strict) < threshold(strict, 3e-3)
     for rtol, prof in loose.items():
         assert threshold(prof, 3e-3) < cost(prof) < threshold(prof, rtol)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('loop', 'sol_type'), [(0, 2), (1, 2), (5, 2), (0, 1)])
+def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol_type):
+    """Only the first skin retry replaces the failed profile and skips the grey start."""
+    atmos = _make_run_agni_atmos()
+    atmos.tmpl = [200.0, 500.0, 1400.0]
+    caplog.set_level('INFO', logger=agni_mod.log.name)
+    atmos.tmp_magma = 4227.054
+    atmos.skin_d, atmos.skin_k = 0.01, 2.0
+    starts, grey = [], []
+
+    def solve(a, **kwargs):
+        """Leave a distinct temperature profile after each failed attempt."""
+        grey.append(kwargs['grey_start'])
+        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl)))
+        a.tmp_surf = 1600.0 + len(starts)
+        a.tmp[:] = [300.0, a.tmp_surf]
+        a.tmpl[:] = [250.0, 700.0, a.tmp_surf]
+        return len(starts) == 3
+
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=solve)
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+    _, success = agni_mod._solve_energy(
+        atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=sol_type
+    )
+    assert success
+    assert starts[0] == (1500.0, [280.0, 900.0], [200.0, 500.0, 1400.0])
+    assert grey == [False, loop == 0 and sol_type != 2, False]
+    if loop == 0 and sol_type == 2:
+        t, centres, edges = starts[1]
+        assert f'AGNI skin temperature estimate for attempt 2: {t:.3f} K' in caplog.text
+        assert 0 < t < atmos.tmp_magma
+        assert const_sigma * t**4 == pytest.approx(200 * (atmos.tmp_magma - t), rel=1e-10)
+        assert centres == [t] * 2 and edges == [t] * 3
+    else:
+        assert starts[1] == (1601.0, [300.0, 1601.0], [250.0, 700.0, 1601.0])
+    assert starts[2] == (1602.0, [300.0, 1602.0], [250.0, 700.0, 1602.0])
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'thickness, lid, expected',
+    [
+        (0.1, {}, 1030.444),
+        (
+            0.01,
+            {
+                'lid_weight': 0.25,
+                'lid_conductance': 8.0,
+                'lid_T_base': 2000.0,
+                'lid_T_node': 2600.0,
+            },
+            1350.638,
+        ),
+    ],
+    ids=['thick_skin', 'partial_lid'],
+)
+def test_skin_estimate_follows_the_conductance_of_the_row(
+    monkeypatch, thickness, lid, expected
+):
+    """The estimate balances the conductance and melt temperature that `update_agni_atmos` sets.
+
+    A skin of 0.1 m and 2 W/m/K conducts 20 W/m2/K. A lid of 8 W/m2/K over 1/4 of a surface with
+    a skin of 200 W/m2/K gives 152 W/m2/K from melt at 2592.105 K. The roots of the flux balance
+    [K] are from bisection with sigma = 5.67051196e-8 W/m2/K4. A fixed 200 W/m2/K would give
+    1723.8 K for the thick skin and 1424.5 K for the partial lid.
+    """
+    _install_profile_fakes(monkeypatch, _ProfileAGNI())
+    atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
+    row = _saturation_update_row(thickness, 2.0) | {'T_magma': 4227.054} | lid
+    agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, _build_profile_config())
+    assert agni_mod._set_skin_retry(atmos)
+    assert const_sigma == pytest.approx(5.67051196e-8, rel=1e-12)
+    assert atmos.tmp_surf == pytest.approx(expected, abs=0.001)
+    assert set(atmos.tmp) == set(atmos.tmpl) == {atmos.tmp_surf}
+
+
+def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch):
+    """A successful first attempt needs no reset and keeps the last bit of the solver output."""
+    atmos = _make_run_agni_atmos()
+    atmos.skin_d, atmos.skin_k = 0.01, 2.0
+    fake = _ProfileAGNI()
+    fake.setpt.isothermal_b = MagicMock(return_value=False)
+    fake.solver = MagicMock()
+    fake.solver.solve_energy_b.return_value = True
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+    atmos.tmp_surf = np.nextafter(atmos.tmp_surf, np.inf)
+    atmos.flux_tot[0] = np.nextafter(atmos.flux_tot[0], -np.inf)
+    expected = np.array([atmos.tmp_surf, *atmos.tmp, *atmos.flux_tot]).tobytes()
+    result, converged = agni_mod._solve_energy(
+        atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2
+    )
+    assert converged
+    assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
+    fake.setpt.isothermal_b.assert_not_called()
+    fake.solver.solve_energy_b.assert_called_once()
+
+
+def _first_skin_retry(atmos, accept):
+    """Run `_solve_energy` on the first loop with a solver that succeeds on attempt 2.
+
+    `accept` is the answer of AGNI to the isothermal profile. Returns the grey start option and
+    the start (surface, centres, edges) [K] of each attempt, and the calls of the status file.
+    """
+    grey, starts = [], []
+
+    def solve(a, **kwargs):
+        grey.append(kwargs['grey_start'])
+        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl)))
+        return len(starts) == 2
+
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=solve)
+    if not accept:
+        fake.setpt.isothermal_b = lambda *_: False
+    with (
+        patch.object(agni_mod, 'jl', SimpleNamespace(AGNI=fake)),
+        patch.object(agni_mod, 'sync_log_files', lambda *_: []),
+        patch.object(agni_mod, 'UpdateStatusfile') as status,
+    ):
+        _, success = agni_mod._solve_energy(
+            atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=2
+        )
+    assert success
+    return grey, starts, status.call_args_list
+
+
+@pytest.mark.parametrize(
+    'thickness, conductivity, limits, accept, estimate',
+    [
+        (1000.0, 2.0, (200.0, 2.0e4), True, 84.065),
+        (0.01, 2.0, (1.0, 1000.0), True, 1093.949),
+        (0.01, 0.0, (1.0, 2.0e4), True, 0.0),
+        (0.01, 2.0, (1.0, 2.0e4), False, 1093.949),
+    ],
+    ids=['below_the_floor', 'above_the_ceiling', 'no_conduction', 'refused_by_agni'],
+)
+def test_unusable_skin_estimate_gives_a_grey_start(
+    caplog, thickness, conductivity, limits, accept, estimate
+):
+    """A start temperature that AGNI cannot use leaves attempt 2 to the grey start of a fixed
+    surface: the run goes on, with 1 warning that names the inputs."""
+    atmos = _make_run_agni_atmos()
+    atmos.skin_d, atmos.skin_k = thickness, conductivity
+    atmos.tmp_floor, atmos.tmp_ceiling = limits
+    with caplog.at_level('WARNING', logger=agni_mod.log.name):
+        grey, starts, status = _first_skin_retry(atmos, accept)
+    assert grey == [False, True]
+    assert starts[1] == starts[0]
+    assert status == []
+    records = [r for r in caplog.records if 'skin temperature estimate' in r.getMessage()]
+    assert [r.levelname for r in records] == ['WARNING']
+    message = records[0].getMessage()
+    for text in (f'{estimate:.3f} K', '1500.000 K', f'{thickness:g} m', f'{conductivity:g} W'):
+        assert text in message
+
+
+@pytest.mark.physics_invariant
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    magma=st.floats(1.0, 1.0e4),
+    thickness=st.floats(1.0e-4, 1.0e5),
+    conductivity=st.just(0.0) | st.floats(1.0e-3, 1.0e3),
+    floor=st.floats(1.0, 300.0),
+    ceiling=st.floats(500.0, 2.0e4),
+    accept=st.booleans(),
+)
+def test_skin_retry_starts_from_the_flux_balance_or_from_the_grey_start(
+    magma, thickness, conductivity, floor, ceiling, accept
+):
+    """Attempt 2 starts at the root of the flux balance when the root lies within the limits of
+    AGNI, and otherwise from the profile of attempt 1 with the grey start."""
+    atmos = _make_run_agni_atmos()
+    atmos.tmp_magma, atmos.skin_d, atmos.skin_k = magma, thickness, conductivity
+    atmos.tmp_floor, atmos.tmp_ceiling = floor, ceiling
+    (_, grey), (before, after), status = _first_skin_retry(atmos, accept)
+
+    def excess(t):
+        """Emission minus conduction [W m-2]; it rises with the temperature t [K]."""
+        return const_sigma * t**4 - conductivity / thickness * (magma - t)
+
+    assert status == []
+    if grey:
+        assert after == before
+        assert not accept or excess(floor) > 0 or excess(ceiling) < 0
+    else:
+        t, centres, edges = after
+        assert accept and floor <= t <= ceiling
+        assert excess(t * (1 - 1e-9)) < 0 < excess(t * (1 + 1e-9))
+        assert set(centres) == set(edges) == {t}
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
@@ -3850,8 +4074,12 @@ class _ProfileAtmosphere:
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0
         self.tmp_magma = 1500.0
+        self.tmp_floor, self.tmp_ceiling = 1.0, 2.0e4
         self.instellation = 1361.0
         self.albedo_b = 0.0
+        self.s0_fact = 0.375
+        self.zenith_degrees = 60.0
+        self.toa_heating = 255.2  # W m-2, from the values above
         self.transparent = False
         # Broadcast assignment mirrors the Julia arrays the real struct holds
         self.gas_vmr = {'H2O': np.ones(len(self.p))}
@@ -3875,6 +4103,7 @@ class _ProfileAGNI:
         self.atmosphere = SimpleNamespace(
             generate_pgrid_b=self._generate_pgrid_b,
             make_transparent_b=self._record('make_transparent'),
+            calc_toa_heating=self._calc_toa_heating,
         )
         self.setpt = SimpleNamespace(
             loglinear_b=self._record('loglinear'),
@@ -3903,10 +4132,17 @@ class _ProfileAGNI:
         atmos.pl = [float(x) for x in edges]
         atmos.p = [float(np.sqrt(a * b)) for a, b in zip(edges[:-1], edges[1:])]
 
+    @staticmethod
+    def _calc_toa_heating(atmos):
+        """Absorbed flux [W m-2], as calc_toa_heating in state/atmosphere.jl of AGNI."""
+        cos_zenith = np.cos(np.radians(atmos.zenith_degrees))
+        return atmos.instellation * atmos.s0_fact * (1.0 - atmos.albedo_b) * cos_zenith
+
     def _isothermal_b(self, atmos, value):
         self.calls.append('isothermal')
         atmos.tmp = [float(value)] * len(atmos.p)
         atmos.tmpl = [float(value)] * len(atmos.pl)
+        return True
 
     def _stratosphere_b(self, atmos, value):
         self.calls.append('stratosphere')
@@ -4155,6 +4391,60 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
     assert max(atmos.tmp) - min(atmos.tmp) > 100.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'surface, magma, expected, scale',
+    [
+        (1679.433, 3663.299, 1672.498, 1.0),
+        (1500.0, 3663.0, 1500.0, 1.0),
+        (1690.0, 1600.0, 1600.0, 1.0),
+        (1200.0, 3663.0, 1324.473, 1.0),
+        (1100.0, 900.0, 1000.0, 0.65),
+    ],
+    ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant', 'cap_floor'],
+)
+def test_pressure_drop_keeps_the_hot_bottom_cell(
+    monkeypatch, caplog, surface, magma, expected, scale
+):
+    """The O2 column at 122 yr loses its hot cell if interpolated in log pressure alone.
+
+    A column scaled to 0.65 of its temperatures over melt at 900 K reaches the 1000 K floor of
+    the cap.
+    """
+    fake = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake)
+    # Lowest four centres at 22 yr [Pa, K]. On resume the edges already span the new grid.
+    a = _ProfileAtmosphere(
+        [6136.776, 9482.618, 12845.564, 14005.269],
+        [scale * t for t in (1315.513, 1345.291, 1312.879, 1672.498)],
+    )
+    a.pl[-1] = 11368.555
+    a.p_boa = a.pl[-1]
+    a.p_toa = 5500.0  # top of the new grid below [Pa]
+    row = _saturation_update_row(0.01, 2.0) | {
+        'P_surf': 0.11368555,
+        'T_surf': surface,
+        'T_magma': magma,
+    }
+
+    def regrid(atmos):
+        """Place the last centre just inside the surface as in the 122 yr profile."""
+        atmos.p = [6100.0, 7723.655, 10431.320, 11363.248]
+        atmos.pl = [5500.0, 6800.0, 9580.295, 11357.943, atmos.p_boa]
+
+    fake.atmosphere.generate_pgrid_b = regrid
+    with caplog.at_level('INFO', logger=agni_mod.log.name):
+        agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    interpolated = scale * 1324.473
+    if surface > interpolated:
+        assert f'from {interpolated:.3f} to {expected:.3f} K' in caplog.text
+    else:
+        assert 'temperature guess' not in caplog.text
+    assert a.tmp[-1] == pytest.approx(expected, abs=0.01)
+    assert a.tmp[-2] == pytest.approx(scale * 1337.705, abs=0.01)
+    assert a.tmpl[-1] < scale * 1330.0
+
+
 def _write_atm_file(path, atmos):
     """Write the profile of a struct as `write_atmos_ncdf` does [Pa, K]."""
     with Dataset(path, 'w') as ds:
@@ -4206,6 +4496,22 @@ def _resume_case(monkeypatch, tmp_path):
         'T_magma': 2400.0,
     }
     return fake_agni, carried, rebuilt, path, hf_row
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('hot', [True, False], ids=['warm_bottom', 'isothermal'])
+def test_small_pressure_drop_logs_only_a_changed_start(monkeypatch, tmp_path, caplog, hot):
+    """A 1 percent pressure drop puts the last centre between the lowest two old centres."""
+    _, a, _, _, row = _resume_case(monkeypatch, tmp_path)
+    if not hot:
+        a.tmp[:] = [a.tmp[-1]] * len(a.tmp)
+    old_p, old_t = a.p[-2:], a.tmp[-1]
+    row['P_surf'] = 99.0
+    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.agni'):
+        agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    assert old_p[0] < a.p[-1] < old_p[1]
+    assert a.tmp[-1] == old_t
+    assert caplog.text.count('Lower pressure in the bottom cell raises') == int(hot)
 
 
 @pytest.mark.unit
@@ -4299,6 +4605,32 @@ def test_update_agni_atmos_sets_hill_radius_from_hf_row(monkeypatch):
     # Discrimination guard: the stale pre-call value must actually have been
     # overwritten, not just coincidentally already correct.
     assert atmos.hill_radius != pytest.approx(1.0e3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('p_surf', [0.01, 1e-4], ids=['thin', 'transparent'])
+def test_the_stellar_flux_of_agni_follows_the_star_and_the_albedo(monkeypatch, p_surf):
+    """Each update of 1 struct sets the absorbed stellar flux at the top, S f (1 - A) cos(z):
+    the albedo rises, the star goes dark and comes back at another angle. AGNI itself derives
+    the flux only when it builds the struct. The grey-gas scheme takes it as input, and at zero
+    AGNI skips the shortwave solve."""
+    agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, agni)
+    atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
+    config = _build_profile_config()
+    row = _saturation_update_row(0.01, 2.0) | {'P_surf': p_surf}
+    for star, albedo, atmos.s0_fact, atmos.zenith_degrees, flux in [
+        (2000.0, 0.0, 0.375, 60.0, 375.0),
+        (2000.0, 0.3, 0.375, 60.0, 262.5),
+        (0.0, 0.3, 0.375, 60.0, 0.0),
+        (1361.0, 0.3, 0.25, 30.0, 206.2656005),  # the global mean S (1 - A) / 4 is 238
+    ]:
+        agni.calls.clear()
+        row.update(F_ins=star, albedo_pl=albedo)
+        agni_mod.update_agni_atmos(atmos, row, {'output': '/tmp/run'}, config)
+        atmos.transparent = 'make_transparent' in agni.calls  # as the function of AGNI does
+        assert atmos.transparent is (p_surf < config.atmos_clim.agni.psurf_thresh)
+        assert atmos.toa_heating == pytest.approx(flux, rel=1e-8)
 
 
 @pytest.mark.unit

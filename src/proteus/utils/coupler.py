@@ -352,8 +352,11 @@ def validate_module_versions(dirs: dict, config: Config):
 
             valid &= _valid_ver(aragog_version, _get_expver('fwl-aragog'), 'Aragog')
 
-    # Struct module
-    if config.interior_struct.module == 'zalmoxis':
+    # Struct module; the dummy structure imports the Zalmoxis coupling for the P-S tables
+    struct = config.interior_struct.module
+    if struct == 'zalmoxis' or (
+        struct == 'dummy' and config.interior_energetics.module in ('aragog', 'spider')
+    ):
         from zalmoxis import __version__ as zalmoxis_version
 
         valid &= _valid_ver(zalmoxis_version, _get_expver('fwl-zalmoxis'), 'Zalmoxis')
@@ -1047,6 +1050,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # read as -1, no record: the resume checks the gas of its row
+        'desiccated',
         # outcomes of the solves: zero is no record
         'interior_converged',
         'outgas_converged',
@@ -1125,6 +1130,10 @@ ESCAPE_NOT_EVALUATED_KEYS = frozenset(
 )
 
 
+# Columns that a resumed run reads as -1, no record, when its helpfile predates them.
+UNRECORDED_FILL_KEYS = ESCAPE_NOT_EVALUATED_KEYS | {'desiccated'}
+
+
 def GetHelpfileKeys():
     """
 
@@ -1142,7 +1151,7 @@ def GetHelpfileKeys():
         # Model tracking
         'Time',  # [yr]
         'dt_hysteresis_remaining',  # accepted speed-up requests still limited by hysteresis_sfinc after this step [1]
-        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero if inactive [yr]
+        'escape_dt_limit',  # upper limit on the next step from escape before the timestep floor, zero after a step without a loss [yr]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]
@@ -1341,13 +1350,12 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
-        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
-        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        # IW offsets are relative to the IW buffer of the run (atmodeller under user_constant
+        # below 1000 K can differ from the input); rock-vapour columns: LavAtmos, 0 without it.
+        'fO2_shift_IW_derived',  # offset of the fO2 from outgas.iw_buffer [dex]
         'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
-        'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'fO2_vapourise_shift_IW_derived',  # offset of the rock-vapour fO2 from outgas.iw_buffer [dex]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
@@ -1357,7 +1365,7 @@ def GetHelpfileKeys():
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
         'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
         'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
-        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [dex]
         'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
         'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
         'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]
@@ -1370,7 +1378,7 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above the mass threshold in the mass the next solve sees [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
@@ -1458,6 +1466,7 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
     # Outgassing call of the step
+    keys.append('desiccated')  # 1 if the planet was desiccated in the step, else 0; -1 in a row from before this column; a resumed run starts from it [1]
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
     keys.append('outgas_converged')  # outgassing outcome: +1 solved, -1 fallback accepted, 0 no solve or no record [1]
 
@@ -2237,16 +2246,16 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
     if fillable:
         log.warning(
-            'Helpfile predates %d column(s) in the current schema, and they are read '
-            'as zero for the rest of this run, except the escape diagnostics %s, read '
-            'as -1 (not evaluated): %s. Zero is exact for a column that resets every '
-            'step. For one that accumulates, any history from before this column '
-            'existed is not recoverable.',
+            'Helpfile predates %d column(s) in the current schema: %s. They are read '
+            'as zero for the rest of this run, except %s, read as -1 (no record). '
+            'Zero is exact for a column that resets every step. For one that '
+            'accumulates, any history from before this column existed is not '
+            'recoverable.',
             len(fillable),
-            ', '.join(sorted(ESCAPE_NOT_EVALUATED_KEYS)),
             ', '.join(sorted(fillable)),
+            ', '.join(sorted(UNRECORDED_FILL_KEYS)),
         )
-        fill = {k: -1.0 if k in ESCAPE_NOT_EVALUATED_KEYS else 0.0 for k in fillable}
+        fill = {k: -1.0 if k in UNRECORDED_FILL_KEYS else 0.0 for k in fillable}
         filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
         hf_all = pd.concat([hf_all, filled], axis=1)
 

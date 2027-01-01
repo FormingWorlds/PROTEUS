@@ -101,6 +101,8 @@ The atmosphere climate module solves the radiative-convective equilibrium struct
 
 **[AGNI](https://www.h-nicholls.space/AGNI/)** (Julia) is a radiative-convective atmosphere model that uses the SOCRATES spectral radiative transfer library (Fortran) as its radiation core. AGNI solves for the self-consistent atmospheric temperature profile by iterating a Newton solver on the radiative-convective flux balance. It supports grey-gas and correlated-k radiative transfer, Rayleigh scattering, clouds, and condensation of volatile species. AGNI returns the outgoing longwave radiation (OLR), Bond albedo, and atmospheric temperature-pressure profile.
 
+If the first energy solve fails, see [how AGNI starts a second attempt](coupling_loop.md#how-agni-starts-a-second-attempt).
+
 **[JANUS](https://proteus-framework.org/JANUS/)** (Python) is a 1D convective atmosphere module that computes a radiative-convective profile using a band-averaged two-stream approach. JANUS is faster than AGNI but makes stronger simplifying assumptions (e.g. no iterative Newton solve; a prescribed adiabatic lower atmosphere). It is useful for parameter sweeps and initial exploration.
 
 With `surf_state = 'skin'`, a conductive skin of thickness `surface_d` and conductivity `surface_k` separates the magma from the atmosphere, and carries the flux $k\,(T_\mathrm{magma} - T_\mathrm{surf}) / d$. 
@@ -306,40 +308,71 @@ In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.9
 
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above the [mass threshold](outgas.md#terms-used-on-this-page) and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
 
 - `"user_constant"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the configured offset;
 - `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
 - `"from_O_budget"` (the [default](fo2_start.md)): the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
-    - above `outgas.mass_thresh`: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
-    - at or below `outgas.mass_thresh`: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
+    - above the mass threshold: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
+    - at or below the mass threshold: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
 
-Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
+Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, with 1 exception: `"user_constant"` below 1000 K with the Hirschmann (2021) buffer ([atmodeller below 1000 K](#atmodeller-below-1000-k)).
 
-The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above `outgas.mass_thresh` ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above the mass threshold ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
+
+### When only noble gases are left
+
+What is the atmosphere when escape has taken H, C, N, S and O but noble gases remain? With atmodeller under `planet.fO2_source = "from_O_budget"`, no solve runs when H, C, N, S and O are all at or below the mass threshold. If at least 1 noble gas is above 1000 mol, all the noble gases together are then the atmosphere; if none is, the surface pressure is 0. The surface pressure is their weight over the surface:
+
+$$P_\mathrm{surf} = \frac{g \sum_i m_i}{4\pi R_\mathrm{int}^2},$$
+
+with the total mass $m_i$ \[kg\] of each noble gas, the surface gravity $g$ \[m s$^{-2}$\] and the interior radius $R_\mathrm{int}$ \[m\]. A rest of H, C, N, S or O, for example from trapping, is [booked in the melt](outgas.md#where-an-element-below-the-mass-threshold-is-booked). The mixing ratios are the mole fractions. The IW offset and the O residual have no value in this state: the helpfile holds 0 in `fO2_shift_IW_derived`, `O_res` and `outgas_called`.
+
+This neglects the noble gas that the melt dissolves, so the pressure is too high over a molten mantle. With the solubility of Jambon et al. (1986)[^cite-jambon1986], a fully molten planet of 1 Earth mass keeps 7 % of its He in the melt. A frozen mantle has no such error. In the initialisation stage the same state is an error, because the oxygen law has no oxygen to start from.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_empty_constraints.py::test_noble_gases_left_alone_are_the_atmosphere` holds the pressure, the mixing ratios and the mean molar mass.
 
 ### The iron-wüstite buffer of both modules
 
 The iron-wüstite (IW) buffer is the fO$_2$ at which iron metal and FeO are in equilibrium. It is evaluated at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$.
 
-CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, `OxygenFugacity(IW_BUFFER)`. `IW_BUFFER` is `"sastre27"`, the name of a CALLIOPE buffer that gives the value of this fit at 1 bar. The wrapper adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
+The setting `outgas.iw_buffer` selects the buffer from the 4 buffers of CALLIOPE. The last 3 columns give log$_{10}$ fO$_2$ of each buffer minus that of `"sastre27"`:
 
-- at every temperature under `"from_mantle_redox"`;
-- from 1000 K up under `"user_constant"`.
+| `outgas.iw_buffer` | Source | Stated range | 1500 K | 2000 K | 3000 K |
+|---|---|---|---|---|---|
+| `"sastre27"` (default), `"hirschmann"` | Hirschmann (2021)[^cite-hirschmann2021]; both names give this fit at 1 bar | 1000 to 3000 K | 0 | 0 | 0 |
+| `"fischer"` | Fischer et al. (2011)[^cite-fischer2011], solid FeO | 1000 to 2500 K | -0.73 | -0.60 | -0.39 (above the range) |
+| `"oneill"` | O'Neill & Eggins (2002)[^cite-oneill2002] Table 6, liquid FeO | none | +0.22 | -0.35 | -0.95 |
 
-Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. Below 1000 K the same offset thus gives a lower fO$_2$ with atmodeller than with CALLIOPE, and the passed fO$_2$ steps up by 0.019 dex as the temperature rises through 1000 K.
+The setting applies to CALLIOPE, atmodeller, the [lid seal](lid_seal.md), the surface offset of the [melt redox tracker](redox.md) and LavAtmos, so the same offset means the same fO$_2$ in all of them. 3 places keep a buffer of their own: the fO$_2$ profile at depth of the tracker, which uses Hirschmann (2021); atmodeller [below 1000 K](#atmodeller-below-1000-k), in 1 case; and the nitrogen law of atmodeller.
 
-The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from CALLIOPE's buffer under every `planet.fO2_source`. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
+With another buffer the same offset gives another fO$_2$. For example, a run at IW+2 and 3000 K has 0.95 dex less fO$_2$ with `"oneill"` than with the default, about 1/9 of the O$_2$ pressure. Use another buffer than the default to compare with a model that uses it. The run warns when the temperature leaves the stated range, and warns once with `"oneill"`, which has none.
+
+A [resume](../How-to/config.md#resume-a-run) keeps the buffer of the stored run. With another buffer it stops, because the offsets of one helpfile would then have 2 references.
+
+The nitrogen law of CALLIOPE, Dasgupta et al. (2022)[^cite-dasgupta2022], takes the offset itself and names no buffer. At equal fO$_2$ and 3000 K, the nitrogen that dissolves as nitride is thus 0.22 times the default with `"oneill"` and 0.54 times with `"fischer"`.
+
+#### atmodeller below 1000 K
+
+The atmodeller wrapper takes the buffer from CALLIOPE, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. It makes an exception where all 3 of these hold:
+
+- `planet.fO2_source = "user_constant"`, or the solve makes the [oxygen seed](fo2_start.md) of `"from_O_budget"`;
+- the temperature is below 1000 K, where the Hirschmann (2021) fit has no data;
+- `outgas.iw_buffer` is `"sastre27"` or `"hirschmann"`.
+
+There the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K that buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. In this case the same offset thus gives a lower fO$_2$ with atmodeller than with CALLIOPE, and the passed fO$_2$ steps up by 0.019 dex as the temperature rises through 1000 K.
+
+The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from `outgas.iw_buffer` under every `planet.fO2_source`. In the exception above it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
 
 ### Change from atmodeller 1.0.2
 
 In the 8 states of [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) (an Earth-mass planet, 3000 K, IW+2), the 6 states with the default solubility laws differ from atmodeller 1.0.2 by less than 1 % in every partial pressure and dissolved mass. In the 2 states with an S$_2$ law that has a sulfate part (`S2_basalt_boulliung23`), the S$_2$ partial pressure falls by up to 8 %; that page gives the cause. In these 2 states H$_2$S and SO$_2$ fell by 1.3 to about 4 % in one measurement; the test of that case does not assert these 2 values.
 
-### Warnings outside the calibrated range
+### Warnings outside the stated range
 
-Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K and at the first below 1000 K, with either module. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With atmodeller under `"user_constant"`, the warning on the cold side says what rests on an extrapolated buffer:
+Outside the stated range of [`outgas.iw_buffer`](#the-iron-wustite-buffer-of-both-modules), PROTEUS logs a warning once per run: at the first outgassing step above the range and at the first below it, with either module. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With `"oneill"`, which has no stated range, the run logs 1 warning at its first outgassing step. With atmodeller, `"user_constant"` and the Hirschmann (2021) buffer (`"sastre27"` or `"hirschmann"`), the warning on the cold side says what rests on an extrapolated buffer:
 
-- from 833 K to 1000 K, only `fO2_shift_IW_derived`, which is relative to CALLIOPE's buffer;
+- from 833 K to 1000 K, only `fO2_shift_IW_derived`, which is relative to `outgas.iw_buffer`;
 - below 833 K, also the fO$_2$ of the solve, because the data of atmodeller's own buffer start at 833 K.
 
 ### Warning when oxygen leaves a dry mantle
@@ -404,8 +437,8 @@ With `outgas.vapourise = true` the following steps run sequentially, at each PRO
                    rock-forming elements accumulate into M_vaps
      fO2_vapourise_derived          = log10( vmr_O2 * (P_vol + P_vap) )
                                       absolute, log10 bar
-     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - reference(T_magma)
-                                      relative to the selected reference, dex
+     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - buffer(T_magma)
+                                      relative to outgas.iw_buffer, dex
 ```
 
 Some notable consequences of step 3:
@@ -417,7 +450,7 @@ Some notable consequences of step 3:
     | Column | Meaning | Units |
     |---|---|---|
     | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O$_2$ mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O$_2$. | log$_{10}$ bar |
-    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - reference(T_magma)`. The setting `outgas.lavatmos.fO2_buffer_model` selects the reference. The default, `"oneill"`, uses the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002]. Zero means that the oxygen fugacity equals the reference value. The offset can change with temperature even at fixed absolute fO2. | dex |
+    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - buffer(T_magma)`, with the buffer `outgas.iw_buffer` of the run. Zero means that the oxygen fugacity equals the buffer value. The offset can change with temperature even at fixed absolute fO2. | dex |
 
     The absolute value is fed back to LavAtmos as the fO2 initial guess for the next iteration's LavAtmos call.
 
@@ -639,7 +672,7 @@ The [interior reference](../Reference/config/interior.md#core-evolution-interior
 
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** With the default `adiabat_mode = "exact"`, the core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant.
-- **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the liquid isentrope of that table. In [2 examples](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include), the temperature at the centre differs from that isentrope by 7 to 19 %.
+- **No tabulated isentrope.** An isentrope is the curve of temperature against pressure at constant entropy. With the default `core_eos` the structure solve takes the core density from the PALEOS iron table of Attia et al. (2026)[^cite-attia2026]. Neither the structure solve nor the core energy budget takes the core temperature from the liquid isentrope of that table. In [2 examples](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include), the temperature at the centre differs from that isentrope by 7 to 14 %.
 - **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
@@ -662,6 +695,8 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 [^cite-lichtenberg2021]: T. Lichtenberg, D. J. Bower, M. Hammond, R. Boukrouche, P. Sanan, S.-M. Tsai, R. T. Pierrehumbert, *[Vertically Resolved Magma Ocean-Protoatmosphere Evolution: H<sub>2</sub>, H<sub>2</sub>O, CO<sub>2</sub>, CH<sub>4</sub>, CO, O<sub>2</sub>, and N<sub>2</sub> as Primary Absorbers](https://doi.org/10.1029/2020je006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+[^cite-fischer2011]: R. A. Fischer, A. J. Campbell, G. A. Shofner, O. T. Lord, P. Dera, V. B. Prakapenka, *[Equation of state and phase diagram of FeO](https://doi.org/10.1016/j.epsl.2011.02.025)*, Earth and Planetary Science Letters, 304, 496-502, 2011. [SciX](https://scixplorer.org/abs/2011E%26PSL.304..496F/abstract).
+[^cite-dasgupta2022]: R. Dasgupta, E. Falksen, A. Pal, C. Sun, *[The fate of nitrogen during parent body partial melting and accretion of the inner solar system bodies at reducing conditions](https://doi.org/10.1016/j.gca.2022.09.012)*, Geochimica et Cosmochimica Acta, 336, 291-307, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.336..291D/abstract).
 [^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
 [^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
 [^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A: Mathematical, Physical and Engineering Sciences, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
@@ -690,5 +725,6 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
+[^cite-jambon1986]: A. Jambon, H. Weber, O. Braun, *[Solubility of He, Ne, Ar, Kr and Xe in a basalt melt in the range 1250-1600 °C. Geochemical implications](https://doi.org/10.1016/0016-7037(86)90193-6)*, Geochimica et Cosmochimica Acta, 50, 401-408, 1986. [SciX](https://scixplorer.org/abs/1986GeCoA..50..401J/abstract).
 
 [^cite-li2022]: Q. Li, J.-W. Xian, Y. Zhang, T. Sun, L. Vočadlo, *[Thermal properties of liquid iron at conditions of planetary cores](https://doi.org/10.1029/2021JE007015)*, Journal of Geophysical Research: Planets, 127, e2021JE007015, 2022.

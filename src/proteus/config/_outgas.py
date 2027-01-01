@@ -11,6 +11,11 @@ from ._converters import none_if_none
 # atmodeller names a species by its Hill formula; these PROTEUS gases differ.
 _ATMODELLER_NAME = {'NH3': 'H3N', 'SO2': 'O2S'}
 
+# Iron-wüstite buffers of CALLIOPE for outgas.iw_buffer; both names of H21_BUFFERS give the
+# Hirschmann (2021) fit at 1 bar.
+H21_BUFFERS = ('sastre27', 'hirschmann')
+IW_BUFFERS = (*H21_BUFFERS, 'fischer', 'oneill')
+
 
 def _key(default=None):
     """An atmodeller catalogue key: a string, or 'none' for None."""
@@ -78,8 +83,8 @@ def _reject_enabled_binodal(instance, attribute, value):
     if value:
         raise ValueError(
             '`outgas.h2_binodal = true` is not yet supported: the H2-silicate '
-            'binodal partitioning (Rogers et al. 2025) is not production '
-            'ready. Keep `h2_binodal = false`.'
+            'binodal partitioning is not production ready. Keep '
+            '`h2_binodal = false`.'
         )
 
 
@@ -292,17 +297,12 @@ class Lavatmos:
     xatol: float
         Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as
         its `xatol` argument.
-    fO2_buffer_model: str
-        IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.
     """
 
     T_min: float = field(default=1500.0, validator=validators.gt(0.0))
     melt_comp_name: str = field(default='BSE_palm')
     P_melt: float = field(default=0.01, validator=validators.gt(0.0))
     xatol: float = field(default=1e-5, validator=validators.gt(0.0))
-    fO2_buffer_model: str = field(
-        default='oneill', validator=validators.in_(('oneill', 'fischer'))
-    )
 
 
 def _real(value) -> bool:
@@ -457,16 +457,33 @@ class Outgas:
         With planet.fO2_source = 'user_constant' the offset stays fixed.
         With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
         in the melt sets the offset. Dummy outgassing imposes no buffer.
+    iw_buffer: str
+        Iron-wüstite buffer at 1 bar to which every IW offset of the run refers.
+        'sastre27' and 'hirschmann' are the fit of Hirschmann (2021)[^cite-hirschmann2021]
+        for 1000 to 3000 K and equal each other at 1 bar. 'fischer' is the buffer of
+        Fischer et al. (2011)[^cite-fischer2011] for solid FeO, 1000 to 2500 K, and
+        'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no
+        stated range. A resume keeps the buffer of the stored run.
+        The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and
+        3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54
+        ('fischer') times that of 'sastre27'.
+        With 'atmodeller', a solve below 1000 K uses the buffer of atmodeller in place of
+        'sastre27' or 'hirschmann' in 2 cases: planet.fO2_source = 'user_constant', and the
+        oxygen seed of 'from_O_budget'.
     mass_thresh: float
-        Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent. Escape sets a non-noble element whose reachable mass is below it to its
-        unreachable mass; noble gases are exempt. The steps on which this escape floor is
-        off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or
+        below it out of its solve and books them in the melt. Escape sets a non-noble
+        element whose reachable mass is below it to its unreachable mass; noble gases are
+        exempt. A run with a low
+        params.stop.escape.p_stop uses a lower threshold for a thin atmosphere
+        ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).
+        The steps on which this escape floor is off, and the exemption of O under
+        planet.fO2_source = 'from_O_budget', are in
         [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
         CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
-        magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025].
+        magma ocean with the H2-MgSiO3 miscibility curve of the installed Zalmoxis.
         Not available yet: `true` is rejected when the config loads.
     T_floor: float
         Temperature floor [K]. The outgassing temperature is clamped to
@@ -573,12 +590,11 @@ class Outgas:
     fO2_shift_IW: float = field(
         default=2.0, validator=[validators.ge(-12.0), validators.le(12.0)]
     )
+    iw_buffer: str = field(default='sastre27', validator=validators.in_(IW_BUFFERS))
 
     mass_thresh: float = field(default=1e16, validator=validators.gt(0.0))
-    # H2-silicate binodal partitioning (Rogers et al. 2025). Not yet
-    # production ready: the H2 mass-fraction definition for multi-species
-    # inventories and the coupling to the structure side are unsettled,
-    # so enabling the flag is rejected at config load.
+    # H2-silicate binodal partitioning, rejected at config load: the H2 mass fraction
+    # of multi-species inventories and the coupling to the structure are unsettled.
     h2_binodal: bool = field(
         default=False,
         validator=_reject_enabled_binodal,

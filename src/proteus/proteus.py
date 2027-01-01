@@ -93,15 +93,16 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _check_resume_oxygen(start):
-    """Refuse a change of oxygen law before the run can overwrite its saved status."""
+def _check_resume_redox(start):
+    """Refuse a change of oxygen law or IW buffer before the run can overwrite its saved status."""
 
     @functools.wraps(start)
     def wrapper(self, **kwargs):
         if kwargs.get('resume', False):
-            from proteus.outgas.fo2_start import check_resume_oxygen
+            from proteus.outgas.fo2_start import check_resume_buffer, check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+            check_resume_buffer(self.config, self.config_path, self.directories['output'])
         return start(self, **kwargs)
 
     return wrapper
@@ -628,12 +629,12 @@ class Proteus:
         loop. On a loop without escape the per-step limit and records are reset,
         so last step's request does not carry forward. Returns whether escape ran.
         """
-        from proteus.escape.wrapper import readable_total, run_escape
+        from proteus.escape.wrapper import clear_escape_rates, readable_total, run_escape
         from proteus.interior_struct.common import debit_escaped_mass
 
         if self.loops['total'] <= self.loops['init_loops'] + 2 or self.desiccated:
             self.interior_o.escape_dt_limit = np.inf
-            self.hf_row['esc_clamp_frac'] = 0.0
+            clear_escape_rates(self.hf_row)
             self.hf_row['esc_step_kg'] = 0.0
             return False
         PrintHalfSeparator()
@@ -762,7 +763,7 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_check_resume_oxygen
+    @_check_resume_redox
     @_run_temp_dir
     @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
@@ -1204,8 +1205,10 @@ class Proteus:
 
             # Get last row from helpfile dataframe; the main loop copies that row again
             from proteus.outgas.fo2_start import restore_seed
+            from proteus.outgas.lavatmos import restore_vapour_offset
 
             restore_seed(self.config, self.hf_all)
+            restore_vapour_offset(self.config, self.hf_all)
             self.hf_row = self.hf_all.iloc[-1].to_dict()
 
             # The layer trapping record of that row, from its interior snapshot.
@@ -1223,8 +1226,13 @@ class Proteus:
             )
             log.info('')
 
-            # Check if the planet is desiccated
-            self.desiccated = check_desiccation(self.config, self.hf_row)
+            # A recorded flag (0 or 1) stands: without an atmosphere the mass threshold is lower,
+            # so the check can differ at this row. A row without a record gets the check.
+            recorded = self.hf_row.get('desiccated')
+            if recorded in (0.0, 1.0):
+                self.desiccated = recorded == 1.0
+            else:
+                self.desiccated = check_desiccation(self.config, self.hf_row)
 
             # Restore the crystallization latch as the run set it: a row at or below
             # phi_crit sets it; an impact row clears it unless a partial re-melt left it solid.
@@ -1305,11 +1313,8 @@ class Proteus:
             # callable-representation baseline.
             self._baseline_structure_done = True
 
-            # Restore Zalmoxis mesh path for resumed SPIDER runs
-            if (
-                self.config.interior_struct.module == 'zalmoxis'
-                and self.config.interior_energetics.module == 'spider'
-            ):
+            # Restore the mesh path of SPIDER; only the Zalmoxis and dummy structures write the file
+            if self.config.interior_energetics.module == 'spider':
                 mesh_path = os.path.join(self.directories['output'], 'data', 'spider_mesh.dat')
                 if os.path.isfile(mesh_path):
                     self.directories['spider_mesh'] = mesh_path
@@ -1318,7 +1323,7 @@ class Proteus:
                         self.directories['spider_mesh_prev'] = prev_path
                     self.directories['mesh_shift_active'] = False
                     self.directories['mesh_convergence_steps'] = 0
-                    log.info('Restored Zalmoxis mesh file: %s', mesh_path)
+                    log.info('Restored the SPIDER mesh file: %s', mesh_path)
 
             # Restore spider_eos tables pointer for resumed SPIDER / Aragog
             # runs. The initial-structure path (solve_structure +
@@ -1603,6 +1608,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['desiccated'] = float(self.desiccated)
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             try:
                 if self.desiccated:

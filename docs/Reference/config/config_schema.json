@@ -975,7 +975,7 @@
           "value": 1000000.0
         }
       ],
-      "description": "Model will terminate when surface pressure is less than this value [bar].",
+      "description": "Model will terminate when surface pressure is at or below this value [bar]. If params.stop.time.enabled is true, it does not stop before params.stop.time.minimum. For a low value, the element mass threshold falls below outgas.mass_thresh, so that escape can reach the pressure ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8153,6 +8153,27 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.iw_buffer",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"sastre27\"",
+      "choices": [
+        "sastre27",
+        "hirschmann",
+        "fischer",
+        "oneill"
+      ],
+      "bounds": null,
+      "description": "Iron-wüstite buffer at 1 bar to which every IW offset of the run refers. 'sastre27' and 'hirschmann' are the fit of Hirschmann (2021)[^cite-hirschmann2021] for 1000 to 3000 K and equal each other at 1 bar. 'fischer' is the buffer of Fischer et al. (2011)[^cite-fischer2011] for solid FeO, 1000 to 2500 K, and 'oneill' that of O'Neill & Eggins (2002)[^cite-oneill2002] for liquid FeO, with no stated range. A resume keeps the buffer of the stored run. The nitrogen law of CALLIOPE reads the offset itself: at equal absolute fO2 and 3000 K, the nitrogen that dissolves as nitride is 0.22 ('oneill') or 0.54 ('fischer') times that of 'sastre27'. With 'atmodeller', a solve below 1000 K uses the buffer of atmodeller in place of 'sastre27' or 'hirschmann' in 2 cases: planet.fO2_source = 'user_constant', and the oxygen seed of 'from_O_budget'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.mass_thresh",
       "toml_section": "outgas",
       "class": "Outgas",
@@ -8166,7 +8187,7 @@
           "value": 0.0
         }
       ],
-      "description": "Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it as absent. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.",
+      "description": "Minimum threshold for element mass [kg]. atmodeller leaves H, C, N or S at or below it out of its solve and books them in the melt. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. A run with a low params.stop.escape.p_stop uses a lower threshold for a thin atmosphere ([rule](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#the-mass-threshold-of-a-thin-atmosphere)). The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8182,7 +8203,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads.",
+      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility curve of the installed Zalmoxis. Not available yet: `true` is rejected when the config loads.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -9460,25 +9481,6 @@
         }
       ],
       "description": "Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as its `xatol` argument.",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "outgas.lavatmos.fO2_buffer_model",
-      "toml_section": "outgas.lavatmos",
-      "class": "Lavatmos",
-      "type": "str",
-      "accepts_none": false,
-      "default": "\"oneill\"",
-      "choices": [
-        "oneill",
-        "fischer"
-      ],
-      "bounds": null,
-      "description": "IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12878,7 +12880,7 @@
           "value": 1.0
         }
       ],
-      "description": "Largest share of the escapable reservoir a single step may remove. The bulk rate is sized without reference to how much mass remains, so over a long step it can ask for many times the reservoir. The default guards reduced compositions rather than limiting the grid. Measured on production cases, every one at IW-5 asks for more than it at some step and the worst for eighty times the reservoir, while cases from IW-1 to IW+5 stay under a thousandth of it and never meet the cap at all. A larger value lets one step take more of what is left, so a reduced case draws its reservoir down in fewer and coarser steps. The cap keeps binding at every setting in this range, because an unchanged rate settles at ``max_frac / (1 - max_frac)``, which is above the cap for every value it accepts.",
+      "description": "Largest share of the escapable reservoir a single step may remove. The bulk rate is sized without reference to how much mass remains, so over a long step it can ask for many times the reservoir. The share is of the whole escaping reservoir, so a light element that leaves alone can go completely in one step. The default guards reduced compositions rather than limiting the grid. Measured on production cases, every one at IW-5 asks for more than it at some step and the worst for eighty times the reservoir, while cases from IW-1 to IW+5 stay under a thousandth of it and never meet the cap at all. A larger value lets one step take more of what is left, so a reduced case draws its reservoir down in fewer and coarser steps. Each step with escape also limits the next one to the time in which its rate removes this share of the mass left, down to the floor that ``step_dt_floor_frac`` sets. The first step with escape, or one on which the rate jumps, can still ask for more; the cap holds that excess back.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12903,7 +12905,7 @@
           "value": 1.0
         }
       ],
-      "description": "How far below ``params.dt.minimum`` a capped step may shorten the next one. The floor otherwise overrides the shortened step on 94 % of the steps the cap binds on, leaving the reduction inert where it is needed.",
+      "description": "How far below ``params.dt.minimum`` escape may shorten a step. Where the rate asks for a step below this floor, the cap holds the loss back and it takes longer than the rate gives.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

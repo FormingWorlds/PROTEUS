@@ -471,7 +471,7 @@ def test_sigterm_to_the_batch_shell_stops_new_cases_and_reaches_running_ones(tmp
     env = _fake_tools(
         tmp_path,
         srun=f'echo $$ >> "{pids}"\n' + _SRUN,
-        scancel=f'echo "$@" > "{calls}"\nkill -TERM $(cat "{pids}") 2>/dev/null\n{fail}\n',
+        scancel=f'printf "%s\\n" "$*" > "{calls}"\nkill -TERM $(cat "{pids}") 2>/dev/null\n{fail}\n',
         fakecase='out="$(dirname "$(dirname "$1")")/$(basename "$1" .toml)"\n'
         'mkdir -p "$out"; echo 1 > "$out/status"\n'
         'trap \'kill $!; sleep 0.2; printf "25\\nError\\n" > "$out/status"; exit 143\' TERM\n'

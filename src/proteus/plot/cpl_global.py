@@ -53,6 +53,35 @@ def mark_failed_rows(fig: plt.Figure, hf_all: pd.DataFrame) -> None:
     fig.text(0.125, 0.925, text, fontsize=11)
 
 
+def move_legend_off_curves(ax: plt.Axes) -> None:
+    """Move the legend to the place in the panel where it covers the fewest curves.
+
+    ``loc='best'`` tries 10 fixed places, and the points of a curve under the legend outweigh the
+    number of curves there. Call this after the axis limits and the layout are set.
+    """
+    legend = ax.get_legend()
+    legend.set_loc('center')
+    legend.set_bbox_to_anchor((0.5, 0.5), transform=ax.transAxes)
+    box, panel = legend.get_window_extent(), ax.get_window_extent()
+    curves = [line.get_transform().transform_path(line.get_path()) for line in ax.lines]
+
+    def covered(shift: tuple[float, float]) -> list[int]:
+        """Count the curves in the shifted legend box, then with a margin of 5 pixels."""
+        return [
+            sum(curve.intersects_bbox(area, filled=False) for curve in curves)
+            for area in (box.translated(*shift), box.translated(*shift).padded(5))
+        ]
+
+    x_max = 0.48 * panel.width - 0.5 * box.width
+    y_max = 0.48 * panel.height - 0.5 * box.height
+    shifts = [
+        (x, y) for x in np.linspace(-x_max, x_max, 9) for y in np.linspace(y_max, -y_max, 25)
+    ]
+    x, y = min(shifts, key=covered)
+    place = (0.5 + x / panel.width, 0.5 + y / panel.height)
+    legend.set_bbox_to_anchor(place, transform=ax.transAxes)
+
+
 def plot_global(
     hf_all: pd.DataFrame,
     output_dir: str,
@@ -225,7 +254,7 @@ def plot_global(
     ax_tl.plot(
         hf['Time'], F_asf, color=get_colour('ASF'), lw=lw, alpha=al, label='ASF', ls='dashed'
     )
-    ax_tl.legend(loc='best', ncol=2, **leg_kwargs)
+    ax_tl.legend(ncol=3, fontsize=10, **leg_kwargs)
     ymin, ymax = 0.0, 100.0
     for k in ('F_int', 'F_atm', 'F_olr', 'F_tidal', 'F_radio', F_asf):
         if type(k) is str:
@@ -271,7 +300,7 @@ def plot_global(
         label=r'Melt fraction',
     )
 
-    ax_bl.legend(loc='best', **leg_kwargs)
+    ax_bl.legend(fontsize=10, **leg_kwargs)
     ax_bl.set_ylim(0.0, 1.01)
 
     # PLOT ax_tr
@@ -347,12 +376,14 @@ def plot_global(
     else:
         # small legend -> keep inside axis
         ncol = 1 if leg_length <= 6 else 2
-        leg = ax_br.legend(loc='best', ncol=ncol, fontsize=10, **leg_kwargs)
+        leg = ax_br.legend(ncol=ncol, fontsize=10, **leg_kwargs)
     leg.set_zorder(999)
     mark_failed_rows(fig, hf_all)
 
     # Save plot
     fig.subplots_adjust(wspace=0.05, hspace=0.2)
+    for ax in (ax_tl, ax_bl) if leg_length > 12 else (ax_tl, ax_bl, ax_br):
+        move_legend_off_curves(ax)
 
     # Turn the x tick labels at the inner edges of the two columns away from each other
     for ax, side, ha in ((ax_bl, 1, 'right'), (ax_br, 0, 'left')):

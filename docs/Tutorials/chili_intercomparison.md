@@ -1,8 +1,25 @@
 # Solar System CHILI intercomparison
 
 !!! info "PROTEUS version"
-    The figures and numbers on this page were generated with PROTEUS at commit d0c7f080 (version 26.7.14.post1.dev148, a development state included in release 26.10.16). This analysis is regenerated from time to time, not with every PROTEUS update, because the simulations take days of compute.
-    The runs used CALLIOPE 26.10.05, with an H$_2$O solubility of 524 ppmw at 1 bar, where CALLIOPE 26.12.28 has 663 ppmw, and a CO law with 2.3 times less dissolved CO. The gas pressures of the current PROTEUS runs on this page come from these older laws.
+    The figures and numbers of the current PROTEUS runs on this page come from PROTEUS commit d0c7f080 (version 26.7.14.post1.dev148, a development state included in release 26.10.16). All these runs used 1 installation, with these module versions:
+
+    | Module | Version in the runs |
+    |---|---|
+    | Aragog | 26.10.10 |
+    | Zalmoxis | 26.9.21 |
+    | CALLIOPE | 26.10.5 |
+    | AGNI | 1.13.0 (commit 21691545) |
+    | SOCRATES | 2603.10 |
+    | ZEPHYRUS | 26.10.10 |
+    | MORS | 26.10.6 |
+
+    [Module versions](../Reference/module_versions.md) lists the versions of the present code. A run with them gives other numbers. The known differences include:
+
+    - CALLIOPE 26.10.5 has an H$_2$O solubility of 524 ppmw at 1 bar, where CALLIOPE 26.12.28 has 663 ppmw, and a CO law with 2.3 times less dissolved CO.
+    - Aragog 26.10.10 takes the mass of a mantle cell as the density from the material table times a volume. The configs keep the volumes of the molten start (`update_interval = 0`), and crystals are denser than melt, so the mantle gains mass as it freezes and cools more slowly. Aragog 26.12.28 keeps the mass of the planet structure.
+    - The runs leave out the [gas continuum](../Explanations/model.md#the-gas-continuum), which the configs now include.
+
+    The results of the other codes and of "PROTEUS CHILI" come from the files of the intercomparison. This analysis is regenerated from time to time, not with every PROTEUS update, because the simulations take days of compute.
 
 The CHILI (Coupled atmospHere Interior modeL Intercomparison) project is a
 community benchmark that fixes shared initial and boundary conditions for
@@ -77,8 +94,6 @@ volume.
     of melt: over its last 5 Myr its melt fraction decreased by about 0.002
     percentage points per Myr, and its atmospheric flux $F_\mathrm{atm}$ was 0.24 W m$^{-2}$.
     The PROTEUS runs shown here used PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
-    All PROTEUS runs on this page leave out the
-    [gas continuum](../Explanations/model.md#the-gas-continuum); a run of the configs includes it.
     The runs do not follow the long-term solid-state evolution of the mantle or
     the loss of the atmosphere after their end. The PROTEUS results in the CHILI
     paper and the results shown here come from different versions of the code and

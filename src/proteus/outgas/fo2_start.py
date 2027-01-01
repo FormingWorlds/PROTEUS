@@ -137,6 +137,52 @@ def check_resume_oxygen(
         )
 
 
+def check_resume_buffer(
+    config: Config, config_path: Path | str, output_dir: Path | str
+) -> None:
+    """Refuse a resume with another ``outgas.iw_buffer`` than the stored run.
+
+    Every IW offset of one helpfile is relative to one buffer. A record of config version 3.1
+    to 3.4 without the key used sastre27; any other record without a valid key names no buffer,
+    and then the input file must state the key.
+
+    Parameters
+    ----------
+    config
+        Requested configuration with defaults applied.
+    config_path
+        Input file that identifies the user's explicit choices.
+    output_dir
+        Run directory with the original configuration in init_coupler.toml.
+    """
+    from proteus.config import read_config
+    from proteus.config._outgas import IW_BUFFERS
+
+    def stated(path) -> tuple[dict, str | None]:
+        try:
+            doc = read_config(path)
+        except (OSError, ValueError):
+            return {}, None
+        outgas = doc.get('outgas', {})
+        return doc, outgas.get('iw_buffer') if isinstance(outgas, dict) else 'damaged'
+
+    record, requested = Path(output_dir) / 'init_coupler.toml', config.outgas.iw_buffer
+    saved, stored = stated(record)
+    if stored is None and str(saved.get('config_version')) in ('3.1', '3.2', '3.3', '3.4'):
+        stored = 'sastre27'
+    if stored not in IW_BUFFERS and stated(config_path)[1] not in IW_BUFFERS:
+        raise ValueError(
+            f'Cannot determine the IW buffer from {record}. Set the original outgas.iw_buffer '
+            'explicitly to resume.'
+        )
+    if stored in IW_BUFFERS and stored != requested:
+        raise ValueError(
+            f'The IW offsets in {record.parent} are relative to the buffer "{stored}", and the '
+            f'resume requests "{requested}". To continue this run, set outgas.iw_buffer = '
+            f'"{stored}"; for the other buffer, start a new run.'
+        )
+
+
 def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
     """On resume, zero O_kg_seed and T_O_seed in the last row outside the start mode (its O
     follows another rule); in the start mode, raise RuntimeError for a row without a seed."""

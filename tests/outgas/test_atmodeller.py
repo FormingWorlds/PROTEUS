@@ -20,7 +20,6 @@ import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.escape.wrapper import calc_new_elements
-from proteus.interior_chem.redox import IW_BUFFER
 from proteus.utils.constants import (
     condensate_conductivity,
     condensate_density,
@@ -45,7 +44,7 @@ from tests.outgas._atmodeller_fake import (
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-_IW = OxygenFugacity(IW_BUFFER)
+_IW = OxygenFugacity('sastre27')
 _T = 2200.0
 
 
@@ -329,14 +328,14 @@ def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
     module, source, initial, thresh, o_min
 ):
     """Under from_O_budget after the init stage, O stays a constraint down to
-    min(mass_thresh, 1e6 kg); otherwise, for another module and for every other element,
-    the threshold is mass_thresh."""
+    min(threshold, 1e6 kg); otherwise, for another module and for every other element,
+    the given threshold holds."""
     from proteus.outgas.atmodeller import element_mass_threshold
 
     cfg = SimpleNamespace(
-        outgas=SimpleNamespace(module=module, mass_thresh=thresh),
+        outgas=SimpleNamespace(module=module),
         planet=SimpleNamespace(fO2_source=source),
     )
-    assert element_mass_threshold(cfg, 'O', initial=initial, others=True) == o_min
-    assert element_mass_threshold(cfg, 'O', initial=initial, others=False) == thresh
-    assert element_mass_threshold(cfg, 'H', initial=initial, others=True) == thresh
+    assert element_mass_threshold(cfg, 'O', thresh, initial=initial, others=True) == o_min
+    assert element_mass_threshold(cfg, 'O', thresh, initial=initial, others=False) == thresh
+    assert element_mass_threshold(cfg, 'H', thresh, initial=initial, others=True) == thresh

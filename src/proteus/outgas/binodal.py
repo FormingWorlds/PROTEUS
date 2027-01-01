@@ -1,6 +1,6 @@
 """Binodal-controlled H2 partitioning between atmosphere and magma ocean.
 
-Wraps the Rogers+2025 H2-MgSiO3 miscibility model from Zalmoxis to
+Wraps the H2-MgSiO3 miscibility curve of the installed Zalmoxis to
 redistribute H2 between the atmosphere and the dissolved (liquid mantle)
 reservoir after CALLIOPE's equilibrium chemistry solve.
 
@@ -10,11 +10,18 @@ When T_magma > T_binodal(P_surf, x_H2): H2 is miscible with MgSiO3 melt.
 The dissolved H2 mass fraction is controlled by thermodynamic miscibility at
 the mass mixing ratio (not Henry's law):
 
-    sigma = rogers2025_suppression_weight(P_surf, T_magma, w_H2, w_sil)
+    sigma = h2_silicate_weight(P_surf, T_magma, w_H2, w_sil)
     H2_kg_liquid = sigma * H2_kg_total
     H2_kg_atm = (1 - sigma) * H2_kg_total
 
 When immiscible (sigma ~ 0): all H2 stays in the atmosphere.
+
+Notes
+-----
+w_H2 and w_sil are mass fractions; Zalmoxis converts them to the mole fraction
+of its curve. The curve is that of Gilmore & Stixrude (2026) where Zalmoxis has
+``h2_silicate_weight``, and that of Rogers et al. (2025) where it has
+``rogers2025_suppression_weight``.
 """
 
 from __future__ import annotations
@@ -24,6 +31,11 @@ import math
 from typing import TYPE_CHECKING
 
 from proteus.utils.helper import eval_gas_mmw
+
+try:
+    from zalmoxis.binodal import h2_silicate_weight
+except ImportError:  # a Zalmoxis that has only the curve of Rogers et al. (2025)
+    from zalmoxis.binodal import rogers2025_suppression_weight as h2_silicate_weight
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -39,7 +51,7 @@ _H_ATM_ROUND_OFF_REL = 1.0e-12
 
 
 def apply_binodal_h2(hf_row: dict, config: Config) -> None:
-    """Apply Rogers+2025 binodal to partition H2 between atm and mantle.
+    """Apply the H2-MgSiO3 binodal of Zalmoxis to partition H2 between atm and mantle.
 
     Modifies hf_row in place: redistributes H2_kg_atm, H2_kg_liquid,
     and updates H2_bar and H2_vmr accordingly. Reads ``T_magma`` [K],
@@ -58,8 +70,6 @@ def apply_binodal_h2(hf_row: dict, config: Config) -> None:
     config : Config
         PROTEUS configuration object.
     """
-    from zalmoxis.binodal import rogers2025_suppression_weight
-
     # Check if H2 is included and has meaningful mass
     if not config.outgas.calliope.is_included('H2'):
         return
@@ -85,7 +95,7 @@ def apply_binodal_h2(hf_row: dict, config: Config) -> None:
     w_sil = 1.0 - w_H2
 
     # Compute suppression weight (sigma)
-    sigma = rogers2025_suppression_weight(
+    sigma = h2_silicate_weight(
         P_Pa=P_surf_Pa,
         T_K=T_magma,
         w_H2=w_H2,

@@ -12,6 +12,7 @@ from juliacall import Main as jl
 from juliacall import convert
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
 
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
@@ -30,7 +31,7 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
-from proteus.utils.constants import gas_list, noble_gases
+from proteus.utils.constants import const_sigma, gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
@@ -105,6 +106,7 @@ _REQUIRED_ATMOS_FIELDS = (
     'ocean_tot',
     # Stellar / transit
     'instellation',
+    'toa_heating',
     'transspec_p',
     'transspec_r',
     'transspec_tmp',
@@ -1262,6 +1264,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     atmos.instellation = float(hf_row['F_ins'])
     setfield = getattr(jl, 'setfield!')
     setfield(atmos, jl.Symbol('albedo_b'), float(hf_row['albedo_pl']))
+    atmos.toa_heating = jl.AGNI.atmosphere.calc_toa_heating(atmos)  # follows from both
 
     # ---------------------
     # Update compositions
@@ -1313,6 +1316,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         return _rebuild_agni_profile(atmos, hf_row, dirs, config, reason)
 
     nlev_c = len(p_old)
+    bottom_p, bottom_t = p_old[-1], t_old[-1]
 
     #    extend to lower pressures
     p_old = [p_old[0] / 1.1] + p_old
@@ -1337,7 +1341,52 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
     atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
 
+    # AGNI seeds the surface from the bottom centre. On resume only centres retain the old grid.
+    if atmos.p[-1] < bottom_p:
+        lower = min(bottom_t, atmos.tmp_surf, tmp_max)
+        if atmos.tmp[-1] < lower:
+            log.info(
+                'Lower pressure in the bottom cell raises its temperature guess from %.3f to %.3f K',
+                atmos.tmp[-1],
+                lower,
+            )
+            atmos.tmp[-1] = lower
+
     return atmos
+
+
+def _set_skin_retry(atmos) -> bool:
+    """Set an isothermal column from the conductive and blackbody fluxes.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Column with magma temperature in K, skin thickness in m and
+        thermal conductivity in W m-1 K-1.
+
+    Returns
+    -------
+    bool
+        False if the temperature lies outside `tmp_floor` to `tmp_ceiling` [K] of AGNI, or if
+        AGNI refuses the profile. The column then keeps its state.
+    """
+    conductance = atmos.skin_k / atmos.skin_d
+    magma = atmos.tmp_magma
+    temperature = brentq(lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma)
+    in_range = atmos.tmp_floor <= temperature <= atmos.tmp_ceiling
+    if not (in_range and jl.AGNI.setpt.isothermal_b(atmos, temperature)):
+        log.warning(
+            'AGNI cannot use the skin temperature estimate of %.3f K (melt at %.3f K, skin of '
+            '%g m and %g W/m/K). Attempt 2 uses a grey start.',
+            temperature,
+            magma,
+            atmos.skin_d,
+            atmos.skin_k,
+        )
+        return False
+    atmos.tmp_surf = temperature
+    log.info('AGNI skin temperature estimate for attempt 2: %.3f K', temperature)
+    return True
 
 
 def _solve_energy(
@@ -1422,7 +1471,7 @@ def _solve_energy(
             broyden = False  # AGNI ignores perturb_all when broyden is on
 
             if loops_total == 0:
-                grey_start = True
+                grey_start = not (sol_type == 2 and _set_skin_retry(atmos))
 
         elif attempts == 3:
             linesearch = 1
