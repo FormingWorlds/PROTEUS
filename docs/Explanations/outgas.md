@@ -72,7 +72,7 @@ The outgassing step takes the first of these 4 paths that applies:
     - It starts when $\Phi$ falls to the solid limit `params.stop.solid.phi_crit` or below. It stays on after that; only a giant impact turns it off.
     - The melt and the atmosphere exchange no volatiles.
     - Escape still removes gas. With `escape.reservoir` = `"outgas"` or `"bulk"`, the code scales every atmospheric reservoir down by the same fraction, and the composition does not change.
-    - With `escape.reservoir` ([config](../Reference/config/escape_outgas.md#atmospheric-escape-escape)) = `"pxuv"`, escape takes each element at its own rate, so the composition changes. Carbon that is left without a partner gas becomes graphite.
+    - With `escape.reservoir` ([config](../Reference/config/escape_outgas.md#atmospheric-escape-escape)) = `"pxuv"`, escape takes each element at its own rate, so the composition changes. On a frozen mantle, `pxuv` excludes rock-forming elements and their rates from the mass cap and the time step limit. Carbon that is left without a partner gas becomes graphite.
 - **Lid seal** (`run_lid_seal_step`). This path needs `outgas.lid_seal.enabled = true`.
     - While the seal is open, the chemistry solver runs as on the normal path; then the seal closes if the crust allows it.
     - While the seal holds, escape is applied to the atmosphere as on the crystallised path, and the held volatiles leak. See [Volatiles held under a closed crust](#volatiles-held-under-a-closed-crust).
