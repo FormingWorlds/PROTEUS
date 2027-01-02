@@ -2,9 +2,9 @@
 
 This page answers one question: **when a crust closes over the magma ocean, can the volatiles dissolved in the melt still reach the atmosphere?**
 
-The short answer: with `outgas.lid_seal.enabled = true`, a crust that is thick enough holds the dissolved volatiles in the melt below it. This is the **seal**. While the seal holds, the chemistry is frozen. The held volatiles reach the atmosphere only by a slow **leak**, which stops where the melt holds as much of a volatile as it can dissolve at the pressure of the atmosphere.
+With `outgas.lid_seal.enabled = true`, a thick enough crust can hold dissolved volatiles in the melt. This is the **seal**. It stops equilibrium outgassing. An optional **leak** releases only the excess over what the melt can dissolve at the atmospheric pressure. For gases of low solubility this can be slow.
 
-The seal opens again in 3 cases: the crust thins, the top cell of the mesh holds a set share of melt again (35 % by default), or a giant impact happens. With the default, `false`, the seal never closes.
+The seal opens again in 3 cases: the crust thins, the top cell of the mesh holds a set share of melt again (35 % by default), or a giant impact happens. A partly molten top can therefore keep the seal closed even without a fully solid cell. By default `outgas.lid_seal.enabled = false` and the seal never closes.
 
 **Why it matters.** Without the seal, the chemistry keeps the melt in equilibrium with the atmosphere at every step, so a crust does not change where the volatiles go. With the seal, the atmosphere gets the gas of the melt only through the leak. This changes the atmospheric mass, the surface pressure and the mass that escape can take. In the stored tutorial runs the atmosphere with the seal holds 0.82 % less water at 140 kyr than the atmosphere without it. The same path with $\tau$ = 100 yr in place of 100 kyr reverses the difference ([Validation](../Validation/outgas/lid_seal.md#the-tutorial-atmosphere-lies-between-the-held-run-and-the-open-run)).
 
@@ -45,7 +45,7 @@ The seal covers the whole surface at once. A planet with a molten dayside and a 
 
 ## A small sub-grid lid
 
-An open seal reads the sub-grid lid at any `lid_weight` above 0, however small. Aragog writes a weight of $10^{-10}$ or less as 0, so in a run the smallest weight the seal reads is just above $10^{-10}$. A lid with a small weight can therefore close the seal. The seal then holds the whole melt inventory. If the lid opens in part, the seal still acts on the whole inventory until one of the conditions below opens it. By default no gas leaks through the seal. A leak requires a finite `tau_leak` or a positive `crust_rate`.
+An open seal reads the sub-grid lid at any `lid_weight` above 0, however small. Aragog writes a weight of $10^{-10}$ or less as 0, so in a run the smallest weight the seal reads is just above $10^{-10}$. A lid with a small weight can therefore close the seal. The seal then holds the whole melt inventory. By default no gas leaks through the seal. A leak requires a finite `tau_leak` or a positive `crust_rate`.
 
 ## When the seal opens
 
@@ -80,7 +80,7 @@ $$
 
 The symbols are:
 
-- $\tau$: `tau_leak` \[yr\], the relaxation time of the held volatiles. The default, infinity, holds them.
+- $\tau$: `tau_leak` \[yr\], infinite by default. With $k_i=0$ it sets the relaxation time of a positive excess only for a fixed floor. The water example below gives a shorter time.
 - $\dot M_c$: `crust_rate` \[kg yr$^{-1}$\], the mass of melt that reaches the crust per year. The default is 0. It is 0 when $\Phi$ is below `phi_solid`, and in one step it is cut to the melt mass; `seal_volc_capped` marks such a step.
 - $\chi_d$: `chi_d` \[1\], the fraction of the volatiles in that melt that degasses; 0.02 by default, from Table 3 of Schaefer & Sasselov (2015)[^cite-schaefer2015].
 - $M_\mathrm{melt} = \Phi M_\mathrm{mantle}$: the melt mass of the mantle \[kg\], with the global melt fraction $\Phi$.
@@ -126,7 +126,7 @@ so each step adds $[(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}]\,\Delta M$, the eff
 
 ## One step of the leak
 
-The floor rises with the gas the leak puts into the atmosphere: for water at closure in the stored run, 1 kg more in the atmosphere raises the floor by about 7400 kg. A floor taken at the start of a step would therefore let a step leak far past the end state. The code takes the floor at the end of the step instead. Over a step of length $\Delta t$ it solves for the leak $L_i$ \[kg\]:
+The floor rises as the leak adds gas to the atmosphere. At closure in the stored run, each kilogram of water that leaks raises the floor by about 7400 kg. For a small water excess alone at fixed melt mass, with $k_i=0$ and no escape or volcanic release, the local relaxation time is about $\tau/7400$, or 14 yr for $\tau=100{,}000$ yr. A floor taken at the start of a step would therefore let a step leak far past the end state. The code takes the floor at the end of the step instead. Over a step of length $\Delta t$ it solves for the leak $L_i$ \[kg\]:
 
 $$
 L_i = \left(1 - e^{-\lambda_i \Delta t}\right) \max\left(M_i - M_{\mathrm{eq},i}(L),\ 0\right),
@@ -141,6 +141,7 @@ After each step the code checks that every species that leaked ends at or above 
 
 ## Limits of the leak
 
+- **Partial cover.** The uncovered area has no separate gas exchange.
 - **Laws that fall with pressure.** The CO$_2$, CO and CH$_4$ laws fall with pressure at high pressure; [Laws that fall with pressure](#laws-that-fall-with-pressure) says when a step can then have more than one solution.
 - **First order in the step.** Within a step the floor moves for 3 reasons: the melt fraction falls, the leak fills the atmosphere, and escape thins it. The step takes the floor of its end state, so its error falls in proportion to $\Delta t$ where the step is short against the leak ($\lambda_i \Delta t < 0.1$). [Validation](../Validation/outgas/lid_seal.md#the-step-converges-to-the-continuous-law) gives the size of the error.
 - **Crystals.** Without trapping the floor counts no crystals, as the CALLIOPE solve, so closure is a fixed point of the leak. With front trapping it counts the solid formed since closure at $(1 - F_\mathrm{tl}) D_i + F_\mathrm{tl}$ at [one melt concentration](../Validation/outgas/lid_seal.md#with-front-trapping-the-floor-counts-the-solid-formed-since-closure). At opening all held mass returns to the melt.

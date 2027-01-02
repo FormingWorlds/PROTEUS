@@ -20,13 +20,13 @@ $$F_\mathrm{atm}(T_\mathrm{surf}) = G_\mathrm{skin}\,(T_\mathrm{magma} - T_\math
 
 It returns `F_atm`, in W m$^{-2}$ per total area; in AGNI this is the total flux at the top level. With the lid model off and a held flux, the interior uses this value throughout the next step.
 
-**The lid.** A crust that forms at the surface starts metres thick or less, while the top cell of the interior mesh is kilometres thick. The mesh cannot resolve it, so Aragog carries it as a sub-grid lid: a conductive solid layer of thickness $\delta$ at the top of the mantle, with its base $T_b$ at the solidus at the pressure of the top-cell centre. Aragog holds $\delta$ and the lid energy per area $E_\mathrm{lid}$ as two extra solver states. A weight $w$ from 0 to 1 says how strongly the lid acts: $w = 0$ leaves all the melt exposed, $w = 1$ is a full lid, and values between blend the lid with the open surface. A lid is live where its weight and its conductance are both above 0. The lid conducts with
+**The lid.** A crust that forms at the surface starts metres thick or less, while the top cell of the interior mesh is kilometres thick. The mesh cannot resolve it, so Aragog carries it as a sub-grid lid: a conductive solid layer of thickness $\delta$ at the top of the mantle, with its base at $T_b$, the lower of the solidus at the pressure of the top-cell centre and the temperature of that cell. Aragog holds $\delta$ and the lid energy per area $E_\mathrm{lid}$ as two extra solver states. A weight $w$ from 0 to 1 says how strongly the lid acts: $w = 0$ leaves all the melt exposed, $w = 1$ is a full lid, and values between blend the lid with the open surface. A lid is live where its weight and its conductance are both above 0. The lid conducts with
 
 $$G_\mathrm{lid} = \frac{k_\mathrm{lid}\, f'(0)}{\delta},$$
 
 the helpfile column `lid_conductance`. Here $k_\mathrm{lid}$ is `interior_energetics.solid_cond` and $f'(0)$ is the slope of the temperature profile of the lid at its surface, 1 for a straight profile and at least 0.1 in this conductance.
 
-Set `interior_energetics.aragog.lid_mush_base = true` to run the lid. PROTEUS then passes `subgrid_lid` and `lid_mush_base` to Aragog. The Aragog lid also needs the solid rheology, `interior_energetics.aragog.rheology.enabled = true`.
+Set `interior_energetics.aragog.lid_mush_base = true` to run the lid. PROTEUS then passes `subgrid_lid` and `lid_mush_base` to Aragog. In PROTEUS this option requires the solid rheology, `interior_energetics.aragog.rheology.enabled = true`.
 
 ### The heat into the lid base
 
@@ -37,7 +37,7 @@ The heat that reaches the lid base decides how fast the lid grows. `interior_ene
 
 The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file.
 
-With the supply law, also set `interior_energetics.kappah_floor = 1e-6`. The default of 10 m$^2$ s$^{-1}$ mixes the mush below the lid and brings too much heat to it. In a comparison for one planet on a mesh of 160 levels, the lid was 12 % thinner with the default than with 1e-6 at 30,000 years after closure (52.8 m against 60.0 m). With the default the lid was 9 % thinner after 100,000 years. It also began to thin 15 % earlier than with 1e-6. The repository does not store the rows of this comparison. PROTEUS logs a warning for a value above 0.1 m$^2$ s$^{-1}$ with this law. Without the supply law keep the default, because the floor is then a part of the heat into the base.
+With the supply law, also set `interior_energetics.kappah_floor = 1e-6`. The default of 10 m$^2$ s$^{-1}$ mixes the mush below the lid and brings too much heat to it. In a comparison for one planet on a mesh of 160 levels, the lid was 12 % thinner with the default than with 1e-6 at 30,000 years after closure (52.8 m against 60.0 m). With the default the lid was 9 % thinner after 100,000 years. It also began to thin 15 % earlier than with 1e-6. The repository does not store the rows of this comparison. PROTEUS logs a warning for a value above 0.1 m$^2$ s$^{-1}$ with this law. Without the supply law keep the default. Where this numerical floor supplies most of the heat, doubling `kappah_floor` roughly halves the steady thickness of a linear lid. This estimate holds at fixed cell state and temperature drop for a lid much thinner than the top cell.
 
 The law itself is in Aragog: [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) gives its equations, its limits and its checks. PROTEUS passes the two settings on.
 
@@ -68,7 +68,7 @@ Use [Rule 2](#rule-2-the-lid-ledger) for such a layer. [Lid coupling details](..
 
 ### Rule 2: the lid ledger
 
-**Rule.** Under a lid, the melt below can lose less heat than the surface only by the heat the lid releases, and more only by the heat the lid stores. Per unit area,
+**Rule.** At full cover and without internal heat sources, the lid stores heat when the melt supplies more than the surface loses and releases heat when it supplies less. Per unit area,
 
 $$F_\mathrm{melt} = F_\mathrm{surf} + \frac{dE_\mathrm{lid}}{dt},$$
 
@@ -167,11 +167,13 @@ The dummy atmosphere has no such derivative. It uses the last two rows instead, 
 
 ## The onset thickness
 
-Aragog switches the lid on through its weight $w = 1 - g\,(1 - w_\mathrm{s})$, with $g$ the floor weight of the top cell and $w_\mathrm{s}$ the existence weight of the steady crust at the common surface temperature $T_s$. $g$ falls from 1 to 0 as the top cell cools to its floor near the solidus. $w_\mathrm{s}$ compares the thickness $\delta_\mathrm{eq} = k_\mathrm{lid} (T_b - T_s) / F_b$ with the onset thickness $\delta_\mathrm{on}$, with $F_b$ the base flux. $w_\mathrm{s}$ is 0 while the surface lies at or above $T_b$. For $F_b > 0$ it rises without a step as the surface falls below $T_b$, and it is 0.5 where $\delta_\mathrm{eq} = \delta_\mathrm{on}$; for $F_b \le 0$ it is 1. Where $g = 1$, a weight at or below $10^{-10}$ counts as 0. PROTEUS derives $\delta_\mathrm{on}$ from the skin:
+With `lid_base_supply = false` the lid weight is $w=1-g(1-w_\mathrm{s})$. The floor weight $g$ falls from 1 to 0 as the top cell cools to its floor near the solidus. With `lid_base_supply = true`, $g=1$ and $w=w_\mathrm{s}$. The conductive and convective flux $F_c$ then replaces the basal heat flux $F_b$ in the expression below.
+
+At surface temperature $T_s$, the weight $w_\mathrm{s}$ compares the steady thickness $\delta_\mathrm{eq}=k_\mathrm{lid}(T_b-T_s)/F_b$ with the onset thickness $\delta_\mathrm{on}$. It is 0 for $T_s\ge T_b$. Below $T_b$ it is 1 for $F_b\le0$. For $F_b>0$ it rises smoothly as the surface cools and reaches 0.5 at $\delta_\mathrm{eq}=\delta_\mathrm{on}$. Where $g=1$, a weight at or below $10^{-10}$ counts as 0. PROTEUS derives $\delta_\mathrm{on}$ from the skin:
 
 $$\delta_\mathrm{on} = \frac{k_\mathrm{lid}\, d}{k}.$$
 
-For the defaults ($k_\mathrm{lid} = 4$ W m$^{-1}$ K$^{-1}$, $d = 0.01$ m, $k = 2$ W m$^{-1}$ K$^{-1}$) this gives $\delta_\mathrm{on} = 0.02$ m. At this thickness a straight lid has $k_\mathrm{lid}/\delta_\mathrm{on} = k/d = G_\mathrm{skin}$, so it conducts like the skin it replaces. The lid enters, however, at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}/2$ (see [Resume](#resume)), so its conductance at the onset is $2 f'(0)\,G_\mathrm{skin}$. A growing lid has $f'(0) \ge 1$, so this is at least twice $G_\mathrm{skin}$ ([Lid coupling details](../Reference/lid_coupling.md#the-lid-conductance-at-the-onset)). The atmosphere call caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$ (Rule 3), so it does not see that step while $G_\mathrm{lid} > G_\mathrm{skin}$.
+For the defaults ($k_\mathrm{lid} = 4$ W m$^{-1}$ K$^{-1}$, $d = 0.01$ m, $k = 2$ W m$^{-1}$ K$^{-1}$) this gives $\delta_\mathrm{on} = 0.02$ m. At this thickness a straight lid has $k_\mathrm{lid}/\delta_\mathrm{on} = k/d = G_\mathrm{skin}$, so it conducts like the skin it replaces. The lid enters, however, at the phantom thickness $\delta_\mathrm{lo} = \delta_\mathrm{on}/2$ (see [Resume](#resume)), so its conductance at the onset is $2 f'(0)\,G_\mathrm{skin}$. A lid with shape parameter $s\ge 0$ has $f'(0) \ge 1$, so this is at least twice $G_\mathrm{skin}$ ([Lid coupling details](../Reference/lid_coupling.md#the-lid-conductance-at-the-onset)). The atmosphere call caps $G_\mathrm{lid}$ at $G_\mathrm{skin}$ (Rule 3), so it does not see that step while $G_\mathrm{lid} > G_\mathrm{skin}$.
 
 More than one stable temperature can satisfy the balance near the onset. See [Several balances at the onset](../Reference/lid_coupling.md#several-balances-at-the-onset) for the choice of branch and what happens when it ends.
 
@@ -191,9 +193,9 @@ The atmosphere wrapper writes `lid_F_open`, `lid_F_resid`, `lid_surface_share`, 
 
 - **Settings and stops.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options. [Checks during a run](../Reference/lid_coupling.md#checks-during-a-run) lists what stops a run. One example is too much heat in *remnants*, the cold crust that opening lids leave below the melt.
 - **One column.** The model gives the fraction of the surface covered by crust. It does not predict where the crust lies.
-- **Mechanics.** The lid carries no stress. Melt does not erupt through it.
+- **Mechanics.** The lid carries no stress. Melt does not erupt through it. The model does not check whether the crust can sink into the melt. See [Aragog lid limits](https://proteus-framework.org/aragog/Explanations/surface_lid.html#settings-and-limits).
 - **Heat of freezing.** In a convecting mush the convective flux (`interior_energetics.trans_convection`) follows the entropy gradient and already carries the latent heat. Where the chemical mixing flux is active, it counts the latent heat a second time, even beneath a lid. PROTEUS enables both fluxes by default. Set `interior_energetics.trans_mixing = false` to omit the mixing flux. See [The heat flux of a mush](https://proteus-framework.org/aragog/Explanations/mush_heat_flux.html).
-- **Heat from rising melt.** With `lid_base_supply = true` each kilogram of rising melt supplies the enthalpy difference over the whole interval from solidus to liquidus. Melt from a partly molten cell can release less heat, so the law can overestimate the supply. If the material table gives denser melt than crystals at the lid base, no melt rises to the lid and this contribution is zero.
+- **Heat from rising melt.** With `lid_base_supply = true` the enthalpy difference over the whole interval from solidus to liquidus sets the heat available per kilogram of rising melt. The growing lid need not use all of this heat. Melt from a partly molten cell can release less heat, so the law can overestimate the supply. If the material table gives denser melt than crystals at the lid base, no melt rises to the lid and this contribution is zero.
 - **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. See [What the atmosphere call sees](#what-the-atmosphere-call-sees).
 - **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere without `fixed_flux` can repeat the step with a new secant, and only with a positive lid flux cap. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).
 - **Step length.** A mean flux need not lie between the atmosphere fluxes of the two end states. [Lid onset within a step](../Reference/lid_coupling.md#lid-onset-within-a-step) compares two step lengths in runs with a prescribed lid surface temperature.

@@ -417,11 +417,11 @@ One failed solve seldom ends the run. The run goes on with an older or approxima
 
 **The status of the run.** A run can meet the [maximum-time or solidification criterion](#convergence-and-termination) on a step with `interior_converged = -1`. It then ends with [status 21](../Reference/output.md#status-codes), an interior error, in place of status 13 (target time) or 10 (solidified). For example, with Aragog or SPIDER the melt fraction can fall below the limit before the minimum run time. A failed step can then reach the minimum time with that same melt fraction.
 
-With `params.stop.strict = true`, these stops require 2 consecutive iterations that each meet a stop criterion. If the first iteration meets the maximum-time or solidification criterion but its interior solve fails, PROTEUS logs the stop without writing status 21. If the next iteration meets no criterion, PROTEUS writes status 1 (running), even if the first iteration already set a completion status.
+With `params.stop.strict = true`, these stops require 2 consecutive iterations that each meet a stop criterion. If the first iteration meets the maximum-time or solidification criterion but its interior solve fails, PROTEUS logs the stop without writing status 21. If the next iteration meets no criterion, PROTEUS writes status 1 (running). The file retains only this latest code, even if the first iteration set a completion status.
 
-The target time takes priority over solidification. Only the last interior solve counts at the target time. Success gives status 13. Failure gives status 21.
+The target time takes priority over solidification. When the target time ends the run, only that iteration’s interior solve counts. Success gives status 13. Failure gives status 21.
 
-In strict mode, if solidification ends the run and both iterations meet the melt limit, the status is 10 when at least one interior solve succeeds and 21 when both fail. If the first iteration meets another criterion with the melt fraction above the limit, only the second solve counts. It gives status 10 on success and 21 on failure.
+In strict mode, if solidification ends the run and the current and previous helpfile rows meet the melt limit, the status is 10 when at least one interior solve succeeds and 21 when both fail. If the first iteration meets another criterion with the melt fraction above the limit, only the second solve counts. It gives status 10 on success and 21 on failure.
 
 ### What a skipped step does to the result
 
