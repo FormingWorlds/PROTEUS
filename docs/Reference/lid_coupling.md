@@ -151,6 +151,17 @@ PROTEUS refuses these settings at load. [Checks during a run](#checks-during-a-r
 - **prevent_warming.** `planet.prevent_warming = true` is refused with the lid at load: it raises `F_atm` to at least $10^{-8}$ W m$^{-2}$ and keeps `T_magma` from rising, so the two parts of the surface would lose a flux that the atmosphere did not solve.
 - **Saturation skin.** With `atmos_clim.surface_d = "saturation"` the skin is the stack of condensate layers, and it has no thickness while no layer has formed; a condensate layer over the lid is not modelled. A config with the lid and a saturation skin is refused at load.
 
+## Settings that the lid accepts
+
+The lid checks accept each of these settings when PROTEUS reads a configuration with `lid_mush_base = true`.
+
+- `interior_energetics.trans_conduction = false` switches off conduction in the mantle cells, including the solid crust below the lid. It also removes conduction along the solidus from the supply law. The lid itself still conducts heat.
+- `interior_energetics.eddy_diffusivity_thermal = 0` sets the thermal eddy diffusivity in the mesh to zero before `kappah_floor` applies.
+- A negative `interior_energetics.eddy_diffusivity_thermal` sets the diffusivity to its absolute value in m$^2$ s$^{-1}$ before `kappah_floor` applies. For zero and negative settings the floor depends on the melt fraction. It can raise the diffusivity where entropy decreases outwards ($dS/dr < 0$).
+- `outgas.trap_mode = "layers"` is allowed with the lid only if the gas seal is off (`outgas.lid_seal.enabled = false`).
+- `outgas.vapourise = true` is allowed with the lid only if `outgas.lid_seal.enabled = false`.
+- With `lid_base_supply = false`, `lid_crystal_retention` must still lie in the closed interval [0, 1] but has no effect on lid growth.
+
 ## Checks during a run
 
 A run with a lid can also stop, or warn, after it has started. The status file gives one of these codes:
@@ -216,10 +227,15 @@ A lid with a cold surface can open while the top cell is close to its solidus, l
 
 Any other lid without a heat profile fails only its own step, because the next atmosphere solve can give it a profile. Such a step keeps the interior of the row before, and the third failed step in a row stops the run with status 20. A resume whose new lid fails one of its [checks](#checks-of-a-new-lid) stops at once.
 
-**A new lid under a large heat loss.** A planet with almost no gas can lose so much heat that Aragog has no profile for a new lid. The base of a new lid is at the solidus, and the mean temperature of the lid is close to that of its base. A profile for such a lid exists only if its surface is at most about 50 K colder than its base. With the default skin of 200 W m$^{-2}$ K$^{-1}$ this limits the loss to about $10^4$ W m$^{-2}$, for both values of `interior_energetics.aragog.lid_base_supply`. The numbers below come from coupled runs of a planet of 0.1 Earth masses.
+**A new lid under a large heat loss.** A planet with almost no gas can lose too much heat for a new lid to form. The base temperature $T_b$ is the solidus. Suppose the temperature falls by 1 K from the base to the top of the lid profile before closure. For constant heat capacity, the profile can hold the stored heat at closure only if the surface temperature $T_s$ is at most about 50 K below $T_b$. This limit applies to both values of `interior_energetics.aragog.lid_base_supply`. The corresponding loss depends on the cover.
 
-- **Law on** (`lid_base_supply = true`). The law brings little heat to the base of a new lid, so the cover jumps from open to closed. The lid surface then lies below the solidus by a drop of $F_\mathrm{b} / (k/d + F')$. Here $F_\mathrm{b}$ is the loss at the solidus, $k/d$ the conductance of the skin and $F'$ the slope of the atmosphere. A loss of 8,200 W m$^{-2}$ gives a closed lid. A loss of 10,035 W m$^{-2}$ gives a cover of 1 and a drop of 50.2 K, and the run stops.
-- **Law off** (`lid_base_supply = false`). The surface stays open until the top cell is a few K above the solidus, so it can get colder than the lid base while the cover is still almost 0. The same 50 K hold for this open surface. With the top cell 14.5 K above the solidus, a loss of 12,700 W m$^{-2}$ puts the surface 49.0 K below the base, and the lid closes. A loss of 13,200 W m$^{-2}$ puts it 51.5 K below the base, and the run stops at a cover below 10$^{-8}$.
+- **Closed lid.** The skin conductance $k/d$ caps the conductance of a thin lid. When the cap applies, the loss at $T_s$ is $(k/d)(T_b-T_s)$. With the default $k/d = 200$ W m$^{-2}$ K$^{-1}$, the limit is about $50\,\mathrm{K}\,(k/d) = 10^4$ W m$^{-2}$. For example, a closed lid at the cap would need a surface 41 K below $T_b$ to lose 8,200 W m$^{-2}$. In the linear atmosphere law, the loss at $T_b$ differs from that at $T_s$ by $F'(T_b-T_s)$, where $F'$ is the slope of the loss with surface temperature. The error message compares the loss at $T_b$ with $50\,\mathrm{K}\,(k/d+F')$. For a held flux ($F'=0$), this limit equals the limit at $T_s$.
+- **Open surface.** The skin conducts from the melt at the top basic node of the mesh. If that node is warmer than the solidus by $\Delta T$, the loss through the skin is $(k/d)(T_b-T_s+\Delta T)$. The surface can therefore lose more than $10^4$ W m$^{-2}$ before it falls 50 K below the solidus.
+
+The examples below show how the loss changes as the lid forms in coupled runs of a planet of 0.1 Earth masses. The rows are not stored in the repository.
+
+- With `lid_base_supply = true` the cover jumps from open to closed in these examples. One run starts with an open surface at 8,242 W m$^{-2}$. The interior holds the loss at 8,012 W m$^{-2}$ during the step that closes the lid. At the end of that step the atmosphere gives 6,695 W m$^{-2}$, with the surface 33.5 K below $T_b$. In another run the solver rejects a closed lid at 10,035 W m$^{-2}$ because the surface would be 50.2 K below $T_b$.
+- With `lid_base_supply = false` the surface stays open as the top basic node cools towards the solidus. In two runs the node starts 14.5 K above the solidus. In the first, a loss of about 12,700 W m$^{-2}$ puts the open surface 49.0 K below the base. The loss falls as the lid closes. The second run starts at about 13,200 W m$^{-2}$, with the surface 51.5 K colder than the base. This exceeds the limit of about 50 K. The run stops at a cover below $10^{-8}$.
 
 The 50 K come from the temperature profile that the lid has before it closes. They are 50 times the temperature difference from the base to the top of that profile. While the open surface is warmer than the base, this difference goes to 1 K with a time constant of about 300 years. A start lid can have a larger difference, and then a higher limit. With the law off, a positive `interior_energetics.flux_guess` starts a run from a lid with the difference `flux_guess` $\times\, \delta_\mathrm{lo} / k_\mathrm{lid}$ (see [the onset](#the-lid-conductance-at-the-onset)), but at least 1 K. This is 2.5 K for 1000 W m$^{-2}$: a surface 120 K below the base passes and one 126 K below it stops the run. The default `flux_guess = -1` takes $\sigma T^4$ with $T$ = `planet.tsurf_init`, which gives a far larger difference at the start. The limit is also higher where the heat capacity of the material table rises right below the solidus.
 
@@ -291,7 +307,9 @@ A secant from AGNI needs a second solve at a fixed surface temperature. That sol
 
 ### Lid onset within a step
 
-These two runs prescribe the lid surface temperature. Their rows are outside the repository. Both start from the same state at 50828.99 yr, one at the normal coupling step and one at half that step. The band of a coupling step is the range between `F_atm` at its start and at its end. A step lies outside the band where its `F_int` is below the smaller or above the larger of the two. The relative gap is that distance divided by the `F_atm` at the start of the step.
+Two runs with a prescribed lid surface temperature start from the same state at 50828.99 yr, one at the normal coupling step and one at half that step. Their rows are not stored in the repository.
+
+The band of a coupling step is the range between `F_atm` at its start and at its end. A step lies outside the band where its `F_int` is below the smaller or above the larger of the two. The relative gap is that distance divided by the `F_atm` at the start of the step.
 
 | Start of step (yr) | $w$ at start | `F_atm` start (W m$^{-2}$) | `F_atm` end (W m$^{-2}$) | `F_int` (W m$^{-2}$) | Relative gap |
 |---|---|---|---|---|---|

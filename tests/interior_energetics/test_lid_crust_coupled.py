@@ -45,7 +45,13 @@ def _jump():
 
 
 def _facts():
-    """Phrases of the page with the numbers of the stored rows."""
+    """Return page phrases with numbers computed from the stored rows.
+
+    Notes
+    -----
+    The range for ``F_atm`` includes the shortened final step.
+    The page test checks only the phrases in this list.
+    """
     d, t = STAYS['lid_delta'], STAYS['Time']
     dF, tF = _changes(STAYS, 'F_int')
     dA, _ = _changes(STAYS, 'F_atm')
@@ -110,7 +116,7 @@ def test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell(validation_p
 
 @pytest.mark.physics_invariant
 def test_the_page_states_the_numbers_of_the_stored_crust_rows():
-    """Each number of the case on the Validation page, in its phrase, comes from the rows."""
+    """Check the selected numerical phrases on the Validation page against the stored rows."""
     text = PAGE.read_text()
     assert text.count(HEADING) == 1
     section = text.split(HEADING, 1)[1].split('\n## ', 1)[0]

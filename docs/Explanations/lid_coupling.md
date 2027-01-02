@@ -37,7 +37,7 @@ The heat that reaches the lid base decides how fast the lid grows. `interior_ene
 
 The supply law needs `separation_viscosity = "melt"`. PROTEUS has `"mixture"` as its default, so set `"melt"` in the config file.
 
-With the supply law, also set `interior_energetics.kappah_floor = 1e-6`. The default of 10 m$^2$ s$^{-1}$ mixes the mush below the lid and brings too much heat to it. In a test of one planet with 160 levels, the lid was 30,000 years after its closure 52.8 m thick with the default and 60.0 m with 1e-6, so 12 % too thin. It was 9 % too thin after 100,000 years, and it started to thin 15 % too early. PROTEUS logs a warning for a value above 0.1 m$^2$ s$^{-1}$ with this law. Without the supply law keep the default, because the floor is then a part of the heat into the base.
+With the supply law, also set `interior_energetics.kappah_floor = 1e-6`. The default of 10 m$^2$ s$^{-1}$ mixes the mush below the lid and brings too much heat to it. In a comparison for one planet on a mesh of 160 levels, the lid was 12 % thinner with the default than with 1e-6 at 30,000 years after closure (52.8 m against 60.0 m). With the default the lid was 9 % thinner after 100,000 years. It also began to thin 15 % earlier than with 1e-6. The repository does not store the rows of this comparison. PROTEUS logs a warning for a value above 0.1 m$^2$ s$^{-1}$ with this law. Without the supply law keep the default, because the floor is then a part of the heat into the base.
 
 The law itself is in Aragog: [Heat and melt supplied to the crust](https://proteus-framework.org/aragog/Explanations/surface_lid.html#heat-and-melt-supplied-to-the-crust) gives its equations, its limits and its checks. PROTEUS passes the two settings on.
 
@@ -190,7 +190,10 @@ The atmosphere wrapper writes `lid_F_open`, `lid_F_resid`, `lid_surface_share`, 
 ## Limits
 
 - **Settings and stops.** [Settings the lid refuses](../Reference/lid_coupling.md#settings-the-lid-refuses) lists incompatible options. [Checks during a run](../Reference/lid_coupling.md#checks-during-a-run) lists what stops a run. One example is too much heat in *remnants*, the cold crust that opening lids leave below the melt.
-- **One column.** The model gives a weight for the crust. It does not predict where the crust lies.
+- **One column.** The model gives the fraction of the surface covered by crust. It does not predict where the crust lies.
+- **Mechanics.** The lid carries no stress. Melt does not erupt through it.
+- **Heat of freezing.** In a convecting mush the convective flux (`interior_energetics.trans_convection`) follows the entropy gradient and already carries the latent heat. Where the chemical mixing flux is active, it counts the latent heat a second time, even beneath a lid. PROTEUS enables both fluxes by default. Set `interior_energetics.trans_mixing = false` to omit the mixing flux. See [The heat flux of a mush](https://proteus-framework.org/aragog/Explanations/mush_heat_flux.html).
+- **Heat from rising melt.** With `lid_base_supply = true` each kilogram of rising melt supplies the enthalpy difference over the whole interval from solidus to liquidus. Melt from a partly molten cell can release less heat, so the law can overestimate the supply. If the material table gives denser melt than crystals at the lid base, no melt rises to the lid and this contribution is zero.
 - **The melt temperature.** The coupling uses $T_m=\max(T_\mathrm{node},T_b)$ even at zero cover. The mesh retains its own temperature. See [What the atmosphere call sees](#what-the-atmosphere-call-sees).
 - **The slope with AGNI.** A tangent can overestimate the heat loss when the atmosphere flux levels off. Only the dummy atmosphere without `fixed_flux` can repeat the step with a new secant, and only with a positive lid flux cap. See [The slope with AGNI](../Reference/lid_coupling.md#the-slope-with-agni).
 - **Step length.** A mean flux need not lie between the atmosphere fluxes of the two end states. [Lid onset within a step](../Reference/lid_coupling.md#lid-onset-within-a-step) compares two step lengths in runs with a prescribed lid surface temperature.
