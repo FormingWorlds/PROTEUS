@@ -688,6 +688,7 @@ def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
     previous = OPENING.copy()
     if not has_node:
         del previous['lid_T_node']
+    hotter = previous | {'Time': previous['Time'] - 1.0, 'T_magma': previous['T_magma'] + 500.0}
     interior_o = Interior_t(nlev_b=10)
     interior_o.ic = 2
     with (
@@ -698,7 +699,7 @@ def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
         patch('proteus.interior_energetics.wrapper.update_planet_mass'),
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
     ):
-        call = config, pd.DataFrame([previous]), hf_row, interior_o, MagicMock()
+        call = config, pd.DataFrame([hotter, previous]), hf_row, interior_o, MagicMock()
         if stops:
             with pytest.raises(RuntimeError, match=f'T_magma clip from {end["T_magma"]:.2f} K'):
                 run_interior({}, *call, verbose=False, save_history_on_error=False)

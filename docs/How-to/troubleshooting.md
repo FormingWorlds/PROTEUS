@@ -29,8 +29,8 @@ step-by-step guide or the advice below,
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `LostLidError` / `sub-grid lid: a cold lid of ... is lost` | [Lost lid](../Reference/lid_coupling.md#lost-lid) |
-| `PartialLidError` / `The lid profile misses the stored heat: ...` | [Partly open cold lid](../Reference/lid_coupling.md#partly-open-cold-lid) |
-| `LidFluxError` / `The lid profile misses the stored heat ... cover 1` | [Other lids without a heat profile](../Reference/lid_coupling.md#other-lids-without-a-heat-profile) |
+| `PartialLidError` / `The lid profile misses the stored heat ... J/m² by ...` | [Partly open cold lid](../Reference/lid_coupling.md#partly-open-cold-lid) |
+| `LidFluxError` / `The lid profile misses the stored heat ... J/m² by ...` | [Other lids without a heat profile](../Reference/lid_coupling.md#other-lids-without-a-heat-profile) |
 | `Cannot start a new lid at ... yr` | [Checks of a new lid](../Reference/lid_coupling.md#checks-of-a-new-lid) |
 | `The heat of a cold lid below open melt, summed over the run` | [Cold remnant below open melt](../Reference/lid_coupling.md#cold-remnant-below-open-melt) |
 | `the Aragog lid model needs a skin with a thickness and k` | [Zero skin](../Reference/lid_coupling.md#zero-skin-with-the-lid) |

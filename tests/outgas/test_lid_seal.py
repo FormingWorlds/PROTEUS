@@ -1053,7 +1053,7 @@ def test_a_seal_on_the_lid_and_solid_cells_holds_down_to_delta_open():
 
 
 @pytest.mark.parametrize(
-    ('phi_top', 'sealed_after', 'thickness'), [(9e-4, True, 1.2e4), (1.1e-3, False, 2.4e3)]
+    ('phi_top', 'sealed_after', 'thickness'), [(9e-4, True, 1.2e4), (1e-3, False, 2.4e3)]
 )
 def test_a_trace_of_melt_under_the_lid_does_not_open_a_closed_seal(
     phi_top, sealed_after, thickness
