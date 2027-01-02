@@ -34,14 +34,14 @@ from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
 from proteus.config._config import skin_lid_onset
 from proteus.atmos_clim.common import (
-    lid_acts,
     lid_flux_cap,
-    LID_SLOPE_GUARD_FALLBACK,
-    LID_SLOPE_GUARD_FALLBACK_CUT,
-    LID_SLOPE_GUARD_GREY,
-    LID_SLOPE_GUARD_SIZE,
-    lid_fallback_slope,
-    lid_flux_secant,
+    LID_SLOPE_GUARD_CONSTANT,
+    LID_HELD,
+    LID_PREVIOUS,
+    LID_SECANT,
+    LID_SLOPE_DT_MIN,
+    lid_response,
+    lid_response_absent,
     lid_open_fields,
     lid_open_slope,
 )
@@ -255,6 +255,37 @@ _RHO_CORE_MAX = 30000.0
 # a rolling window of steps before raising an unrecoverable stall error.
 _STEP_PROGRESS_MIN_SHARE = 0.01
 _STEP_PROGRESS_WINDOW = 20
+# The long window includes steps limited by the surface temperature range.
+_STEP_PROGRESS_LONG_WINDOW = 200
+# Largest kappah_floor [m2/s] without an effect on a lid with the supply law of its base.
+_LID_SUPPLY_FLOOR_MAX = 0.1
+
+
+def _covered(steps: list) -> tuple[float, float, float]:
+    """Time that the steps advanced and were given [yr], and the mean share per step [1]."""
+    shares = [entry[0] / entry[1] for entry in steps if entry[1] > 0.0]
+    advanced, requested = (sum(entry[n] for entry in steps) for n in (0, 1))
+    return advanced, requested, sum(shares) / len(steps)
+
+
+def _stalled_steps(window: list) -> list:
+    """Return the steps of a full window that covered less than 1 % of their time, or none.
+
+    The short window compares total time advanced with total time requested. It excludes
+    steps that start outside the surface temperature range or end at its limits. The long
+    window uses the mean fraction of requested time for all steps.
+    """
+    others = [entry for entry in window if len(entry) == 2][-_STEP_PROGRESS_WINDOW:]
+    if len(others) == _STEP_PROGRESS_WINDOW:
+        advanced, requested, _ = _covered(others)
+        if not requested or advanced < _STEP_PROGRESS_MIN_SHARE * requested:
+            return others
+    if (
+        len(window) < _STEP_PROGRESS_LONG_WINDOW
+        or _covered(window)[2] >= _STEP_PROGRESS_MIN_SHARE
+    ):
+        return []
+    return window
 
 
 def _resolve_step_cap(cap: float) -> float:
@@ -591,12 +622,39 @@ def _lid_onset_out(interior_o) -> float:
     return float(bc.lid_delta_on)
 
 
-def _lid_out(out, name: str) -> float:
-    """Lid value ``name`` of a solver output as a float, 0 where it is NaN or absent.
+def _lid_supply_options(config) -> dict:
+    """Aragog boundary options of the supply law of the lid base, empty with the law off.
 
-    An Aragog without the sub-grid lid has no lid fields; its rows then read as no lid.
+    Raises
+    ------
+    ValueError
+        When the law is on and the installed Aragog does not have it.
     """
-    return float(np.nan_to_num(float(getattr(out, name, np.nan))))
+    aragog = config.interior_energetics.aragog
+    if not aragog.lid_base_supply:
+        return {}
+    options = {
+        'lid_base_supply': True,
+        'lid_crystal_retention': aragog.lid_crystal_retention,
+    }
+    if not options.keys() <= inspect.signature(_BoundaryConditionsParameters).parameters.keys():
+        raise ValueError(
+            'interior_energetics.aragog.lid_base_supply = true needs an fwl-aragog with the '
+            'supply law of the lid base; the installed one does not have it'
+        )
+    return options
+
+
+def _lid_out(out, name: str) -> float:
+    """Lid value ``name`` of a solver output as a float, 0 where it is absent or None.
+
+    Without a live lid NaN reads as 0 too. A NaN of a live lid stays, so that the check before
+    the atmosphere call stops the run.
+    """
+    value = getattr(out, name, None)
+    value = 0.0 if value is None else float(value)
+    live = float(getattr(out, 'lid_delta', 0.0)) > 0.0
+    return value if live or not np.isnan(value) else 0.0
 
 
 def _surface_temperature_of_row(hf_row: dict) -> float | None:
@@ -646,8 +704,46 @@ def _set_lid_surface(bc, hf_row: dict, slope: float | None = None) -> None:
     bc.lid_surface_flux_slope = slope if bc.lid_surface_flux_cap is not None else None
 
 
-# end surface above the held one [K] at which the cap counts as acting at the end of a call
-LID_CAP_DT_ACT = 1.0e-6
+def _set_lid_response(bc, hf_row: dict, interior_o, hf_all, atmosphere: str | None) -> None:
+    """Choose how the lid flux follows the surface in the next step, and set it on ``bc``.
+
+    The row records the slope [W m-2 K-1], its source and its guard code. A held flux and a slope
+    of an earlier column are logged once per age.
+    """
+    # A lid can close during a step that starts with bare melt.
+    open_part = (
+        getattr(bc, 'subgrid_lid', False)
+        and bc.outer_boundary_condition == 4
+        and bc.lid_mush_base
+        and bc.surface_temperature is not None
+    )
+    fields, code, source, slope, limits = {}, 0, 0, None, None
+    age = hf_row['Time']
+    if open_part:
+        restart = getattr(interior_o, '_lid_restart_age', None) == age
+        slope, other, source, limits = lid_response(hf_row, hf_all, atmosphere, restart)
+        fields, code = lid_open_fields(hf_row, slope, other)
+        slope = fields['open_surface_slope']
+        if source == LID_HELD:
+            code = LID_SLOPE_GUARD_CONSTANT
+        warned = getattr(interior_o, '_lid_warning_age', None) == age
+        if source in (LID_HELD, LID_PREVIOUS) and not warned:
+            interior_o._lid_warning_age = age
+            log.warning(
+                'Lid slope unavailable or invalid at %.9g yr, no usable secant. Hold the flux constant.'
+                if source == LID_HELD
+                else 'Lid slope unavailable at %.9g yr. Use the last valid column derivative.',
+                age,
+            )
+    for name in OPEN_PART_FIELDS:
+        setattr(bc, name, fields.get(name))
+    bc.open_surface_range = limits
+    _set_lid_surface(bc, hf_row, slope)
+    hf_row['lid_slope_guard'] = code
+    hf_row['lid_slope_source'] = source
+    hf_row['lid_slope_applied'] = slope or 0.0
+
+
 # relative difference of secant and tangent below which a re-solve changes nothing
 LID_RESOLVE_RTOL = 1.0e-3
 
@@ -659,6 +755,18 @@ def lid_cap_secant(T_held: float, T_end: float, F_held: float, F_end: float) -> 
         return 0.0
     secant = (F_end - F_held) / (T_end - T_held)
     return secant if np.isfinite(secant) and secant > 0.0 else 0.0
+
+
+def _lid_prediction(row, temperature):
+    """Predict the top flux [W m-2] at the final lid surface temperature [K]."""
+    if not row.get('lid_slope_source'):
+        return 0.0
+    if not 0.0 < temperature < np.inf:
+        raise ValueError('The lid endpoint needs a finite positive surface temperature')
+    predicted = row['F_atm'] + row['lid_slope_applied'] * (temperature - row['T_surf'])
+    if not np.isfinite(predicted):
+        raise ValueError('Nonfinite atmosphere flux prediction')
+    return predicted
 
 
 def lid_resolve_skip(tangent: float, secant: float) -> bool:
@@ -698,7 +806,7 @@ def _restore_call_start(solver, snap: dict, interior_o=None) -> None:
 
 
 def _surface_flux_of_step(
-    out, hf_row: dict, surface_bc_mode: str, t_end: float | None
+    out, hf_row: dict, surface_bc_mode: str, t_end: float | None, follows: bool = False
 ) -> float:
     """Surface flux [W/m^2] of a step that the row books as ``F_int``.
 
@@ -709,25 +817,31 @@ def _surface_flux_of_step(
     hf_row : dict
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
-        ``'grey_body'`` books the surface node; ``'flux'`` books ``F_atm``, unless a lid acts
-        at the start or at the end of the step.
+        ``'grey_body'`` uses the surface node. In ``'flux'`` mode the atmosphere
+        sets the initial flux.
     t_end : float or None
-        End of the step [yr]; None for a state with no step.
+        End of the step [yr], or None for a state without a step.
+    follows : bool
+        True only for a flux that follows the melt temperature without a lid.
 
     Returns
     -------
     float
-        With a live lid at the start or the end of the step in flux mode, the flux of the step
-        integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own surface flux from the
-        temperature of the atmosphere, and it differs from ``F_atm`` inside the step. The test
-        reads the weight alone, not :func:`lid_acts`: the step integral is the loss of the step
-        in any case, so a weight without a conductance books it too.
+        For a lid or a flux that follows the melt, the mean outward flux
+        ``-step_dE_F_int_J / (A dt)``. A layer can have zero cover and still
+        exchange heat through exposed melt. A held flux or a non-positive interval
+        gives ``F_atm`` in flux mode.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
     dt_yr = 0.0 if t_end is None else float(t_end) - float(hf_row['Time'])
-    lid = _lid_out(out, 'lid_weight') > 0.0 or float(hf_row.get('lid_weight', 0.0)) > 0.0
-    if not lid or dt_yr <= 0.0:
+    lid = (
+        _lid_out(out, 'lid_delta') > 0.0
+        or _lid_out(out, 'lid_weight_max') > 0.0
+        or _lid_out(out, 'lid_weight') > 0.0
+        or float(hf_row.get('lid_weight', 0.0)) > 0.0
+    )
+    if not (lid or follows) or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
     return -float(out.step_dE_F_int_J) / (area * dt_yr * secs_per_year)
@@ -869,6 +983,7 @@ class AragogRunner:
         dirs: dict,
         hf_all: pd.DataFrame | None = None,
     ):
+        hf_row['lid_struct_dP'] = hf_row['lid_struct_dF'] = 0.0
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
@@ -887,7 +1002,12 @@ class AragogRunner:
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt,
+                    hf_row,
+                    interior_o,
+                    output_dir=dirs['output'],
+                    hf_all=hf_all,
+                    atmosphere=config.atmos_clim.module,
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
@@ -966,8 +1086,14 @@ class AragogRunner:
                             aragog_core.snapshot_core_state(interior_o, solver),
                         )
                     # The stored lid first: a new solver otherwise starts the phantom lid, which
-                    # refuses a top cell below the full floor gap or in the heat-jump band.
-                    restore_lid_start(solver, dirs['output'], hf_row['Time'])
+                    # refuses a top cell less than 1 J/kg/K above its solidus.
+                    new_lid = restore_lid_start(
+                        solver,
+                        dirs['output'],
+                        hf_row['Time'],
+                        cover=hf_row.get('lid_weight'),
+                        remnant=hf_row.get('lid_remnant_heat', 0.0),
+                    )
                     solver.set_initial_entropy(S_snap)
                     log.info(
                         'Restored entropy IC from snapshot: S_mean=%.1f J/kg/K',
@@ -977,6 +1103,8 @@ class AragogRunner:
                         AragogRunner._replay_structure_update(
                             config, hf_row, interior_o, dt, hf_all=hf_all
                         )
+                    if new_lid:
+                        solver.check_new_lid_heat()
             else:
                 # Fresh run: set entropy IC from Zalmoxis T(r) profile
                 AragogRunner._set_entropy_ic(config, interior_o, dirs['output'], hf_row)
@@ -1030,7 +1158,9 @@ class AragogRunner:
                 interior_o._last_entropy = S_last
         else:
             AragogRunner.update_structure(config, hf_row, interior_o)
-            AragogRunner.update_solver(dt, hf_row, interior_o, hf_all=hf_all)
+            AragogRunner.update_solver(
+                dt, hf_row, interior_o, hf_all=hf_all, atmosphere=config.atmos_clim.module
+            )
         # Refresh before reset() to evaluate new mesh pressures against
         # the updated table ceiling on impact steps.
         AragogRunner._refresh_entropy_eos(config, interior_o)
@@ -1044,12 +1174,14 @@ class AragogRunner:
             getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
         )
         if remelted:
-            solver._solution = state_solution(solver._S0, hf_row['Time'])
+            solver._solution = state_solution(solver._S0, hf_row['Time'], hf_row)
         try:
             solver.reset()
         finally:
             if remelted:
                 solver._solution = None
+        if config.interior_energetics.aragog.lid_mush_base:
+            hf_row['lid_struct_dP'], hf_row['lid_struct_dF'] = solver.lid_structure_change
         interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
@@ -1122,7 +1254,7 @@ class AragogRunner:
         solver = interior_o.aragog_solver
         previous = getattr(solver, '_solution', None)
         try:
-            solver._solution = state_solution(solver._S0, hf_row['Time'])
+            solver._solution = state_solution(solver._S0, hf_row['Time'], hf_row)
             AragogRunner._apply_structure_update(config, hf_row, interior_o, dt, hf_all=hf_all)
         finally:
             solver._solution = previous
@@ -1186,6 +1318,14 @@ class AragogRunner:
                 'Aragog sub-grid lid onset thickness lid_delta_on = %.6g m',
                 lid_kw['lid_delta_on'],
             )
+            lid_kw.update(_lid_supply_options(config))
+            floor = config.interior_energetics.kappah_floor
+            if lid_kw.get('lid_base_supply') and floor > _LID_SUPPLY_FLOOR_MAX:
+                log.warning(
+                    'kappah_floor = %.3g m2/s makes a late lid too thin with lid_base_supply; '
+                    'set interior_energetics.kappah_floor = 1e-6',
+                    floor,
+                )
 
         boundary_conditions = _BoundaryConditionsParameters(
             # 4 = prescribed heat flux (PROTEUS coupling mode, from hf_row['F_atm'])
@@ -2299,10 +2439,14 @@ class AragogRunner:
         interior_o: Interior_t,
         output_dir: str = None,
         hf_all: pd.DataFrame | None = None,
+        *,
+        atmosphere: str | None = None,
     ):
-        """Update solver for next coupling step (entropy formulation); ``hf_all`` gives the
-        slope of the lid cap and the open part: the secant of the last 2 rows, or a fallback
-        from earlier rows, cut at the grey slope."""
+        """Set the flux and its surface derivative for the next entropy step.
+
+        AGNI supplies a column derivative. The dummy atmosphere can use a positive
+        secant over at least 1 K after the first step of a restart.
+        """
         solver = interior_o.aragog_solver
         solver.parameters.solver.start_time = hf_row['Time']
         solver.parameters.solver.end_time = hf_row['Time'] + dt
@@ -2358,36 +2502,11 @@ class AragogRunner:
         # Update boundary conditions (F_atm from atmosphere module, per total area); the lid is
         # also checked against the solver, since a resume can turn it off
         bc = solver.parameters.boundary_conditions
-        live = getattr(bc, 'subgrid_lid', False) and lid_acts(hf_row)
         bc.outer_boundary_value = hf_row['F_atm']
         bc.surface_temperature = _surface_temperature_of_row(hf_row)
-        # in flux mode with the mush base the open part of a live lid follows its node in the
-        # step, as a total-area term at the in-step lid weight
-        open_part = (
-            live and bc.outer_boundary_condition == 4 and getattr(bc, 'lid_mush_base', False)
-        )
-        slope, T_other = lid_flux_secant(hf_all, hf_row)
-        fallback = 0
-        if open_part and slope == 0.0:
-            # an unusable secant would leave the held lid a pure flux cap
-            slope, rows_back, fallback = lid_fallback_slope(hf_all, hf_row)
-            T_other = None
-            log.info(
-                'Lid slope: last secant unusable, %s %.4g W m-2 K-1 (%d row%s back)',
-                'grey tangent' if fallback == LID_SLOPE_GUARD_GREY else 'secant',
-                slope,
-                rows_back,
-                '' if rows_back == 1 else 's',
-            )
-        fields, code = lid_open_fields(hf_row, slope, T_other) if open_part else ({}, 0)
-        for name in OPEN_PART_FIELDS:  # None without a live lid
-            setattr(bc, name, fields.get(name))
-        _set_lid_surface(bc, hf_row, fields.get('open_surface_slope', slope))  # one cut slope
-        # a cut fallback keeps its source in its own code; the grey tangent is the cut itself
-        if fallback == LID_SLOPE_GUARD_FALLBACK and code == LID_SLOPE_GUARD_SIZE:
-            hf_row['lid_slope_guard'] = LID_SLOPE_GUARD_FALLBACK_CUT
-        else:
-            hf_row['lid_slope_guard'] = fallback or code
+        if output_dir is not None:
+            interior_o._lid_restart_age = hf_row['Time']
+        _set_lid_response(bc, hf_row, interior_o, hf_all, atmosphere)
 
         # Update equilibrium temperature (tracks stellar luminosity evolution).
         # SPIDER receives fresh T_eqm at every call via -teqm (spider.py:748).
@@ -2556,8 +2675,7 @@ class AragogRunner:
         S0_entry, written = solver._S0.copy(), None
         snap = _call_start(solver, interior_o)
         try:
-            out = self._solve_with_retry(hf_row, interior_o, S0_entry)
-            out = self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap)
+            out, outside = self._solve_in_lid_range(hf_row, interior_o, S0_entry, snap)
 
             # The actual integration endpoint, not the requested end_time (dt_actual is
             # shorter when the solver exits early); a step aimed at an impact ends on it,
@@ -2575,6 +2693,12 @@ class AragogRunner:
                 surface_bc_mode=self._config.interior_energetics.surface_bc_mode,
                 t_end=sim_time,
             )
+
+            output['lid_range_heat'] = 0.0
+            if outside:
+                area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
+                seconds = (sim_time - hf_row['Time']) * secs_per_year
+                output['lid_range_heat'] = output['lid_F_diff'] * area * seconds
 
             core_bc = self._config.interior_energetics.aragog.core_bc
             if core_bc == 'core_module':
@@ -2601,7 +2725,7 @@ class AragogRunner:
         except Exception:
             # The row of this step is skipped or the run stops: the solver holds the state
             # the call started from, and a snapshot of the end state does not stay on disk.
-            solver._solution = state_solution(S0_entry, hf_row['Time'])
+            solver._solution = state_solution(S0_entry, hf_row['Time'], hf_row)
             if snap['progress'] is not None:  # a row that is not written books no stall entry
                 interior_o.aragog_step_progress = list(snap['progress'])
             if written is not None:
@@ -2613,8 +2737,46 @@ class AragogRunner:
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
         self._store_profiles(interior_o, out)
+        interior_o.lid_started_outside = outside
 
         return sim_time, output
+
+    def _solve_in_lid_range(self, hf_row, interior_o, S0_entry, snap):
+        """Solve the call within the temperature range of the lid surface around its column.
+
+        A surface that starts outside the range, for example after a jump, runs the shortest step
+        of the run without the range, so that the next atmosphere is solved at the new surface. A
+        second such start in a row is an error, which counts as a failed call.
+
+        Returns
+        -------
+        out : SolverOutput
+            Output of the solve, or of the short step.
+        outside : bool
+            True for a short step without the range.
+        """
+        from aragog.solver.entropy_solver import LidRangeError
+
+        try:
+            out = self._solve_with_retry(hf_row, interior_o, S0_entry)
+            return self._correct_lid_cap(hf_row, interior_o, S0_entry, out, snap), False
+        except LidRangeError as error:
+            if interior_o.lid_started_outside:
+                raise
+            reason = str(error)
+        params, dt = interior_o.aragog_solver.parameters, self._config.params.dt
+        shortest = dt.minimum + dt.minimum_rel * hf_row['Time']  # [yr]
+        _restore_call_start(interior_o.aragog_solver, snap, interior_o)
+        params.solver.end_time = min(snap['end_time'], hf_row['Time'] + shortest)
+        params.boundary_conditions.open_surface_range = None
+        log.warning(
+            'Lid step at %.9g yr runs %.4g yr without its temperature range: %s',
+            hf_row['Time'],
+            params.solver.end_time - hf_row['Time'],
+            reason,
+        )
+        given = snap['end_time'] - hf_row['Time']
+        return self._solve_with_retry(hf_row, interior_o, S0_entry, outside_dt=given), True
 
     def _correct_lid_cap(self, hf_row, interior_o, S0_entry, out, snap):
         """Solve the call once more with the secant slope where the cap acted at its end.
@@ -2640,11 +2802,17 @@ class AragogRunner:
         cap = getattr(bc, 'lid_surface_flux_cap', None)
         T_held = getattr(bc, 'surface_temperature', None) if cap is not None else None
         T_end = float(getattr(out, 'lid_T_surface', float('nan')))
-        if T_held is None or cap is None or not T_end > T_held + LID_CAP_DT_ACT:
+        if (
+            T_held is None
+            or cap is None
+            or hf_row.get('lid_slope_source') == LID_PREVIOUS
+            or not lid_response_absent(hf_row)
+            or not T_end - T_held >= LID_SLOPE_DT_MIN
+            or getattr(interior_o, '_lid_restart_age', np.nan) == hf_row.get('Time')
+        ):
             return out
         tangent = float(bc.lid_surface_flux_slope or 0.0)
         secant = lid_cap_secant(T_held, T_end, float(hf_row['F_atm']), float(flux_at(T_end)))
-        # an unusable secant keeps the first solve: a live lid never runs as a pure flux cap
         if secant == 0.0:
             log.info(
                 'Lid cap re-solve skipped: no usable secant from the held surface %.3f K to the '
@@ -2665,6 +2833,8 @@ class AragogRunner:
         bc.lid_surface_flux_slope = secant
         if code is not None:
             bc.open_surface_slope, hf_row['lid_slope_guard'] = secant, code
+            hf_row['lid_slope_source'] = LID_SECANT
+            hf_row['lid_slope_applied'] = secant
         out2 = self._solve_with_retry(hf_row, interior_o, S0_entry)
         wall = time.perf_counter() - t0
         interior_o.lid_cap_resolves = getattr(interior_o, 'lid_cap_resolves', 0) + 1
@@ -2684,7 +2854,9 @@ class AragogRunner:
         )
         return out2
 
-    def _solve_with_retry(self, hf_row, interior_o, S0_entry=None) -> SolverOutput:
+    def _solve_with_retry(
+        self, hf_row, interior_o, S0_entry=None, *, outside_dt: float | None = None
+    ) -> SolverOutput:
         """Run aragog_solver.solve() with a failure-mode-branched retry ladder.
 
         On CVODE failure the recovery lever depends on the failure mode.
@@ -2710,6 +2882,9 @@ class AragogRunner:
         S0_entry : np.ndarray, optional
             State vector of the solver at the start of the call; the solver's
             ``_S0`` when not given.
+        outside_dt : float, optional
+            Requested interval [yr] before a start outside the lid range shortens the solve.
+            The stall check counts this call as a range step over that interval.
 
         Returns
         -------
@@ -2935,10 +3110,20 @@ class AragogRunner:
                                 float(out.dt_actual),
                                 attempted_dt,
                             )
-                        # Score progress against dt_requested rather than the halved
-                        # retry interval to prevent false progress during stalls.
+                        surface = None
+                        solution = getattr(solver, '_solution', None)
+                        if outside_dt is not None or getattr(
+                            solution, 'lid_surface_stop', False
+                        ):
+                            surface = float(
+                                solver.parameters.boundary_conditions.surface_temperature
+                            )
                         self._track_step_progress(
-                            interior_o, float(out.dt_actual), dt_requested, hf_row
+                            interior_o,
+                            float(out.dt_actual),
+                            dt_requested if outside_dt is None else outside_dt,
+                            hf_row,
+                            surface,
                         )
                         if attempt > 1:
                             log.info(
@@ -3094,7 +3279,9 @@ class AragogRunner:
 
         return out
 
-    def _track_step_progress(self, interior_o, dt_actual, dt_attempted, hf_row) -> None:
+    def _track_step_progress(
+        self, interior_o, dt_actual, dt_attempted, hf_row, lid_surface=None
+    ) -> None:
         """Refuse to keep taking steps that leave the run where it started.
 
         A step the terminal event cuts short is a valid solve, and one of them
@@ -3104,14 +3291,10 @@ class AragogRunner:
         still reports success, so nothing marks it as a failure, and the
         endpoint is a night of wall time spent a few years into the evolution.
 
-        Judged as the ground covered over the last
-        :data:`_STEP_PROGRESS_WINDOW` steps rather than step by step, and over
-        a run of steps rather than consecutive ones. A run can alternate
-        between stopping at the front and stepping normally and still be going
-        nowhere, so counting only unbroken runs of short steps would let
-        exactly that pattern through. Full steps enter the window on the same
-        terms, which is what lets a stiff patch the interior works through
-        leave nothing behind.
+        The short window sums the years advanced and requested over the last
+        :data:`_STEP_PROGRESS_WINDOW` ordinary steps in the history. Steps that start
+        outside the surface temperature range or end at its limits count only in
+        the mean over all :data:`_STEP_PROGRESS_LONG_WINDOW` steps.
 
         The wrapper absorbs an ordinary solver failure by keeping the previous
         interior state for that step, on the expectation that the run steps
@@ -3127,48 +3310,63 @@ class AragogRunner:
         dt_actual : float
             Interval the step advanced [yr].
         dt_attempted : float
-            Interval the coupling asked this step to cover [yr], before any
-            shortening the retry ladder applied.
+            Requested interval [yr] before a start outside the temperature range
+            or a retry shortens the step.
         hf_row : dict
             Current helpfile row, read for the time to report.
+        lid_surface : float, optional
+            Surface temperature [K] from the atmosphere call before a step that
+            starts outside the temperature range or ends at its limits.
 
         Raises
         ------
         InteriorStalledError
-            When the window is full and the interior covered less than
-            :data:`_STEP_PROGRESS_MIN_SHARE` of the time it was given.
+            When a window is full and its steps covered less than
+            :data:`_STEP_PROGRESS_MIN_SHARE` of their time (:func:`_stalled_steps`).
         """
         window = getattr(interior_o, 'aragog_step_progress', None)
         if window is None:
             window = []
             interior_o.aragog_step_progress = window
-        window.append((float(dt_actual), float(dt_attempted)))
-        del window[:-_STEP_PROGRESS_WINDOW]
+        at_range = () if lid_surface is None else (float(lid_surface),)
+        window.append((float(dt_actual), float(dt_attempted), *at_range))
+        del window[:-_STEP_PROGRESS_LONG_WINDOW]
 
         share = dt_actual / dt_attempted if dt_attempted > 0.0 else 0.0
-        if share < _STEP_PROGRESS_MIN_SHARE:
+        if share < _STEP_PROGRESS_MIN_SHARE and not at_range:
             log.warning(
                 '    that is %.2f%% of the interval this step asked for',
                 100.0 * share,
             )
 
-        if len(window) < _STEP_PROGRESS_WINDOW:
-            return
-        advanced = sum(step for step, _ in window)
-        requested = sum(asked for _, asked in window)
-        covered = advanced / requested if requested > 0.0 else 0.0
-        if covered >= _STEP_PROGRESS_MIN_SHARE:
+        steps = _stalled_steps(window)
+        if not steps:
             return
 
         # Cleared so a resumed run starts its own window rather than
         # inheriting a verdict it cannot check.
         interior_o.aragog_step_progress = []
+        advanced, requested, mean = _covered(steps)
+        percent = 100.0 * advanced / requested if requested else 0.0
+        surfaces = [entry[2] for entry in steps if len(entry) == 3]
+        selection = (
+            ' that neither started outside the surface temperature range nor ended at a limit'
+            if len(steps) == _STEP_PROGRESS_WINDOW
+            else ''
+        )
         raise InteriorStalledError(
-            f'Over its last {_STEP_PROGRESS_WINDOW} steps the interior advanced '
+            f'Over its last {len(steps)} steps{selection} the interior advanced '
             f'{advanced:.3e} yr of the {requested:.3e} yr those steps were given '
-            f'({100.0 * covered:.3f}%), reaching t={hf_row.get("Time", 0.0):.3e} yr. '
-            'The run is not crossing the phase change, it is stopping at it. '
-            + self._stall_remedy()
+            f'({percent:.3f}%, on average {100.0 * mean:.3f}% of a step), '
+            f'reaching t={hf_row.get("Time", 0.0):.3e} yr. '
+            + (
+                f'{len(surfaces)} of them started outside or ended at a limit of the '
+                f'surface temperature range. Atmosphere surface temperatures were between '
+                f'{min(surfaces):.1f} and {max(surfaces):.1f} K for these steps.'
+                if 2 * len(surfaces) > len(steps)
+                else 'The run is not crossing the phase change, it is stopping at it. '
+                + self._stall_remedy()
+            )
         )
 
     def _stall_remedy(self) -> str:
@@ -3197,6 +3395,7 @@ class AragogRunner:
         surface_d: float = 0.0,
         surface_bc_mode: str = 'flux',
         t_end: float | None = None,
+        follows: bool = False,
     ) -> dict:
         """Build the PROTEUS helpfile dict from SolverOutput.
 
@@ -3211,14 +3410,12 @@ class AragogRunner:
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
-            Interior surface boundary condition. In ``'flux'`` mode Aragog
-            is driven by ``F_atm``, so its integrated surface flux equals
-            ``F_atm``. In ``'grey_body'`` mode Aragog computes its own
-            surface flux, so ``F_int`` is taken from the surface heat-flux
-            node instead.
+            See :func:`_surface_flux_of_step` for ``F_int`` [W/m²].
+            Only flux mode can give a non-zero ``lid_F_diff``.
         t_end : float, optional
-            End of the step [yr] for the mean surface flux through a lid.
-            Omit for a state without a step.
+            End of the step [yr]. Omit for a state without a step.
+        follows : bool, optional
+            True only for a flux that follows the melt temperature without a lid.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3231,7 +3428,10 @@ class AragogRunner:
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
         F_radio = out.Q_radio_total / area_surf
         F_tidal = out.Q_tidal_total / area_surf
-        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
+        F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end, follows)
+        lid_can_act = surface_bc_mode == 'flux' and not follows
+        # a lid that is handed over to the mesh has no surface of its own
+        live = lid_can_act and _lid_out(out, 'lid_delta') > 0.0
 
         return {
             'M_mantle': out.M_mantle,
@@ -3244,18 +3444,21 @@ class AragogRunner:
             'lid_T_surface': _lid_out(out, 'lid_T_surface'),
             'lid_T_base': _lid_out(out, 'lid_T_base'),
             'lid_T_node': float(out.T_basic[-1]),
-            'lid_weight_max': _lid_out(out, 'lid_weight_max'),
-            # the lid booking exists only in flux mode; grey_body books the surface node
-            'lid_F_diff': F_int - hf_row['F_atm'] if surface_bc_mode == 'flux' else 0.0,
+            # NaN without an energy replay of the step
+            'lid_weight_max': float(np.nan_to_num(_lid_out(out, 'lid_weight_max'))),
+            'lid_remnant_time': _lid_out(out, 'lid_remnant_time'),
+            'lid_remnant_heat': _lid_out(out, 'lid_remnant_heat'),
+            'lid_lost': _lid_out(out, 'lid_lost'),
+            'lid_lost_heat': _lid_out(out, 'lid_lost_heat'),
+            'lid_stop_with_melt': _lid_out(out, 'lid_stop_with_melt'),
+            'lid_F_diff': F_int - hf_row['F_atm'] if lid_can_act else 0.0,
+            'lid_F_predicted': _lid_prediction(hf_row, out.lid_T_surface) if live else 0.0,
+            'lid_slope_source': hf_row.get('lid_slope_source', 0) if live else 0,
+            'lid_slope_applied': hf_row.get('lid_slope_applied', 0.0) if live else 0.0,
+            'lid_slope_guard': hf_row.get('lid_slope_guard', 0) if live else 0,
             'Phi_global': out.Phi_global,
             'RF_depth': out.RF_depth,
-            # In flux mode Aragog is driven by F_atm, so its integrated
-            # surface flux equals F_atm. In grey_body mode Aragog computes
-            # its own surface flux from emissivity*sigma*(T_surf^4 - T_eqm^4);
-            # report the surface basic-node heat flux it actually integrated
-            # so this column reflects the interior solver rather than the
-            # atmosphere. out.heat_flux is positive-outward (W/m^2), the same
-            # sign convention as F_atm.
+            # The interior and atmosphere both count outward flux as positive [W/m²].
             'F_int': F_int,
             'M_mantle_liquid': out.M_mantle_liquid,
             'M_mantle_solid': out.M_mantle_solid,
@@ -3486,13 +3689,20 @@ def discard_snapshot(output_dir: str, time: float) -> bool:
     return True
 
 
-def state_solution(state: np.ndarray, time: float) -> OptimizeResult:
+def state_solution(state: np.ndarray, time: float, row: dict | None = None) -> OptimizeResult:
     """A one-column Aragog solution that holds a solver state vector at ``time`` [yr].
 
     Aragog reads its solution by attribute and by ``.get``, as on an OptimizeResult.
-    ``y`` shares its memory with a float64 ``state``.
+    ``y`` shares its memory with a float64 ``state``. ``row`` is the helpfile row of the state:
+    its ``lid_weight`` [1] is the lid cover, and a cold remnant goes on from its
+    ``lid_remnant_heat`` [J m-2]. Aragog takes a live lid without a cover as closed.
     """
+    row = row or {}
+    known = {'lid_remnant_heat': float(row.get('lid_remnant_heat', 0.0))}
+    if 'lid_weight' in row:
+        known['lid_cover'] = float(row['lid_weight'])
     return OptimizeResult(
+        **known,
         y=np.asarray(state, dtype=float).reshape(-1, 1),
         t=np.array([float(time)]),
         status=0,
@@ -3710,13 +3920,29 @@ def lid_snapshot_fields(out) -> list[tuple[str, float, str]]:
     return fields
 
 
-def restore_lid_start(solver, output_dir: str, time: float) -> None:
+def _snapshot_top_cell(output_dir: str, time: float) -> tuple[float, float] | None:
+    """Density [kg/m3] and surface area [m2] of the top cell of the snapshot at ``time``, or None
+    where it holds no cell masses or radii."""
+    fpath = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
+    with nc.Dataset(fpath) as ds:
+        if 'mass_s' not in ds.variables or 'radius_b' not in ds.variables:
+            return None
+        mass, r = float(ds['mass_s'][-1]), np.asarray(ds['radius_b'][-2:], dtype=float) * 1e3
+    volume = 4.0 / 3.0 * np.pi * (r[1] ** 3 - r[0] ** 3)
+    return mass / volume, 4.0 * np.pi * r[1] ** 2
+
+
+def restore_lid_start(
+    solver, output_dir: str, time: float, *, cover: float | None = None, remnant: float = 0.0
+) -> bool:
     """Hand the sub-grid lid of the snapshot at ``time`` to the solver on resume.
 
     A solver with the lid off takes nothing. A snapshot without a finite lid
     thickness and energy starts the phantom lid at ``lid_delta_lo`` and says
     so at WARNING. Call it before ``set_initial_entropy``, which builds the
-    lid start of a new solver from the set lid.
+    lid start of a new solver from the set lid. On another structure than that
+    of the snapshot the lid keeps its total mass and heat, as in an update
+    inside a run.
 
     Parameters
     ----------
@@ -3726,16 +3952,31 @@ def restore_lid_start(solver, output_dir: str, time: float) -> None:
         Run output directory.
     time : float
         Time of the snapshot [yr].
+    cover : float or None
+        Final lid area fraction [0, 1] from the matching row. This selects the
+        stable surface of a live lid when the balance has two stable roots.
+        Without it a live lid is closed.
+    remnant : float
+        ``lid_remnant_heat`` [J m-2] of the matching row. A cold remnant in the snapshot goes on
+        from it; with 0 it counts as a lid that is lost now.
+
+    Returns
+    -------
+    bool
+        True if the snapshot lacks a usable lid state and the solver must check the
+        new lid after it restores the entropy.
 
     Raises
     ------
     ValueError
         For a stored lid that ``set_initial_lid`` refuses: a thickness at or
         below 0 other than the handed-over ``(0, 0)``, a negative hand-over
-        time, or a hand-over time with a live lid.
+        time, a hand-over time with a live lid, an invalid area fraction or a
+        remnant heat that is not finite and >= 0; and for a mass of the top cell
+        that is not finite and above 0.
     """
     if not getattr(solver, '_n_lid', 0):
-        return
+        return False
     delta, status_d = _snapshot_scalar(output_dir, time, 'lid_delta_state')
     E_lid, status_e = _snapshot_scalar(output_dir, time, 'lid_E_state')
     if delta is None or E_lid is None:
@@ -3745,14 +3986,25 @@ def restore_lid_start(solver, output_dir: str, time: float) -> None:
             status_d,
             status_e,
         )
-        return
+        return True
+    cell = _snapshot_top_cell(output_dir, time)
+    if cell is None:
+        log.warning('The snapshot holds no mass of the top cell; the lid keeps its thickness.')
     t_ho, _ = _snapshot_scalar(output_dir, time, 'lid_handover_time_state')
     try:
-        solver.set_initial_lid(delta, E_lid, float('nan') if t_ho is None else t_ho)
+        solver.set_initial_lid(
+            delta,
+            E_lid,
+            float('nan') if t_ho is None else t_ho,
+            cover=cover,
+            cell=cell,
+            remnant=remnant,
+        )
     except ValueError as e:
         raise ValueError(
             f'Resume: the lid of the snapshot at t = {time} yr is refused: {e}'
         ) from e
+    return False
 
 
 def get_all_output_times(output_dir: str):

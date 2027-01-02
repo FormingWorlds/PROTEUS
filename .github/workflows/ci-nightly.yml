@@ -295,6 +295,7 @@ jobs:
             files: >-
               tests/integration/test_slow_aragog_calliope.py
               tests/integration/test_slow_aragog_atmodeller.py
+              tests/integration/test_slow_aragog_lid_supply.py
               tests/integration/test_slow_aragog_separation_buoyancy.py
               tests/outgas/test_slow_calliope_search.py
               tests/outgas/test_atmodeller_validation.py
@@ -314,8 +315,8 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
-          # macOS runs the files of the 3 Linux shards above in 1 shard (5 concurrent runner slots), without the oxygen ledger, fO2 start and radiogenic power tests:
-          # no platform branch touches what these check (impactor oxygen, the outgassing modules, the decay data and the cell masses).
+          # macOS runs the files of the 3 Linux shards above in 1 shard (5 concurrent runner slots), without the oxygen ledger, fO2 start, radiogenic power and lid supply tests:
+          # no platform branch touches what these check (impactor oxygen, the outgassing modules, the decay data, the cell masses and the base law of the lid).
           - shard: aragog
             tier: critical
             os: macos-latest
@@ -358,7 +359,7 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # The Linux tests cover AGNI with Aragog, the skin flux balance,
+          # The Linux tests cover AGNI with Aragog, the skin flux balance, the lid slope,
           # coupled runs, a resume and the effect of band count at 9 atmospheric states.
           - shard: agni
             tier: extended
@@ -368,6 +369,7 @@ jobs:
               tests/integration/test_slow_agni_skin_balance.py
               tests/integration/test_slow_agni_band_count.py
               tests/integration/test_slow_agni_resume.py
+              tests/atmos_clim/test_slow_lid_column.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,

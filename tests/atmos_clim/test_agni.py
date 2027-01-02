@@ -3431,10 +3431,10 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     uncaught Julia-side exception (e.g. InexactError on a NaN flux); that
     must not escape and kill the whole coupling loop.
 
-    Discrimination guard: only three attempts (1-3) actually call
-    `solve_energy_b` -- the fourth iteration hits the "maximum attempts"
-    branch and breaks before calling it again, so a regression that kept
-    calling it forever would show up as a fourth captured attempt.
+    Discrimination guard: only 4 attempts call `solve_energy_b`. The fifth
+    iteration hits the "maximum attempts" branch and breaks before calling
+    it again, so a ladder without an end would show up as a fifth captured
+    attempt.
     """
     attempts = []
 
@@ -3457,7 +3457,7 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
 
     assert result_atmos is atmos
     assert success is False
-    assert len(attempts) == 3
+    assert len(attempts) == 4
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
 
 
@@ -3490,18 +3490,18 @@ def _clocked_solver(step_seconds, converging_attempt, calls):
     'loops_total, configured, max_steps',
     [(0, 437, 200), (1, 70, 200), (2, 437, 200), (3, 437, 437), (5, 70, 70)],
 )
-@pytest.mark.parametrize('converging_attempt', [1, 3, None])
+@pytest.mark.parametrize('converging_attempt', [1, 3, 4, None])
 def test_solve_energy_result_does_not_depend_on_the_clock(
     monkeypatch, converging_attempt, loops_total, configured, max_steps
 ):
     """A solve ends on the same step for the same reason on a clock that stands still, on one
     that jumps past every finite limit, and on a slow machine with 31 s per step. An attempt
     that does not converge ends on the step limit, 200 steps in the first 3 loops and the
-    configured number after them, and the next one starts, up to 3. No attempt gets a time
+    configured number after them, and the next one starts, up to 4. No attempt gets a time
     limit."""
     config = _make_solve_energy_config()
     config.atmos_clim.agni.max_steps = configured
-    expected = [('steps', max_steps + 1, np.inf)] * 3
+    expected = [('steps', max_steps + 1, np.inf)] * 4
     if converging_attempt:
         expected[converging_attempt - 1 :] = [('converged', 60, np.inf)]
     clocks = {
@@ -3530,7 +3530,7 @@ def test_solve_energy_result_does_not_depend_on_the_clock(
 @pytest.mark.parametrize('broyden', [True, False])
 def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyden):
     """`atmos_clim.agni.broyden` reaches the first `solve_energy_b` call,
-    and the two retries run without it.
+    and the 3 retries run without it.
 
     Contract clause: with `broyden=True` AGNI skips its `perturb_all` branch,
     so the retries, which set `perturb_all=True` for a finite-difference
@@ -3538,7 +3538,7 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
 
     Discrimination: parametrised over both values, so a call that ignored
     the config fails the True case, and one that kept the config value on
-    the retries fails at attempts 2 and 3.
+    the retries fails at attempts 2 to 4.
     """
     attempts = []
 
@@ -3559,7 +3559,7 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
     _, success = agni_mod._solve_energy(_make_run_agni_atmos(), 5, {'output': '/tmp'}, config)
 
     assert success is False
-    assert len(attempts) == 3
+    assert len(attempts) == 4
     assert attempts[0]['broyden'] is broyden
     assert attempts[0]['ls_method'] == 3
     assert attempts[0]['perturb_all'] is False
@@ -3567,6 +3567,55 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         assert retry['broyden'] is False
         assert retry['perturb_all'] is True
         assert retry['ls_method'] == 1
+
+
+@pytest.mark.parametrize('loops_total', [0, 1, 5])
+@pytest.mark.parametrize('converging_attempt', [1, 2, 3, 4, None])
+def test_a_fourth_attempt_leaves_the_first_three_as_they_are(
+    monkeypatch, converging_attempt, loops_total
+):
+    """Attempts 1 to 3 hand AGNI the settings written here and leave the difference width and the
+    plateau step to it, so a column that one of them solves keeps every digit. Only a column that
+    all 3 leave unsolved gets a fourth, with the settings of the second, a relative width of 1e-6
+    and no plateau step."""
+    attempts = []
+
+    def _solve(_atmos, **kwargs):
+        attempts.append(kwargs)
+        return len(attempts) == converging_attempt
+
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_solve))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    monkeypatch.setattr(agni_mod, '_validate_agni_state', lambda _atmos: (True, ''))
+    config = _make_solve_energy_config()
+    agni = config.atmos_clim.agni
+    agni.dx_max, agni.dx_max_ini, agni.max_steps = 35.0, 300.0, 70
+    agni.broyden, agni.ls_default, agni.perturb_all = True, 3, False
+    _, success = agni_mod._solve_energy(
+        _make_run_agni_atmos(), loops_total, {'output': '/tmp'}, config
+    )
+
+    early, first = loops_total < 3, loops_total == 0
+    dx_max, grow = (300.0, 1.1) if early else (35.0, 0.7)
+    tuned = 'ls_method broyden perturb_all dx_max ls_increase easy_start grey_start max_steps'
+    steps = 200 if early else 70
+    ladder = [
+        (3, True, False, dx_max, grow, first, False, steps),
+        (1, False, True, 2 * dx_max, 1.1, first, first, steps),
+        (1, False, True, 2 * dx_max, 1.1, True, False, steps),
+        (1, False, True, 2 * dx_max, 1.1, first, first, steps),
+    ]
+    expected = [dict(zip(tuned.split(), values)) for values in ladder]
+    expected[3].update(fd_rel=1e-6, detect_plateau=False)
+    names = {*tuned.split(), 'fd_rel', 'fd_abs', 'detect_plateau', 'plateau_n', 'plateau_s'}
+    got = [{k: v for k, v in a.items() if k in names} for a in attempts]
+    assert got == expected[: converging_attempt or 4]
+    others = [{k: v for k, v in a.items() if k not in names} for a in attempts]
+    assert others == others[:1] * len(attempts)
+    assert success is (converging_attempt is not None)
 
 
 # ---------------------------------------------------------------------------

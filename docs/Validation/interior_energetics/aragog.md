@@ -2,14 +2,12 @@
 
 ## What this page checks
 
-This page checks 2 results of the Aragog interior solver: the heat flux out of the core and the radiogenic power of the mantle.
-If the core loses too little heat, or the radiogenic power is wrong, the planet cools at the wrong rate.
-
-The first 4 cases check whether heat leaves a hot core under a convecting mantle, on meshes of different resolutions.
-The mixing length (`interior_energetics.mixing_length`) sets this flux: it is how far mantle rock moves before it mixes with its surroundings.
-The [last case](#the-radiogenic-power-is-that-of-the-silicate-earth) compares the power from radioactive decay with a published budget of the Earth and with a hand calculation.
-Each case compares the code with a physical requirement, a reference run or published values.
-The test details give the tolerance and the command to repeat the check.
+Aragog calculates how much heat leaves the core, how much radioactive decay supplies and how much heat escapes through the crust.
+An error in any of these fluxes changes the time the planet takes to cool.
+The first 4 cases check the heat flux out of the core on meshes of different resolutions.
+The [radiogenic power](#the-radiogenic-power-is-that-of-the-silicate-earth) case compares the calculation with a published budget for Earth.
+The [crust case](#a-crust-that-grows-past-the-top-cell-in-a-coupled-run) checks the surface heat flux as the crust grows past the top cell.
+Each case gives the reference, the tolerance and the command to repeat the test.
 
 ### Which settings apply
 
@@ -293,6 +291,40 @@ The test cannot find an error in a number that both papers share. It compares th
     - Test id: `tests/integration/test_slow_radiogenic_power.py::test_the_radiogenic_power_is_that_of_the_silicate_earth`
     - Command: `pytest tests/integration/test_slow_radiogenic_power.py --validation-plots`
     - Related checks: `F_radio` times $4\pi R^2$, with $R$ the radius of the top of the Aragog mesh in m, gives `Q_radio_W`, also after a restart, to a relative $10^{-9}$ (`tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power`). The heat per kilogram follows the decay law to a relative $10^{-12}$ (`test_solver_samples_radiogenic_heating_at_the_step_end` in the same file).
+
+## A crust that grows past the top cell in a coupled run
+
+**Why this check exists.** Aragog carries a thin crust as a sub-grid lid in the top mesh cell. With `lid_mush_base` the lid stays there, and the solid cells below it carry the rest of a thicker crust. The heat loss of the planet must not jump when the freezing front leaves the top cell. A lid that is handed over to the mesh at that time gives such a jump.
+
+**What it tests.** A coupled run of a planet of 0.1 Earth masses with a core of 60 % of its mass. The mantle starts almost solid (entropy 2500 J kg$^{-1}$ K$^{-1}$), and the top mantle cell is 100 m thick, so the crust passes the top cell within a few hundred years. The atmosphere is grey (module `dummy` with `gamma = 0.54`). The surface then loses about 4900 W m$^{-2}$ at the solidus, which a new lid can take up. The rows at lid formation are not stored in the repository. The run goes from its start to 4000 years.
+
+The test reads the stored rows from about 250 years onwards. It runs no solver. Over all these rows the test checks that the lid keeps weight 1, never thins by more than 0.001 m in a step and ends at 0.8 of the top cell.
+
+The lid fills 0.7 of the top cell at 588 years and reaches its growth stop of 80 m at 627 years. From 588 years on, both the mean flux of the step, `F_int`, and the flux at its end, `F_atm`, must fall in every step by less than 10 %. In all 132 consecutive pairs of stored rows for the lid that stays, `F_int` equals `F_atm` of the preceding row. The two checks therefore sample the same series one step apart.
+
+The supply law is off (`lid_base_supply = false`). Since the lid starts 91 of the 94 tested steps at the 80 m growth stop, the test mainly covers the crust that continues into the mesh below it.
+
+**How we know the right answer.** The mantle of this planet is almost solid, so little heat reaches the crust from melt. A crust that thickens by conduction under these conditions loses less heat with time, and the flux of a step lies below that of the step before. In a planet with more melt the flux can rise again after the growth stop. The limit of 10 % allows for the length of a step, which is up to 2.2 % of the time in the tested rows, and for the change of the conduction path when the front enters a new cell. The run takes steps of at most 1 year plus 2 % of the time, short enough to meet this limit. With 2 years plus 3 % the flux falls by 11.6 % in 1 step. The rows for this longer step are not stored in the repository.
+
+The mean flux falls in each of the 94 steps, by at most 8.0 %, in the step to 744 years. The flux at the end of a step falls by 0.8 to 8.0 %. The smallest fall occurs in the last step, which the end time cuts to 24.8 years. Without that step the smallest fall is 1.2 %. The same run with a lid that is handed over to the mesh at 0.7 of the cell goes from 12.3 to 1,876 W m$^{-2}$ at 599 years, a factor of 153.
+
+**Why it matters.** The heat loss sets how fast the planet cools. When the lid is handed over, the cold surface of the crust is lost, the hot rock below it faces the atmosphere, and the flux rises by more than a factor of 100 in 1 step. Nothing in the planet causes this jump.
+
+![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled.svg#only-light){ width="80%" }
+![Interior heat flux against time for a lid that stays and a lid that is handed over to the mesh, and the change of the flux per step for the lid that stays](../../assets/validation/interior_energetics_lid_crust_coupled_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis is time in years on a log scale. The top panel shows the interior heat flux. The dotted line is the run whose lid is handed over: it follows the solid line and then leaves the panel range of a cooling crust in 1 step. The bottom panel shows the change of the flux in each step from 0.7 of the top cell on. A pass is a line that stays inside the grey band, between -10 % and 0.
+
+**Known limit.** The planet is small and its mantle holds almost no melt, so that the crust passes the top cell in a run of a few hours. In a larger planet with a top cell of tens of kilometres the crust needs far longer. With a transparent atmosphere (`gamma = 0`) this start loses 76,000 W m$^{-2}$. The run then stops in its first steps, because this loss is above [the limit for a new lid](../../Reference/lid_coupling.md#other-lids-without-a-heat-profile). The rows for this atmosphere are not stored in the repository.
+
+Over the stored rows, the largest absolute energy residual for the lid that stays is 1.9 $\times 10^{-4}$ of the heat that the mantle has lost since the start. The limit of $2 \times 10^{-4}$ is the peak for this case ($1.93 \times 10^{-4}$) rounded to one significant figure. It leaves about 3 % of the limit as a margin and gives no independent estimate of the flux error. The run in which the lid is handed over has 2.1 $\times 10^{-4}$ and is exempt from this check.
+
+??? info "Test details"
+    - Reference: the sign of the change of the flux of a crust that thickens by conduction over an almost solid mantle; the run with a lid that is handed over shows what the test refuses.
+    - Tolerance: for the lid that stays, `F_int` and `F_atm` must each fall by more than 0 % and less than 10 % per step from 588 years onwards. Over all stored rows for this lid, the absolute energy residual must be below $2 \times 10^{-4}$ of the heat that the mantle has lost since the start.
+    - Data: `tests/data/lid_crust/coupled_rows.json`; its `provenance` entry gives the code versions and the configuration of both runs. The run with the lid that is handed over comes from a version of Aragog that hands it over, with the PROTEUS version that fits it. Its `orbit.s0_factor` is set so that the surface absorbs the same starlight as in the other run.
+    - Test id: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_flux_of_a_coupled_run_falls_smoothly_past_the_top_cell`; the test that checks selected phrases against the stored rows: `tests/interior_energetics/test_lid_crust_coupled.py::test_the_page_states_the_numbers_of_the_stored_crust_rows`
+    - Command: `pytest tests/interior_energetics/test_lid_crust_coupled.py` (add `--validation-plots` to write the plot pair)
 
 [^cite-abe1997]: Y. Abe, *[Thermal and chemical evolution of the terrestrial magma ocean](https://doi.org/10.1016/S0031-9201(96)03229-3)*, Physics of the Earth and Planetary Interiors, 100, 27-39, 1997. [SciX](https://scixplorer.org/abs/1997PEPI..100...27A/abstract).
 [^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

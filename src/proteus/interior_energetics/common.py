@@ -1214,10 +1214,12 @@ class Interior_t:
         self.zalmoxis_fail_count = 0
         self.spider_fail_count = 0
         self.aragog_fail_count = 0
+        # The last Aragog call began outside the temperature range of its lid surface.
+        self.lid_started_outside = False
 
-        # Rolling record of interior step progress as (advanced, requested)
-        # pairs in years, tracking phase-change stalls across valid solves.
-        self.aragog_step_progress: list[tuple[float, float]] = []
+        # Each step records (advanced, requested) in years. A step that started outside the
+        # range or ended at a limit also records the atmosphere surface temperature [K].
+        self.aragog_step_progress: list[tuple[float, ...]] = []
 
         # True from a failed Zalmoxis re-solve (previous structure kept) to the next success;
         # it arms the recovery (update_stale_ceiling) and is saved for a resume.

@@ -113,8 +113,12 @@ _SPIDER_MAX_CONSECUTIVE_FAILS = 3
 # each successful Aragog call.
 _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 
-# Per-call energy columns that a skipped Aragog step sets to 0.
-_ARAGOG_CALL_ENERGY_KEYS = (
+# Aragog errors that stop a run at once, with the accepted rows saved: too many solver steps in
+# a call, a lost lid with too much cold heat, and a cold lid that opens only in part.
+_ARAGOG_STOPS = ('AragogStepBoundError', 'LostLidError', 'PartialLidError')
+
+# Per-call energy, lid and clip columns that a skipped Aragog step sets to 0.
+_ARAGOG_CALL_KEYS = (
     'step_dE_F_int_J',
     'step_dE_F_cmb_J',
     'step_dE_Q_radio_J',
@@ -126,6 +130,18 @@ _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_state_heat_J',
     'step_dE_core_J',
     'step_dE_struct_core_J',
+    'lid_remnant_time',
+    'lid_lost',
+    'lid_lost_heat',
+    'lid_stop_with_melt',
+    'lid_weight_max',
+    'lid_F_diff',
+    'lid_F_predicted',
+    'lid_range_heat',
+    'lid_slope_applied',
+    'lid_slope_guard',
+    'lid_slope_source',
+    'T_magma_clipped',
 )
 
 # Physical band for retained impact kinetic energy in giant-impact re-melts.
@@ -2134,8 +2150,58 @@ def _partial_remelt_profile(solver, S_end: np.ndarray, S_molten: np.ndarray, f: 
     return remelt_entropy(S_end, S_molten, w)
 
 
+def _record_stop(dirs: dict, hf_all, reason: str, save_history: bool) -> None:
+    """Write status 21 with ``reason`` and, with ``save_history``, the accepted rows ``hf_all``."""
+    from proteus.utils.coupler import WriteHelpfileToCSV
+
+    UpdateStatusfile(dirs, 21, reason=reason)
+    if save_history and hf_all is not None and not hf_all.empty:
+        WriteHelpfileToCSV(dirs['output'], hf_all)
+
+
+def _magma_reference(previous: pd.Series, current: dict) -> float:
+    """Return the reference magma temperature [K] for the rise limit.
+
+    Parameters
+    ----------
+    previous : pandas.Series
+        Last accepted temperatures [K] and lid cover fraction.
+    current : dict
+        Interior result with the new lid cover fraction.
+
+    Returns
+    -------
+    float
+        The higher of the stored magma temperature and the temperature
+        the same rock would expose at the new cover. Use the stored
+        value if the previous lid or a required field is absent.
+
+    Notes
+    -----
+    Aragog's EntropySolver.get_state blends the lid base and the exposed
+    rock by area. The exposed rock has the higher of the top node and the
+    lid base temperature. At zero cover the top node is enough, because the
+    stored magma temperature under a lid is never below the lid base.
+    """
+    T_magma = float(previous['T_magma'])
+    T_node = previous.get('lid_T_node', 0.0)
+    if not (0 < previous.get('lid_weight', 0.0) <= 1 and 0 < T_node < np.inf):
+        return T_magma
+    w_new = current.get('lid_weight', np.nan)
+    if w_new == 0:
+        return max(T_magma, T_node)
+    T_base = previous.get('lid_T_base', 0.0)
+    if not (0 < w_new <= 1 and 0 < T_base < np.inf):
+        return T_magma
+    return max(T_magma, w_new * T_base + (1 - w_new) * max(T_node, T_base))
+
+
 def guard_t_magma_clip(
-    dirs: dict, hf_row: dict, prev_weight: float, clipped_from: float
+    dirs: dict,
+    hf_all: pd.DataFrame | None,
+    hf_row: dict,
+    clipped_from: float,
+    save_history: bool = True,
 ) -> None:
     """Stop a run whose step clipped a rise of ``T_magma`` while a lid acted, else flag the row.
 
@@ -2143,13 +2209,15 @@ def guard_t_magma_clip(
     ----------
     dirs : dict
         Run directories; the stop writes status 21.
+    hf_all : pandas.DataFrame or None
+        Rows of the steps before; the last one is the start of the step.
     hf_row : dict
         Current helpfile row, with ``Time`` and, from the interior, ``lid_weight`` and
         ``lid_weight_max``; ``T_magma_clipped`` is set to 1 on it.
-    prev_weight : float
-        Lid weight of the row before, the start of the step.
     clipped_from : float
         ``T_magma`` [K] of the step before the clip.
+    save_history : bool
+        Save ``hf_all`` at the stop.
 
     Raises
     ------
@@ -2163,15 +2231,108 @@ def guard_t_magma_clip(
     failed solve, fewer than 2 stored points, or no entropy table), Aragog gives NaN and the row
     stores 0, so the guard sees only the weights at the start and the end of the step.
     """
-    weights = (prev_weight, hf_row.get('lid_weight', 0.0), hf_row.get('lid_weight_max', 0.0))
+    before = {} if hf_all is None or hf_all.empty else hf_all.iloc[-1]
+    weights = (
+        before.get('lid_weight', 0.0),
+        hf_row.get('lid_weight', 0.0),
+        hf_row.get('lid_weight_max', 0.0),
+    )
     w = max(float(np.nan_to_num(float(x))) for x in weights)
     if w > 0.0:
-        UpdateStatusfile(dirs, 21)
-        raise RuntimeError(
+        reason = (
             f'T_magma clip from {float(clipped_from):.2f} K at t = {float(hf_row["Time"]):.6e} yr '
             f'in a step with a live lid (largest lid weight {w:.4g})'
         )
+        _record_stop(dirs, hf_all, reason, save_history)
+        raise RuntimeError(reason)
     hf_row['T_magma_clipped'] = 1
+
+
+# Largest heat of the lid remnants over a run, relative to the heat that the planet lost.
+LID_REMNANT_SHARE = 1.0e-3
+
+
+def guard_lid_remnant(
+    dirs: dict, hf_all: pd.DataFrame | None, hf_row: dict, save_history: bool = True
+) -> None:
+    """Stop a run whose cold lid remnants hold a relevant part of the heat that the planet lost.
+
+    A lid that opens can leave a remnant below open melt that no heat profile of Aragog
+    describes. Its heat stays in the lid energy, but its surface flux is not known. A run
+    without a remnant passes. A step counts the heat that its remnants gain above their largest
+    heat before, so the sum does not depend on the number of steps that a remnant lives.
+
+    Parameters
+    ----------
+    dirs : dict
+        Run directories; the stop writes status 21.
+    hf_all : pandas.DataFrame or None
+        Rows of the steps before, with ``lid_lost_heat`` [J m-2], ``R_int`` [m] and
+        ``step_dE_F_int_J`` [J], the surface heat of the step, positive into the mantle.
+    hf_row : dict
+        Current row, with the same columns.
+    save_history : bool
+        Save ``hf_all`` at the stop.
+
+    Raises
+    ------
+    RuntimeError
+        Where the sum of the heat over all steps, each at its own surface area, exceeds
+        ``LID_REMNANT_SHARE`` of the net loss. A planet that gained heat lost none. A remnant
+        also stops the run where its heat, its area or the loss of a step is not known.
+    """
+    past = pd.DataFrame() if hf_all is None else hf_all
+    none = np.zeros(len(past))
+
+    def with_now(before, now):
+        """A column of the run with this step at its end."""
+        return np.append(before, now).astype(float)
+
+    radius = with_now(past.get('R_int', none), hf_row.get('R_int', 0.0))
+    heat = with_now(past.get('lid_lost_heat', none), hf_row.get('lid_lost_heat', 0.0))
+    flow = with_now(past.get('step_dE_F_int_J', none), hf_row.get('step_dE_F_int_J', 0.0))
+    on = heat != 0.0  # NaN is not 0
+    if not on.any():
+        return
+    # The structure update of a step comes after it: the step ran on the radius of the row before.
+    radius = np.r_[radius[:1], radius[:-1]]
+    held = float(np.sum(4.0 * np.pi * radius[on] ** 2 * heat[on]))
+    lost = -float(np.sum(flow))
+    known = np.all(radius[on] > 0.0) and np.isfinite(lost)
+    if not (known and held <= LID_REMNANT_SHARE * max(0.0, lost)):
+        reason = (
+            f'The heat of a cold lid below open melt, summed over the run, is {held:.4g} J at '
+            f'the step from t = {float(hf_row["Time"]):.6e} yr ({heat[-1]:.4g} J m-2 in this '
+            f'step), above {LID_REMNANT_SHARE:g} of the {lost:.4g} J that the planet lost, or '
+            'one of the 2 is not known'
+        )
+        _record_stop(dirs, hf_all, reason, save_history)
+        raise RuntimeError(reason)
+
+
+def summarise_lid_range(hf_all: pd.DataFrame | None) -> None:
+    """Compare heat loss outside the lid temperature range with loss at the initial flux.
+
+    Parameters
+    ----------
+    hf_all : pandas.DataFrame or None
+        Rows of the run, with ``lid_range_heat`` [J] and ``step_dE_F_int_J`` [J], the surface heat
+        of the step, positive into the mantle. A run without such a step logs nothing. The
+        percentage is NaN for a planet without a known net loss.
+    """
+    if hf_all is None or 'lid_range_heat' not in hf_all:
+        return
+    size = hf_all['lid_range_heat'].abs().sum(skipna=False)
+    if size == 0.0:
+        return
+    lost = -hf_all['step_dE_F_int_J'].sum(skipna=False)
+    log.warning(
+        'For steps that started outside the lid temperature range, the absolute differences '
+        'in heat loss relative to the initial F_atm of each step add up to %.4g J, '
+        '%.3g %% of the heat that the planet lost',
+        size,
+        100.0 * size / lost if lost > 0.0 else np.nan,
+    )
 
 
 # Lid columns of the helpfile that a re-melt takes from the re-melted state.
@@ -2183,6 +2344,7 @@ LID_COLUMNS = (
     'lid_T_base',
     'lid_T_node',
     'lid_weight_max',
+    'lid_remnant_heat',
 )
 
 
@@ -2341,6 +2503,10 @@ def _remelt_aragog(
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
     interior_o.remelt_pending_reset = True
+    # The next atmosphere stands on a molten surface: nothing of the lid step before is left.
+    hf_row['lid_F_predicted'] = hf_row['lid_slope_applied'] = 0.0
+    hf_row['lid_slope_source'] = hf_row['lid_slope_guard'] = 0
+    interior_o.lid_started_outside = False
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
@@ -2406,13 +2572,13 @@ def _aragog_failure_cause(error: RuntimeError) -> str:
     return f'Aragog call failed ({type(error).__name__})'
 
 
-def _skip_aragog_call_energy(hf_row: dict) -> None:
-    """Set the per-call energy columns of a skipped Aragog step to 0, in place.
+def _skip_aragog_call(hf_row: dict) -> None:
+    """Set the per-call energy and lid remnant columns of a skipped Aragog step to 0, in place.
 
-    A skipped call integrates nothing, so the energy ledgers must not count the
-    previous call's values again.
+    A skipped call integrates nothing, so the energy ledgers and the heat limit of the lid
+    remnants must not count the previous call's values again.
     """
-    for key in _ARAGOG_CALL_ENERGY_KEYS:
+    for key in _ARAGOG_CALL_KEYS:
         hf_row[key] = 0.0
 
 
@@ -2702,8 +2868,9 @@ def run_interior(
             early evolution. SPIDER JSON writes are unaffected (managed by
             the C binary).
         save_history_on_error : bool
-            Save accepted rows on an Aragog step bound. On the first resumed
-            step the selected snapshot can precede the last row on disk.
+            Save accepted rows on an Aragog error that stops the run (``_ARAGOG_STOPS``) and at
+            the heat limit of the lid remnants. On the first resumed step the selected snapshot
+            can precede the last row on disk.
     """
 
     interior_o.trap_snapshot = None
@@ -2777,6 +2944,7 @@ def run_interior(
             interior_o._spider_cumulative_time += dtswitch
             interior_o.dt = dtswitch
             update_gravity(hf_row)  # the kept row can come from an older helpfile
+            hf_row['T_magma_clipped'] = 0
             return
         sim_time, output = ReadSPIDER(
             dirs,
@@ -2803,12 +2971,12 @@ def run_interior(
                     write_data=write_data,
                 )
             interior_o.aragog_fail_count = 0
-        except getattr(entropy_solver, 'AragogStepBoundError', ()) as exc:
-            from proteus.utils.coupler import WriteHelpfileToCSV
-
-            UpdateStatusfile(dirs, 21, reason=str(exc))
-            if save_history_on_error and hf_all is not None and not hf_all.empty:
-                WriteHelpfileToCSV(dirs['output'], hf_all)
+        except tuple(
+            getattr(entropy_solver, name)
+            for name in _ARAGOG_STOPS
+            if hasattr(entropy_solver, name)
+        ) as exc:
+            _record_stop(dirs, hf_all, str(exc), save_history_on_error)
             raise
         except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
             # Zero progress across successful steps, or an accepted state outside the EOS tables
@@ -2836,7 +3004,7 @@ def run_interior(
                 raise
             # Keep the previous step's hf_row with the call energies at 0; the solver holds
             # the state this call started from, and the other modules advance.
-            _skip_aragog_call_energy(hf_row)
+            _skip_aragog_call(hf_row)
             from proteus.interior_energetics.timestep import next_step
 
             dtswitch = next_step(
@@ -2907,6 +3075,8 @@ def run_interior(
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
+    guard_lid_remnant(dirs, hf_all, hf_row, save_history_on_error)
+
     # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
     update_gravity(hf_row)
@@ -2948,25 +3118,23 @@ def run_interior(
             is True
             and getattr(interior_o, '_tau_drain_cap_valid', False) is True
         )
-        if not aragog_top_dt_limit:
+        if not aragog_top_dt_limit and not impact_reset:
             dT_delta_magma = config.interior_energetics.tmagma_atol
             dT_delta_magma += config.interior_energetics.tmagma_rtol * T_magma_prev
 
             dT_delta_surf = dT_delta_magma
+            magma_limit = _magma_reference(hf_all.iloc[-1], hf_row) + dT_delta_magma
 
-            if (not impact_reset) and hf_row['T_magma'] > T_magma_prev + dT_delta_magma:
+            if hf_row['T_magma'] > magma_limit:
                 log.warning('Prevented large increase to T_magma!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_magma'])
                 guard_t_magma_clip(
-                    dirs,
-                    hf_row,
-                    float(hf_all.iloc[-1].get('lid_weight', 0.0)),
-                    hf_row['T_magma'],
+                    dirs, hf_all, hf_row, hf_row['T_magma'], save_history_on_error
                 )
-                hf_row['T_magma'] = T_magma_prev + dT_delta_magma
+                hf_row['T_magma'] = magma_limit
                 hf_row['Phi_global'] = Phi_global_prev
 
-            if (not impact_reset) and hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
+            if hf_row['T_surf'] > T_surf_prev + dT_delta_surf:
                 log.warning('Prevented large increase to T_surf!')
                 log.warning('   Clipped from %.2f K' % hf_row['T_surf'])
                 hf_row['T_surf'] = T_surf_prev + dT_delta_surf

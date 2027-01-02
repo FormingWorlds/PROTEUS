@@ -1,11 +1,6 @@
 # The coupling loop
 
-The [previous page](code_architecture.md) described the static layout of
-PROTEUS's modules. This page explains how they run: the fixed execution order
-within each timestep, how modules exchange state through `hf_row`, how the
-simulation advances and terminates, and what the loop does when the atmosphere
-solve fails or returns fluxes it cannot use. For the broader scientific context of each
-module, see [Model description](model.md).
+PROTEUS evolves a planet in a series of time steps. In each step its modules run one after another and pass values through one shared record, `hf_row`. This page explains that loop: the order of the modules, how the simulation advances and ends, and what happens when a solve fails. Read it to find out why a run stopped, why its step size changed, or which values a module saw. The [code architecture](code_architecture.md) page describes the static layout of the modules, and [Model description](model.md) gives the scientific context of each module.
 
 ## The helpfile row: data bus between modules
 
@@ -211,7 +206,7 @@ The lowest specific entropy in the table is $S_{\min}$.
 
 ### How the drain cap interacts with other limits
 
-PROTEUS also has a **clip on warming**. After an interior step it limits the rise of `T_magma` and `T_surf` to `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. When it acts on `T_magma`, it also keeps the last `Phi_global`.
+PROTEUS also has a **clip on warming**. After an interior step it compares `T_magma` and `T_surf` with their values before the step. Neither may rise by more than `interior_energetics.tmagma_atol` + `interior_energetics.tmagma_rtol` $\times$ the last `T_magma`. For `T_magma`, the rise counts from a [reference temperature](../Reference/lid_coupling.md#clipped-magma-temperature): the last `T_magma`, or a higher value when an opening lid exposes hotter rock. The allowed rise itself does not change. Without a lid, a clip of `T_magma` also keeps the last `Phi_global`.
 
 - The drain cap never makes the step shorter than `params.dt.minimum * escape.step_dt_floor_frac`, so a step can be longer than $\tau_\mathrm{drain}$. The landing on an impact time can also make it longer.
 - On a step no longer than a finite $\tau_\mathrm{drain}$, PROTEUS skips the clip on warming. On a longer step, and in a run without the drain cap, the clip is active.
@@ -394,6 +389,8 @@ With `params.stop.strict = true`, a criterion must be met on each of 2 consecuti
 iterations. Otherwise, 1 iteration suffices. The atmosphere errors (status 22)
 stop the run immediately, even during initialisation or before the minimum time.
 
+PROTEUS stops an Aragog run for slow progress with or without a lid (status 21). Strict mode and the minimum time do not delay this stop. Once the history holds 200 steps, PROTEUS divides the time advanced by the time requested for each of the last 200 steps. It stops the run if the mean of these 200 fractions falls below 1 %. A [second check over 20 steps](../Reference/lid_coupling.md#checks-during-a-run) compares the totals and excludes steps that start outside the lid temperature range or end at its limits.
+
 | Criterion | Config section | Condition |
 |-----------|---------------|-----------|
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
@@ -418,7 +415,17 @@ One failed solve seldom ends the run. The run goes on with an older or approxima
 | `outgas_converged` | The run takes the fallback solution of CALLIOPE. | no limit |
 | `atm_converged` | See [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve). | see [Deadlock detection](#deadlock-detection) |
 
-**What a skipped step means.** Time goes on, but the mantle does not cool. With Aragog the next solve does not catch up, so the mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps. SPIDER keeps its own clock and catches up in the first step that is longer than the delay.
+**The status of the run.** A run can meet the [maximum-time or solidification criterion](#convergence-and-termination) on a step with `interior_converged = -1`. It then ends with [status 21](../Reference/output.md#status-codes), an interior error, in place of status 13 (target time) or 10 (solidified). For example, with Aragog or SPIDER the melt fraction can fall below the limit before the minimum run time. A failed step can then reach the minimum time with that same melt fraction.
+
+With `params.stop.strict = true`, these stops require 2 consecutive iterations that each meet a stop criterion. If the first iteration meets the maximum-time or solidification criterion but its interior solve fails, PROTEUS logs the stop without writing status 21. If the next iteration meets no criterion, PROTEUS writes status 1 (running), even if the first iteration already set a completion status.
+
+The target time takes priority over solidification. Only the last interior solve counts at the target time. Success gives status 13. Failure gives status 21.
+
+In strict mode, if solidification ends the run and both iterations meet the melt limit, the status is 10 when at least one interior solve succeeds and 21 when both fail. If the first iteration meets another criterion with the melt fraction above the limit, only the second solve counts. It gives status 10 on success and 21 on failure.
+
+### What a skipped step does to the result
+
+In a skipped step time goes on, but the mantle does not cool. With Aragog the next solve does not catch up, so the mantle is late by about the length of the step. With skipped steps of 50 yr and 150 yr, the mantle at $10^5$ yr is about as hot as it should be 200 yr earlier. This estimate is worse when the heating by the star or the tides changes during these steps. SPIDER keeps its own clock and catches up in the first step that is longer than the delay.
 
 **When you can use the run.** With Aragog or SPIDER, take the rows with `interior_converged` = -1 and add their step lengths, each the time difference to the row before. The sum is the largest possible delay. The run is usable when the sum is short compared with the time over which your result changes, such as the time to solidify. Do not use a marked row itself as a result. With many marked rows, or one during fast change, find the cause first. The boundary interior cools during a marked step and only ends it early, so its marked steps add no delay.
 

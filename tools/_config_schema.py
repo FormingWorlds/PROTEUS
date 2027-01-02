@@ -100,10 +100,21 @@ POST_INIT_CHECKS = {
             'interior_energetics.surface_bc_mode',
             'interior_energetics.param_utbl',
             'interior_energetics.aragog.lid_mush_base',
+            'interior_energetics.aragog.lid_base_supply',
             'interior_energetics.aragog.rheology.enabled',
             'interior_energetics.aragog.core_bc',
             'interior_energetics.kappah_floor',
             'interior_energetics.const_properties',
+        ),
+    },
+    ('_interior', '_check_lid_base_supply'): {
+        'classes': ('Interior',),
+        'paths': (
+            'interior_energetics.trans_grav_sep',
+            'interior_energetics.kappah_floor',
+            'interior_energetics.aragog.lid_base_supply',
+            'interior_energetics.aragog.lid_mush_base',
+            'interior_energetics.aragog.separation_viscosity',
         ),
     },
 }

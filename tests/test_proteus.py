@@ -53,7 +53,7 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     aragog.separation_viscosity = aragog.separation_buoyancy = 'mixture'
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
-    aragog.lid_mush_base = False  # and without the lid
+    aragog.lid_mush_base = aragog.lid_base_supply = False  # and without the lid
     aragog.core_module.adiabat_mode = 'exact'  # and with constant core expansivity
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
@@ -1382,7 +1382,7 @@ def _lid_stop(site, then_exit, dirs):
             else:
                 from proteus.interior_energetics.wrapper import guard_t_magma_clip
 
-                guard_t_magma_clip(dirs, {'Time': 1e5, 'lid_weight': 0.2}, 0.0, 1500.0)
+                guard_t_magma_clip(dirs, None, {'Time': 1e5, 'lid_weight': 0.2}, 1500.0)
         except Exception:
             if then_exit:
                 raise SystemExit(143)
@@ -3905,6 +3905,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.utils.coupler.validate_module_versions',
     'proteus.utils.terminate.print_termination_criteria',
     'proteus.interior_energetics.wrapper.run_interior',
+    'proteus.interior_energetics.wrapper.summarise_lid_range',
     'proteus.interior_energetics.wrapper.update_planet_mass',
     'proteus.interior_struct.dummy.check_planet_mass',
     'proteus.interior_struct.dummy.equilibrate_dummy_structure',
@@ -4096,7 +4097,7 @@ _SETUP_CALLS = """
     solve_structure init_star init_orbit init_accretion restore_accretion_state UpdateStatusfile
 """.split()
 _END_CALLS = """
-    _save_orbit WriteHelpfileToCSV summarise_trace_oxygen warn_continuum_off
+    _save_orbit WriteHelpfileToCSV summarise_trace_oxygen summarise_lid_range warn_continuum_off
     write_atmosphere_snapshot exit_if_stopped _postprocess_chemistry run_observe UpdatePlots
     remove_excess_files update print_stoptime print_citation
 """.split()
@@ -4426,16 +4427,34 @@ def test_start_cleans_only_a_fresh_output(tmp_path, resume, offline):
 
 
 @pytest.mark.parametrize(
-    'flux_guess, flux',
-    [(-1.0, 287062.7), (0.0, 0.0), (1234.5, 1234.5)],
-    ids=['black_body', 'zero_is_a_value', 'prescribed'],
+    'flux_guess, supply, flux',
+    [
+        (-1.0, False, 287062.7),
+        (0.0, False, 0.0),
+        (1234.5, False, 1234.5),
+        (-1.0, True, 0.0),
+        (0.0, True, 0.0),
+        (1234.5, True, 0.0),
+    ],
+    ids=[
+        'black_body',
+        'zero_is_a_value',
+        'prescribed',
+        'lid_supply',
+        'lid_supply_zero',
+        'lid_supply_prescribed',
+    ],
 )
-def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flux_guess, flux):
+def test_first_row_holds_the_inventory_and_the_structure_reference(
+    tmp_path, caplog, flux_guess, supply, flux
+):
     """The structure solve gets the first row with its times and fluxes, and the
     equilibration gets the gas inventory and the reference of the solved structure.
 
     A negative flux guess [W m-2] stands for sigma * T**4 of the initial surface, 1500 K
-    here; the number of the wrong power T**3 is 191. Zero is a flux of its own. A volatile of the
+    here; the number of the wrong power T**3 is 191. Zero is a flux of its own. With the supply law
+    of the lid base every guess is 0, because it would cover hot melt, and the log names a positive
+    guess that is not used. A volatile of the
     config gets its pressure with a floor of 1e-30 bar, O2 always gets the floor, and a
     gas that is left out, a noble gas and rock vapour start at 0 over a stale 7 bar.
     """
@@ -4446,6 +4465,7 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
     c.star.age_ini = 0.1  # Gyr
     c.planet.tsurf_init = 1500.0
     c.interior_energetics.flux_guess = flux_guess
+    c.interior_energetics.aragog.lid_base_supply = supply
     c.planet.volatile_mode = 'gas_prs'
     c.planet.gas_prs.get_pressure = {'H2O': 30.0, 'CO2': 0.0}.get
     c.outgas.calliope.is_included = lambda s: s in ('H2O', 'CO2', 'He')
@@ -4495,6 +4515,10 @@ def test_first_row_holds_the_inventory_and_the_structure_reference(tmp_path, flu
     assert [equilibrated[k] for k in _STRUCT_REF_KEYS] == [0.0, 3000.0, 0.9]
     assert [p.hf_row[k] for k in _STRUCT_REF_KEYS] == [0.0, 2900.0, 0.8]
     assert p.interior_o.ic == 1
+    note = 'is not used with lid_base_supply'
+    notes = [r.message for r in caplog.records if note in r.message]
+    assert len(notes) == (supply and flux_guess > 0)
+    assert all('flux_guess = 1.23e+03 W/m2' in line for line in notes)
 
 
 @pytest.mark.parametrize(

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+import pandas as pd
 import pytest
 
 import proteus.utils.terminate as terminate
@@ -96,11 +97,157 @@ def patch_statusfile(monkeypatch):
 
     calls: list[tuple[Path, int]] = []
 
-    def _fake_update(path: Path, code: int):
+    def _fake_update(path: Path, code: int, *, reason=None):
         calls.append((Path(path), code))
 
     monkeypatch.setattr(terminate, 'UpdateStatusfile', _fake_update)
     return calls
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phi_prev', [0.4, 0.3, 0.2])
+def test_failed_interior_preserves_melt_and_cannot_complete_solidification(
+    tmp_path, patch_statusfile, phi_prev
+):
+    """The first eligible stop can follow a solved row below the melt limit."""
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+        _mock_interior_o,
+    )
+
+    h = _handler(_cfg())
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    h.config.params.stop.time.minimum = 40.0
+    h.hf_row.update(Time=20.0, Phi_global=phi_prev, interior_converged=1.0)
+    assert not terminate.check_termination(h)
+    patch_statusfile.clear()
+
+    history, row = _make_run_interior_state()
+    row.update(Time=20.0, Phi_global=phi_prev)
+    history.loc[0, ['Time', 'Phi_global']] = [20.0, phi_prev]
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    interior = _mock_interior_o()
+    interior.aragog_fail_count = 0
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        runner.return_value.run_solver.side_effect = RuntimeError('interior solve failed')
+        run_interior({'output': str(tmp_path)}, config, history, row, interior)
+    assert row['interior_converged'] == -1.0
+    assert row['Phi_global'] == phi_prev
+    solved = dict(h.hf_row)
+    h.hf_row.update(row)
+    h.hf_row['Time'] += interior.dt
+    h.hf_all = pd.DataFrame([solved, h.hf_row])  # not strict: the solved row does not count
+    h.loops['total'] += 1
+    if phi_prev > h.config.params.stop.solid.phi_crit:
+        assert not terminate.check_termination(h)
+        assert patch_statusfile == []
+    else:
+        assert terminate.check_termination(h)
+        assert [code for _, code in patch_statusfile] == [21]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'solves, phi_first, codes',
+    [
+        ((1.0, -1.0), 0.2, [10, 10]),
+        ((1.0, -1.0), 0.3, [10, 10]),
+        ((1.0, 1.0), 0.2, [10, 10]),
+        ((-1.0, 1.0), 0.2, [10]),
+        ((-1.0, -1.0), 0.2, [21]),
+        ((1.0, -1.0), 0.4, [14, 21]),
+    ],
+    ids=[
+        'solved-failed',
+        'solved-at-the-limit',
+        'solved',
+        'failed-solved',
+        'failed',
+        'solved-above-the-limit',
+    ],
+)
+def test_a_strict_solidification_stop_keeps_the_status_of_a_solved_first_row(
+    tmp_path, patch_statusfile, solves, phi_first, codes
+):
+    """A solved first row at the melt limit decides, also if the second solve fails. A first row
+    that met another criterion shows no solid mantle. The run starts molten."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    rows = [dict(h.hf_row, interior_converged=1.0, Phi_global=1.0)]
+    for solve, phi in zip(solves, (phi_first, 0.2)):
+        # Above the melt limit a zero flux meets the energy balance instead (status 14).
+        F_atm = 1000.0 if phi <= h.config.params.stop.solid.phi_crit else 0.0
+        h.hf_row.update(interior_converged=solve, Phi_global=phi, F_atm=F_atm)
+        rows.append(dict(h.hf_row))
+        h.hf_all = pd.DataFrame(rows)
+        assert terminate.check_termination(h) is (len(rows) == 3)
+    assert [code for _, code in patch_statusfile] == codes
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('confirm', [False, True])
+def test_strict_interior_failure_requires_a_second_stop(tmp_path, confirm):
+    """A provisional failure leaves status 1. Two failed rows at the limit give 21."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.directories = {'output': str(tmp_path)}
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    terminate.UpdateStatusfile(h.directories, 1)
+    status = tmp_path / 'status'
+    h.hf_row.update(interior_converged=-1.0, Phi_global=0.2)
+    first = dict(h.hf_row)
+    assert not terminate.check_termination(h)
+    assert int(status.read_text().splitlines()[0]) == 1
+    if not confirm:
+        h.hf_row.update(interior_converged=1.0, Phi_global=0.5)
+    h.hf_all = pd.DataFrame([first, h.hf_row])
+    assert terminate.check_termination(h) is confirm
+    assert int(status.read_text().splitlines()[0]) == (21 if confirm else 1)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_lost_strict_stop_clears_completion_before_a_failed_step(tmp_path):
+    """The first solved stop must not mask a later provisional failure."""
+    h = _handler(_cfg())
+    h.config.params.stop.strict = True
+    h.directories = {'output': str(tmp_path)}
+    h.lockfile = tmp_path / 'keepalive'
+    h.lockfile.touch()
+    h.loops['total'] = 3
+    for phi, solve in [(0.2, 1.0), (0.5, 1.0), (0.2, -1.0)]:
+        h.hf_row.update(Phi_global=phi, interior_converged=solve)
+        assert not terminate.check_termination(h)
+    assert h.finished_prev
+    assert int((tmp_path / 'status').read_text().splitlines()[0]) == 1
+
+
+@pytest.mark.usefixtures('real_statusfile')
+@pytest.mark.parametrize('criterion', ['time', 'solid'])
+def test_stop_after_a_failed_interior_solve_records_the_reason(tmp_path, criterion):
+    """The status file identifies the failed solve and the requested stop."""
+    h = _handler(_cfg())
+    h.directories = {'output': str(tmp_path)}
+    h.hf_row.update(Time=101.0, Phi_global=0.1, interior_converged=-1.0)
+    check = terminate._check_maxtime if criterion == 'time' else terminate._check_solid
+    assert check(h)
+    code, reason = (tmp_path / 'status').read_text().splitlines()
+    assert int(code) == 21
+    assert criterion in reason.lower()
+    assert 'failed interior solve' in reason
 
 
 @pytest.mark.unit
@@ -501,6 +648,30 @@ def test_check_maxtime_triggers(patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('outcome', 'code'),
+    [(None, 13), (1.0, 13), (0.0, 13), (-1.0, 21)],
+    ids=['no-record', 'solved', 'no-outcome', 'failed'],
+)
+def test_the_stop_time_in_a_row_with_a_failed_interior_solve_is_an_error(
+    monkeypatch, patch_statusfile, outcome, code
+):
+    """A run stops at its stop time in any case. It is complete only when the interior solved the
+    last step; after a failed solve that row holds the interior of an earlier time."""
+    monkeypatch.setattr(terminate.os.path, 'exists', lambda _: True)
+    h = _handler(_cfg())
+    h.loops['total'] = 3
+    if outcome is not None:
+        h.hf_row['interior_converged'] = outcome
+    h.hf_row['Time'] = 99.0
+    assert terminate.check_termination(h) is False
+    assert patch_statusfile == []
+    h.hf_row['Time'] = 100.0
+    assert terminate.check_termination(h) is True
+    assert [c for _, c in patch_statusfile] == [code]
+
+
+@pytest.mark.unit
 def test_check_mintime_blocks_until_min_elapsed(patch_statusfile):
     """Minimum time: exit is blocked and status 1 written if finished early."""
     cfg = _cfg()
@@ -620,8 +791,7 @@ def test_check_termination_strict_resets_if_condition_lost(monkeypatch, patch_st
     h.hf_row['Time'] = 0.0
     assert terminate.check_termination(h) is False
     assert h.finished_prev is False
-    # No new statusfile entries added beyond initial attempt
-    assert patch_statusfile[-1][1] == 13
+    assert patch_statusfile[-1][1] == 1
 
 
 @pytest.mark.unit

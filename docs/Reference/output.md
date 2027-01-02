@@ -1,8 +1,6 @@
 # Output format
 
-PROTEUS writes simulation output to a directory inside `output/`. This page
-documents the structure of that directory and the contents of the main output
-files.
+This page describes what a PROTEUS run writes to its directory inside `output/`. It covers the files, the `status` file that says why the run stopped, and the columns of `runtime_helpfile.csv`, which records the state of the planet at each coupling iteration. It also covers the orbit snapshots, the synthetic observation files and the diagnostic plots. Use it when you read or plot the results of a run.
 
 ## Directory structure
 
@@ -89,10 +87,10 @@ description. The codes are:
 |------|---------|
 | 0 | Started |
 | 1 | Running |
-| 10 | Completed: mantle solidified |
+| 10 | Completed: mantle solidified, with no recorded failure of the last interior solve. In strict mode also with a failed last solve, if the row before it was solved and solidified |
 | 11 | Completed: maximum clock runtime |
 | 12 | Completed: maximum iterations reached |
-| 13 | Completed: target time reached |
+| 13 | Completed: target time reached, with no recorded failure of the last interior solve |
 | 14 | Completed: net flux is small (radiative equilibrium) |
 | 15 | Completed: atmosphere escaped |
 | 16 | Completed: planet disintegrated |
@@ -100,7 +98,7 @@ description. The codes are:
 | 18 | Completed: satellite disintegrated |
 | 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
-| 21 | Error: interior module |
+| 21 | Error: interior module, or a stop at the target time or solidification limit on a step whose [interior solve failed](../Explanations/coupling_loop.md#steps-with-a-failed-solve) (`interior_converged` = -1 in the last row). Code 10 gives the exception in strict mode |
 | 22 | Error: atmosphere module |
 | 23 | Error: stellar module |
 | 24 | Error: chemistry module |
@@ -210,19 +208,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, plot, utils |
 | `T_magma` | `K` | global outgassing temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "zalmoxis" | atmos_clim, interior_chem, interior_energetics, interior_struct, main loop, outgas, plot, utils |
-| `lid_weight` | `1` | weight of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics, outgas |
-| `lid_conductance` | `W m-2 K-1` | conductance of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
-| `lid_delta` | `m` | thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | outgas |
-| `lid_delta_on` | `m` | onset thickness of the Aragog sub-grid lid; 0 without the lid | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `lid_T_surface` | `K` | surface temperature of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" |   |
-| `lid_T_base` | `K` | base temperature of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
-| `lid_T_node` | `K` | top basic node of the Aragog mesh | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
-| `lid_F_open` | `W m-2` | start flux of the open part 1 - w, per open area | `atmos_clim/wrapper.py` | always |   |
-| `lid_F_resid` | `W m-2` | residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning | `atmos_clim/wrapper.py` | always | atmos_clim |
-| `lid_F_diff` | `W m-2` | F_int of the step minus the F_atm it started from; 0 in grey_body mode | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `lid_weight_max` | `1` | largest weight of the Aragog sub-grid lid over the accepted states of the step | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
-| `lid_slope_guard` | `1` | slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/wrapper.py` | always |   |
+| `T_magma_clipped` | `1` | 1 where the step clipped a rise of T_magma, else 0 | `interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog" |   |
 | `T_cmb` | `K` | core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
 | `T_cmb_node` | `K` | mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `T_eqm` | `K` | grey radiative equilibrium temperature | `proteus.py`<br>`star/wrapper.py` | always | escape, interior_energetics, interior_struct, star |
@@ -235,12 +221,44 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `U_grav_diff` | `J` | gravitational binding energy (differentiated) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
 | `U_grav_undiff` | `J` | gravitational binding energy (undifferentiated) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" |   |
 
+### Sub-grid lid
+
+| Column | Unit | Description | Producer | Written when | Read by |
+|---|---|---|---|---|---|
+| `lid_weight` | `1` | weight of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics, outgas |
+| `lid_conductance` | `W m-2 K-1` | conductance of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
+| `lid_delta` | `m` | thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, outgas |
+| `lid_delta_on` | `m` | onset thickness of the Aragog sub-grid lid; 0 without the lid | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `lid_T_surface` | `K` | surface temperature of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" |   |
+| `lid_T_base` | `K` | base temperature of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
+| `lid_T_node` | `K` | temperature at the top basic node of the Aragog mesh | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
+| `lid_F_open` | `W m-2` | start flux of the open part 1 - w, per open area | `atmos_clim/wrapper.py` | always |   |
+| `lid_F_resid` | `W m-2` | residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning | `atmos_clim/wrapper.py` | always | atmos_clim |
+| `lid_F_compared` | `1` | 1 for a prediction compared with a converged column | `atmos_clim/wrapper.py` | always |   |
+| `lid_F_error` | `W m-2` | predicted minus converged top flux, 0 without a comparison | `atmos_clim/wrapper.py` | always |   |
+| `lid_F_predicted` | `W m-2` | predicted top flux at the final lid temperature | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
+| `lid_range_heat` | `J` | heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step | `interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | interior_energetics |
+| `lid_slope_applied` | `W m-2 K-1` | surface derivative used by the interior, 0 after handover to the mesh | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
+| `lid_slope_source` | `1` | 0 inactive or after handover to the mesh, 1 column, 2 secant, 3 held flux, 4 earlier column | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics |
+| `lid_F_diff` | `W m-2` | F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
+| `lid_weight_max` | `1` | largest weight of the Aragog sub-grid lid over the accepted states of the step | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
+| `lid_remnant_time` | `yr` | time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
+| `lid_remnant_heat` | `J m-2` | largest heat outside the lid profile so far of the cold lid remnant at the end of the step, 0 without one; a resume goes on from it | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
+| `lid_lost` | `1` | number of lids that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
+| `lid_lost_heat` | `J m-2` | heat outside the lid profile that cold lid remnants gained in the step, above their largest heat before; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | interior_energetics |
+| `lid_stop_with_melt` | `1` | 1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
+| `lid_struct_dP` | `1` | relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `lid_struct_dF` | `1` | relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `lid_slope_guard` | `1` | surface derivative for the step that ends here (0 unchanged or after handover to the mesh, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | interior_energetics |
+| `lid_surface_share` | `1` | change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative | `atmos_clim/wrapper.py` | always | atmos_clim |
+
 ### Planet energy fluxes
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `F_int` | `W m-2` | flux from top of interior | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | atmos_clim, escape, interior_energetics, plot, utils |
 | `F_atm` | `W m-2` | flux from top of atmosphere | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_chem, atmos_clim, interior_energetics, main loop, plot, utils |
+| `F_atm_slope` | `W m-2 K-1` | change of F_atm per kelvin below the mixed skin in the AGNI solve for a lid, 0 without a derivative | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `F_net` | `W m-2` | flux difference F_int-F_atm | `atmos_clim/wrapper.py` | always |   |
 | `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
@@ -256,7 +274,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
-| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics |
+| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim, interior_energetics |
 | `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
 | `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
@@ -297,7 +315,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `E_state_cons_J` | `J` | equal to E_state_J (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
 | `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
-| `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
+| `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | interior_energetics, utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_tidal_J` | `J` | per-call ∫ +Q_tidal dt (predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |

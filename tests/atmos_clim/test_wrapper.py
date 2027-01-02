@@ -568,6 +568,50 @@ def _janus_lid_call(tmp_path, F_atm, janus=None, **cols):
     return hf_row
 
 
+@pytest.mark.parametrize('converged', [True, False])
+def test_held_flux_stores_the_derivative_only_for_a_solved_lid_column(tmp_path, converged):
+    """A transparent column gives the black body derivative in series with the actual skin."""
+    row = _janus_lid_call(tmp_path, 7.0)
+    row.update(P_surf=0.0, lid_surface_share=0.5, F_atm_slope=40.0)
+    config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(
+            module='agni',
+            albedo_pl=0.0,
+            rayleigh=False,
+            cloud_enabled=False,
+            surf_state='skin',
+            surface_d=0.01,
+            surface_k=2.0,
+            agni=SimpleNamespace(psurf_thresh=1e-4, solve_energy=True),
+        ),
+        interior_energetics=SimpleNamespace(
+            module='aragog',
+            aragog=SimpleNamespace(lid_mush_base=True),
+        ),
+    )
+    atmos = Atmos_t()
+    atmos._atm = SimpleNamespace(transparent=True, skin_d=0.1, skin_k=2.0)
+    output = dict(agni_converged=converged, albedo=0.2, F_atm=7.0, F_olr=9000.0, T_surf=900.0)
+    with (
+        patch('proteus.atmos_clim.agni.update_agni_atmos', return_value=atmos._atm),
+        patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos._atm, output)),
+    ):
+        atmos_wrapper.run_atmosphere(
+            atmos,
+            config,
+            {'output': str(tmp_path)},
+            {'total': 5},
+            [1.0],
+            [1.0],
+            False,
+            None,
+            row,
+        )
+    # The surface radiates 40 W/m²/K. AGNI applied 20 W/m²/K across the mixed skin.
+    assert row['lid_surface_share'] == pytest.approx(1.0 / 3.0 if converged else 0.0)
+    assert row['F_atm_slope'] == pytest.approx(40.0 / 3.0 if converged else 0.0)
+
+
 def test_run_atmosphere_writes_status_22_for_an_open_flux_that_is_not_finite(tmp_path):
     """Under a live lid, an atmosphere flux that is not finite stops the call with status 22
     in the run's status file."""
@@ -599,6 +643,25 @@ def test_run_atmosphere_writes_status_22_before_the_call_for_a_lid_column_not_fi
     assert status.is_file()
     assert status.read_text().splitlines()[0] == '22'
     assert janus.call_count == 0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('cover', [0.0, 0.3])
+@pytest.mark.parametrize('source', [0, 1, 3])
+def test_nonfinite_lid_flux_stops_before_the_prediction_check(tmp_path, cover, source):
+    """The wrapper must report an atmosphere failure even with a prediction to compare."""
+    from proteus.atmos_clim.common import LidOpenFluxError
+
+    with pytest.raises(LidOpenFluxError, match='not finite'):
+        _janus_lid_call(
+            tmp_path,
+            math.nan,
+            lid_delta=0.01,
+            lid_weight=cover,
+            lid_slope_source=source,
+            lid_F_predicted=5.0,
+        )
+    assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '22'
 
 
 def test_run_atmosphere_writes_the_open_part_and_its_residual_under_a_live_lid(

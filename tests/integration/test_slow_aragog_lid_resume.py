@@ -15,9 +15,8 @@ solver after the first setup and stops the run there:
 - the control: the last snapshot as stored (a live lid over a molten top cell);
 - a lid handed over to the mesh, ``(0, 0)`` at 1900 yr, with the top cell 50 J/kg/K below the
   solidus entropy;
-- a live lid with the top cell at ``S_sol + 0.85 J/kg/K``, inside the slack band
-  ``S_sol + LID_FLOOR_SLACK .. S_sol + LID_FLOOR_GAP`` and above the heat-jump floor
-  ``LID_DH_MIN``, both checked on the solver of the control.
+- a live lid with top-cell entropy 0.85 J/kg/K above the solidus, below the minimum
+  for a fresh lid.
 
 Invariants asserted:
 
@@ -51,7 +50,7 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 CONFIG = PROTEUS_ROOT / 'input' / 'dummy.toml'
 T_END = 2.0e3  # [yr] end of the short run; its last snapshot is the resume point
 T_HANDOVER = 1.9e3  # [yr] hand-over time written into the handed-over copy
-DS_SLACK = 0.85  # [J/kg/K] top cell above the solidus entropy in the slack-band copy
+DS_RESUME = 0.85  # [J/kg/K] top-cell entropy above the solidus on resume
 
 
 class _Stop(Exception):
@@ -181,19 +180,19 @@ def test_a_handed_over_lid_resumes_over_a_top_cell_below_the_solidus(lid_run):
 
 
 @pytest.mark.slow
-def test_a_live_lid_resumes_in_the_slack_band_of_the_step_check(lid_run):
-    """A live lid resumes unchanged with the top cell between the slack and the full floor gap,
-    above the heat-jump floor: the step check accepts that state and the phantom start does not."""
+def test_a_stored_lid_resumes_below_the_entropy_needed_for_a_fresh_lid(lid_run):
+    """Only the stored lid can start over this top cell, just above the solidus."""
     from aragog import surface_lid as sl
 
     base, control, _, stored, _ = lid_run
-    S_sol, S_top = control._lid_S_sol, control._lid_S_sol + DS_SLACK
-    assert sl.LID_FLOOR_SLACK <= DS_SLACK < sl.LID_FLOOR_GAP
-    rho_b = control._lid_base_state(control._lid_T_sol, 0.0, S_sol)['rho']
-    dh = float(control._lid_W(S_top) - control._lid_W(S_sol)) / rho_b
-    assert dh >= sl.LID_DH_MIN
-    run = _copy(base, 'slack_band', S_top, stored, float('nan'))
+    assert 0 < DS_RESUME < sl.LID_FLOOR_GAP
+    S_top = control._lid_S_sol + DS_RESUME
+    run = _copy(base, 'near_solidus', S_top, stored, float('nan'))
     solver, S = _resume_setup(run)
     assert S[-1] == S_top
     assert np.array_equal(solver._S0[-2:], stored)
     assert math.isnan(solver._lid_handover_time)
+
+    solver.set_initial_lid(None)
+    with pytest.raises(ValueError, match='below the floor'):
+        solver.set_initial_entropy(S)

@@ -145,7 +145,9 @@ def _config(surf_state='skin', surface_d=D_SKIN):
             surface_d=surface_d,
             surface_k=K_SKIN,
         ),
-        interior_energetics=SimpleNamespace(module='aragog'),
+        interior_energetics=SimpleNamespace(
+            module='aragog', aragog=SimpleNamespace(lid_mush_base=False)
+        ),
     )
 
 

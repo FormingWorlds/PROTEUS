@@ -492,7 +492,7 @@ def _lid_skin_conductance(hf_row: dict) -> float:
     )
     if not (d > 0.0 and k > 0.0):
         raise ValueError(
-            f'a live Aragog lid needs a skin with a thickness and k, got {d}, {k}; '
+            f'the Aragog lid model needs a skin with a thickness and k, got {d}, {k}; '
             'a helpfile without boundary_layer_conductivity resumes with k = 0'
         )
     return k / d
@@ -544,7 +544,7 @@ def lid_boundary(hf_row: dict) -> tuple[float, float, float]:
 
 
 # smallest surface step [K] of the 2 rows that give the slope of the lid cap
-LID_SLOPE_DT_MIN = 0.01
+LID_SLOPE_DT_MIN = 1.0
 
 
 def _earlier_rows(hf_all, hf_row: dict):
@@ -593,33 +593,89 @@ def lid_flux_secant(hf_all, hf_row: dict) -> tuple[float, float | None]:
     return _usable_secant(T_other, float(hf_row['T_surf']), F_prev, F_now), T_other
 
 
-def lid_fallback_slope(hf_all, hf_row: dict) -> tuple[float, int, int]:
-    """Slope ``F'`` [W m-2 K-1] for a live lid whose last secant is unusable.
+def lid_column_slope(hf_row: dict) -> float | None:
+    """Return dF/dT_surf [W m-2 K-1] at fixed composition or None without a column.
 
     Parameters
     ----------
-    hf_all : pandas.DataFrame or None
-        Helpfile rows, with or without the current row as the last one.
     hf_row : dict
-        Current helpfile row, with ``Time`` and ``T_surf``.
-
-    Returns
-    -------
-    tuple
-        ``(slope, rows_back, code)``: the newest usable secant of 2 consecutive earlier rows
-        (the rules of :func:`lid_flux_secant`), the number of rows from its later row to the
-        current one, and ``LID_SLOPE_GUARD_FALLBACK``; without one in the run, the grey tangent
-        ``4 sigma T_surf^3``, 0 and ``LID_SLOPE_GUARD_GREY``.
+        The atmosphere solve stores dF/dT_melt [W m-2 K-1] and the surface share
+        dT_surf/dT_melt [1] of the same column. Their ratio removes the resistance
+        of the mixed skin, also when the next interior step changes the mesh.
     """
-    rows = _earlier_rows(hf_all, hf_row)
-    if rows is not None and len(rows) >= 2:
-        T = rows['T_surf'].to_numpy(dtype=float)
-        F = rows['F_atm'].to_numpy(dtype=float)
-        for i in range(len(T) - 1, 0, -1):
-            slope = _usable_secant(T[i - 1], T[i], F[i - 1], F[i])
-            if slope > 0.0:
-                return slope, len(T) - i, LID_SLOPE_GUARD_FALLBACK
-    return 4.0 * const_sigma * float(hf_row['T_surf']) ** 3, 0, LID_SLOPE_GUARD_GREY
+    if hf_row.get('atm_converged') != 1.0 or hf_row.get('atm_fluxes_carried', 0.0) != 0.0:
+        return None
+    share = hf_row.get('lid_surface_share', 0.0)
+    slope = hf_row.get('F_atm_slope', math.nan)
+    if not (0.0 < share <= 1.0 and 0.0 <= slope < math.inf):
+        return None
+    if slope == 0.0 and share != 1.0:
+        return None
+    value = float(slope) / float(share)
+    return value if math.isfinite(value) else None
+
+
+# Largest cooling and warming of the surface relative to its column [1]. In 2 columns of 60 %
+# steam at 971 bar and 1552 K the tangent to the flux is then good to 0.05 W m-2 or 5 %.
+LID_SURFACE_RANGE = (0.0125, 0.006)
+LID_COLUMN = 1
+LID_SECANT = 2
+LID_HELD = 3
+LID_PREVIOUS = 4
+LID_SOURCES = (LID_COLUMN, LID_SECANT, LID_HELD, LID_PREVIOUS)
+
+
+def lid_response_absent(row):
+    """Return whether the derivative and surface share are both absent or zero."""
+    return row.get('lid_surface_share', 0.0) == 0.0 and row.get('F_atm_slope', 0.0) == 0.0
+
+
+def _previous_lid_slope(row, history):
+    """Return the slope [W m-2 K-1] of the last column with a derivative and the rest of its range.
+
+    That column and every row since must have converged, and the surface must lie within half of
+    ``LID_SURFACE_RANGE`` around it. The rest is the largest cooling and warming relative to the
+    surface of ``row`` [1] up to the limits of that column. None without such a column.
+    """
+    if row.get('atm_converged') != 1.0 or row.get('atm_fluxes_carried', 0.0) != 0.0:
+        return None
+    earlier = _earlier_rows(history, row)
+    for i in reversed(range(0 if earlier is None else len(earlier))):
+        old = earlier.iloc[i]
+        if not old['Time'] < row['Time']:
+            continue
+        if old.get('atm_converged') != 1.0 or old.get('atm_fluxes_carried', 0.0) != 0.0:
+            return None
+        if lid_response_absent(old):
+            continue
+        slope = lid_column_slope(old)
+        change = row['T_surf'] / old['T_surf'] - 1.0
+        cold, warm = LID_SURFACE_RANGE
+        if slope is None or not -0.5 * cold <= change <= 0.5 * warm:
+            return None
+        return slope, ((cold + change) / (1.0 + change), (warm - change) / (1.0 + change))
+    return None
+
+
+def lid_response(row, history, atmosphere, restart):
+    """Select the surface derivative [W m-2 K-1], secant endpoint [K], source and surface range [1].
+
+    A pair of rows includes changes in gas composition and incident flux.
+    Only a model without a column derivative can use that pair. An invalid
+    measured response always holds the flux.
+    """
+    if atmosphere == 'agni':
+        slope = lid_column_slope(row)
+        if slope is not None:
+            return slope, None, LID_COLUMN, LID_SURFACE_RANGE
+        previous = _previous_lid_slope(row, history) if lid_response_absent(row) else None
+        if previous is not None:
+            return previous[0], None, LID_PREVIOUS, previous[1]
+    elif atmosphere == 'dummy' and not restart and lid_response_absent(row):
+        slope, other = lid_flux_secant(history, row)
+        if slope > 0.0:
+            return slope, other, LID_SECANT, LID_SURFACE_RANGE
+    return 0.0, None, LID_HELD, LID_SURFACE_RANGE
 
 
 def lid_flux_cap(hf_row: dict) -> float | None:
@@ -656,7 +712,7 @@ LID_RESID_WARN = 1.0
 
 
 class LidOpenFluxError(RuntimeError):
-    """The open part of a live lid has no start value: an input of it is not finite."""
+    """A nonfinite input prevents the lid flux calculation, even at zero cover for a nonfinite atmospheric flux."""
 
 
 def check_lid_inputs(hf_row: dict) -> None:
@@ -705,8 +761,9 @@ def lid_open_flux(hf_row: dict) -> float:
     Raises
     ------
     LidOpenFluxError
-        For an ``F_atm``, ``T_surf`` or ``lid_T_base`` that is not finite under a live lid. The
-        other lid columns are those that :func:`check_lid_inputs` passed before the solve.
+        For nonfinite ``F_atm`` under a lid, even at zero cover, or nonfinite
+        ``T_surf`` or ``lid_T_base`` under positive cover. The other lid columns passed
+        :func:`check_lid_inputs` before the solve.
 
     Notes
     -----
@@ -715,7 +772,10 @@ def lid_open_flux(hf_row: dict) -> float:
     diagnostic: the interior takes ``F_atm`` and the fields of :func:`lid_open_fields`.
     """
     if not lid_acts(hf_row):
-        return float(hf_row['F_atm'])
+        F_atm = float(hf_row['F_atm'])
+        if hf_row.get('lid_delta', 0.0) > 0.0 and not math.isfinite(F_atm):
+            raise LidOpenFluxError(f'Lid open part: F_atm {F_atm} is not finite')
+        return F_atm
     G = min(float(hf_row['lid_conductance']), _lid_skin_conductance(hf_row))
     F_atm = float(hf_row['F_atm'])
     L = G * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))
@@ -757,14 +817,10 @@ def lid_open_residual(hf_row: dict) -> float:
     return float(hf_row['F_atm']) - k / d * (T_melt - float(hf_row['T_surf']))
 
 
-# guard codes: 1 is the return code of lid_open_slope for an unusable slope, which a run does not
-# record; lid_slope_guard records a cut (2), the newest usable earlier secant (3), the grey
-# tangent without one (4), or that earlier secant cut to the grey tangent (5)
+# Code 1 belongs to lid_open_slope alone. The output reserves code 4 for a grey tangent.
 LID_SLOPE_GUARD_SIGN = 1
 LID_SLOPE_GUARD_SIZE = 2
-LID_SLOPE_GUARD_FALLBACK = 3
-LID_SLOPE_GUARD_GREY = 4
-LID_SLOPE_GUARD_FALLBACK_CUT = 5
+LID_SLOPE_GUARD_CONSTANT = 6
 
 
 def lid_open_slope(
@@ -802,10 +858,10 @@ def lid_open_slope(
 def lid_open_fields(
     hf_row: dict, slope: float, T_other: float | None = None
 ) -> tuple[dict, int]:
-    """Fields of the call balance for the open part of a live lid.
+    """Atmosphere tangent and skin conductance for a step with the lid model.
 
     ``L`` and ``G_l`` are per lid area, ``G`` per area of the open skin and ``F'`` per total
-    area.
+    area. On bare melt both lid terms are zero. The open skin still carries heat.
 
     Parameters
     ----------
@@ -824,8 +880,11 @@ def lid_open_fields(
     """
     F_p, code = lid_open_slope(hf_row, slope, T_other)
     G = _lid_skin_conductance(hf_row)
-    G_l = min(float(hf_row['lid_conductance']), G)
-    L = G_l * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))
+    if lid_acts(hf_row):
+        G_l = min(float(hf_row['lid_conductance']), G)
+        L = G_l * (float(hf_row['lid_T_base']) - float(hf_row['T_surf']))
+    else:
+        G_l = L = 0.0
     return {
         'open_lid_flux': L,
         'open_surface_slope': F_p,

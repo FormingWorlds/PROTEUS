@@ -1102,8 +1102,8 @@ def _rows(T, F):
 @pytest.mark.parametrize(
     ('T0', 'T1', 'F0', 'F1', 'want'),
     [
-        (0.0, 0.01, 0.0, 1.0, 100.0),  # a step of exactly LID_SLOPE_DT_MIN is usable
-        (0.0, 0.0099, 0.0, 1.0, 0.0),  # just below it is not
+        (0.0, 1.0, 0.0, 1.0, 1.0),  # a step of exactly LID_SLOPE_DT_MIN is usable
+        (0.0, 0.9999, 0.0, 1.0, 0.0),  # just below it is not
         (10.0, 9.0, 5.0, 3.0, 2.0),  # a cooling step with a falling flux
         (10.0, 9.0, 3.0, 5.0, 0.0),  # a cooling step with a rising flux: slope below 0
         (0.0, math.nan, 0.0, 1.0, 0.0),  # a step that is not finite
@@ -1131,13 +1131,13 @@ def test_flux_slope_is_the_slope_of_the_last_two_rows():
 @pytest.mark.parametrize(
     ('T', 'F'),
     [
-        ([700.0, 700.005], [15000.0, 15087.0]),  # surface step below 0.01 K
+        ([700.0, 700.005], [15000.0, 15087.0]),  # surface step below 1 K
         ([700.0, 701.0], [15087.0, 15000.0]),  # flux falls as the surface warms
         ([700.0, 701.0], [15000.0, float('nan')]),
     ],
 )
 def test_flux_slope_is_zero_without_a_usable_slope(T, F):
-    """A surface step below 0.01 K, a slope of 0 or below, or a non-finite value give F' = 0."""
+    """A surface step below 1 K, a slope of 0 or below, or a non-finite value give F' = 0."""
     hf_all = _rows(T, F)
     row = {'Time': 20.0, 'T_surf': T[1], 'F_atm': F[1]}
     assert lid_flux_secant(hf_all, row)[0] == 0.0

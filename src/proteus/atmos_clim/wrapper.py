@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 from proteus.atmos_clim.common import (
     LID_RESID_WARN,
+    LID_SOURCES,
     Atmos_t,
     LevelsSource,
     LidOpenFluxError,
@@ -24,6 +25,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
+from proteus.atmos_clim.flux_slope import lid_column_tangent
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
@@ -422,6 +424,33 @@ def lid_or_stop(dirs: dict, fn, hf_row: dict):
         raise
 
 
+def _check_lid_prediction(atmos, row):
+    """Record predicted minus converged top flux [W m-2] once per interior step."""
+    row['lid_F_compared'] = row['lid_F_error'] = 0.0
+    if (
+        row.get('lid_slope_source') not in LID_SOURCES
+        or row['atm_converged'] != 1.0
+        or row['atm_fluxes_carried']
+    ):
+        return
+    flux = row['F_atm']
+    error = row['lid_F_predicted'] - flux
+    if not np.isfinite(error):
+        raise ValueError('Nonfinite lid flux difference')
+    row['lid_F_error'] = error
+    row['lid_F_compared'] = 1.0
+    if (
+        abs(error) > max(0.05, 0.05 * abs(flux))
+        and getattr(atmos, '_lid_error_age', None) != row['Time']
+    ):
+        atmos._lid_error_age = row['Time']
+        log.warning(
+            'Predicted lid flux minus converged top flux at %.9g yr is %+.6g W/m2',
+            row['Time'],
+            error,
+        )
+
+
 def run_atmosphere(
     atmos_o: Atmos_t,
     config: Config,
@@ -646,11 +675,27 @@ def run_atmosphere(
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
     hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
+    hf_row['lid_F_open'] = lid_or_stop(dirs, lid_open_flux, hf_row)
+    _check_lid_prediction(atmos_o, hf_row)
+
+    # A rejected column cannot supply a tangent to a flux from another solve.
+    hf_row['lid_surface_share'] = 0.0
+    hf_row['F_atm_slope'] = 0.0
+    if (
+        config.atmos_clim.module == 'agni'
+        and atmos_o.converged
+        and not fluxes_carried
+        and surf_state == 'skin'
+        and config.interior_energetics.module == 'aragog'
+        and config.interior_energetics.aragog.lid_mush_base
+    ):
+        hf_row['F_atm_slope'], hf_row['lid_surface_share'] = lid_column_tangent(
+            atmos_o._atm, config.atmos_clim.agni, atm_output
+        )
 
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)
     hf_row['F_net'] = hf_row['F_int'] - hf_row['F_atm']
-    hf_row['lid_F_open'] = lid_or_stop(dirs, lid_open_flux, hf_row)
     hf_row['lid_F_resid'] = lid_open_residual(hf_row)
     if not abs(hf_row['lid_F_resid']) <= LID_RESID_WARN:  # 0 without a live lid; NaN warns
         log.warning(

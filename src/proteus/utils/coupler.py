@@ -1046,6 +1046,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_esc_plasma',
         'esc_T_exo',
         'esc_T_wind',
+        'F_atm_slope',
         'f_remelt',
         # outcomes of the solves: zero is no record
         'interior_converged',
@@ -1064,10 +1065,24 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'lid_conductance',
         'lid_delta',
         'lid_delta_on',
+        'lid_F_compared',
+        'lid_F_error',
+        'lid_F_predicted',
+        'lid_range_heat',
+        'lid_slope_applied',
+        'lid_slope_source',
         'lid_F_diff',
         'lid_F_open',
         'lid_F_resid',
+        'lid_lost',
+        'lid_lost_heat',
+        'lid_remnant_heat',
+        'lid_remnant_time',
         'lid_slope_guard',
+        'lid_stop_with_melt',
+        'lid_struct_dF',
+        'lid_struct_dP',
+        'lid_surface_share',
         'lid_T_base',
         'lid_T_node',
         'lid_T_surface',
@@ -1206,18 +1221,36 @@ def GetHelpfileKeys():
         # Temperatures
         'T_surf',           # global surface temperature [K]
         'T_magma',          # global outgassing temperature [K]
+
+        # Sub-grid lid
         'lid_weight',       # weight of the Aragog sub-grid lid [1]
         'lid_conductance',  # conductance of the Aragog sub-grid lid [W m-2 K-1]
         'lid_delta',        # thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight [m]
         'lid_delta_on',     # onset thickness of the Aragog sub-grid lid; 0 without the lid [m]
         'lid_T_surface',    # surface temperature of the Aragog sub-grid lid [K]
         'lid_T_base',       # base temperature of the Aragog sub-grid lid [K]
-        'lid_T_node',       # top basic node of the Aragog mesh [K]
+        'lid_T_node',       # temperature at the top basic node of the Aragog mesh [K]
         'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
         'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
-        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
+        'lid_F_compared',  # 1 for a prediction compared with a converged column [1]
+        'lid_F_error',  # predicted minus converged top flux, 0 without a comparison [W m-2]
+        'lid_F_predicted',  # predicted top flux at the final lid temperature [W m-2]
+        'lid_range_heat',  # heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step [J]
+        'lid_slope_applied',  # surface derivative used by the interior, 0 after handover to the mesh [W m-2 K-1]
+        'lid_slope_source',  # 0 inactive or after handover to the mesh, 1 column, 2 secant, 3 held flux, 4 earlier column [1]
+        'lid_F_diff',       # F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise [W m-2]
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
-        'lid_slope_guard',  # slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant [1]
+        'lid_remnant_time',  # time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one [yr]
+        'lid_remnant_heat',  # largest heat outside the lid profile so far of the cold lid remnant at the end of the step, 0 without one; a resume goes on from it [J m-2]
+        'lid_lost',  # number of lids that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K [1]
+        'lid_lost_heat',  # heat outside the lid profile that cold lid remnants gained in the step, above their largest heat before; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost [J m-2]
+        'lid_stop_with_melt',  # 1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off [1]
+        'lid_struct_dP',  # relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
+        'lid_struct_dF',  # relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid [1]
+        'lid_slope_guard',  # surface derivative for the step that ends here (0 unchanged or after handover to the mesh, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope) [1]
+        'lid_surface_share',  # change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative [1]
+
+        # Temperatures
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
@@ -1234,6 +1267,7 @@ def GetHelpfileKeys():
         # Planet energy fluxes
         'F_int',            # flux from top of interior [W m-2]
         'F_atm',            # flux from top of atmosphere [W m-2]
+        'F_atm_slope',      # change of F_atm per kelvin below the mixed skin in the AGNI solve for a lid, 0 without a derivative [W m-2 K-1]
         'F_net',            # flux difference F_int-F_atm [W m-2]
         'F_olr',            # outgoing longwave radiation [W m-2]
         'F_sct',            # outgoing shortwave radiation [W m-2]
@@ -1764,6 +1798,10 @@ _ALLOWED_NON_SCHEMA_KEYS = frozenset(
 )
 
 
+# Helpfile columns that keep NaN: the old or the new structure has no surface for the lid.
+_NAN_KEYS = ('lid_struct_dP', 'lid_struct_dF')
+
+
 def ExtendHelpfile(current_hf: pd.DataFrame, new_row: dict):
     """
     Extend helpfile with new row of variables
@@ -1814,11 +1852,12 @@ def ExtendHelpfile(current_hf: pd.DataFrame, new_row: dict):
     # which is defined by GetHelpfileKeys()
     new_row = pd.DataFrame([new_row], columns=GetHelpfileKeys(), dtype=float)
 
-    # Check for NaN values. Print warning if any are found and convert to zero.
+    # Check for NaN values. Print warning if any are found and convert to zero, apart from the
+    # columns in which NaN has a meaning.
     time_val = new_row['Time'].iloc[0]
     for i, col in enumerate(new_row.columns):
         col_data = new_row.iloc[:, i]
-        if col_data.isna().any():
+        if col_data.isna().any() and col not in _NAN_KEYS:
             log.warning(
                 'hf_row[%s] is NaN at t=%.2e years; setting to zero.',
                 col,

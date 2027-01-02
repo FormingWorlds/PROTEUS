@@ -1206,7 +1206,7 @@
       "name": "lid_weight",
       "unit": "1",
       "description": "weight of the Aragog sub-grid lid",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1229,7 +1229,7 @@
       "name": "lid_conductance",
       "unit": "W m-2 K-1",
       "description": "conductance of the Aragog sub-grid lid",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1250,7 +1250,7 @@
       "name": "lid_delta",
       "unit": "m",
       "description": "thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1263,6 +1263,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "outgas"
       ],
       "consumers_possible": []
@@ -1271,7 +1272,7 @@
       "name": "lid_delta_on",
       "unit": "m",
       "description": "onset thickness of the Aragog sub-grid lid; 0 without the lid",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1286,7 +1287,7 @@
       "name": "lid_T_surface",
       "unit": "K",
       "description": "surface temperature of the Aragog sub-grid lid",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1305,7 +1306,7 @@
       "name": "lid_T_base",
       "unit": "K",
       "description": "base temperature of the Aragog sub-grid lid",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1325,8 +1326,8 @@
     {
       "name": "lid_T_node",
       "unit": "K",
-      "description": "top basic node of the Aragog mesh",
-      "group": "Temperatures",
+      "description": "temperature at the top basic node of the Aragog mesh",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1347,7 +1348,7 @@
       "name": "lid_F_open",
       "unit": "W m-2",
       "description": "start flux of the open part 1 - w, per open area",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1362,7 +1363,7 @@
       "name": "lid_F_resid",
       "unit": "W m-2",
       "description": "residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1376,14 +1377,141 @@
       "consumers_possible": []
     },
     {
-      "name": "lid_F_diff",
+      "name": "lid_F_compared",
+      "unit": "1",
+      "description": "1 for a prediction compared with a converged column",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_F_error",
       "unit": "W m-2",
-      "description": "F_int of the step minus the F_atm it started from; 0 in grey_body mode",
-      "group": "Temperatures",
+      "description": "predicted minus converged top flux, 0 without a comparison",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_F_predicted",
+      "unit": "W m-2",
+      "description": "predicted top flux at the final lid temperature",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_range_heat",
+      "unit": "J",
+      "description": "heat lost minus the loss at the initial F_atm, in a step whose lid surface starts outside the temperature range of its column; the step then has the shortest length and no range; 0 in every other step",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_slope_applied",
+      "unit": "W m-2 K-1",
+      "description": "surface derivative used by the interior, 0 after handover to the mesh",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_slope_source",
+      "unit": "1",
+      "description": "0 inactive or after handover to the mesh, 1 column, 2 secant, 3 held flux, 4 earlier column",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_F_diff",
+      "unit": "W m-2",
+      "description": "F_int minus the initial F_atm for a lid step in flux mode, including zero cover, zero otherwise",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],
@@ -1394,7 +1522,51 @@
       "name": "lid_weight_max",
       "unit": "1",
       "description": "largest weight of the Aragog sub-grid lid over the accepted states of the step",
-      "group": "Temperatures",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_remnant_time",
+      "unit": "yr",
+      "description": "time in the step with a cold lid remnant below open melt, for which there is no heat profile; 0 without one",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_remnant_heat",
+      "unit": "J m-2",
+      "description": "largest heat outside the lid profile so far of the cold lid remnant at the end of the step, 0 without one; a resume goes on from it",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1412,10 +1584,69 @@
       "consumers_possible": []
     },
     {
-      "name": "lid_slope_guard",
+      "name": "lid_lost",
       "unit": "1",
-      "description": "slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant",
-      "group": "Temperatures",
+      "description": "number of lids that became a cold remnant in the step; the run stops if the heat of one can change the top cell by more than 5 K",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_lost_heat",
+      "unit": "J m-2",
+      "description": "heat outside the lid profile that cold lid remnants gained in the step, above their largest heat before; the run stops when the sum over all steps, each times its surface area, exceeds 0.1 % of the net heat lost",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_stop_with_melt",
+      "unit": "1",
+      "description": "1 where the thickness limit of 0.8 of the top cell slowed the growth of the lid over melt in the step, so that the lid is too thin; 0 otherwise, without a lid and with lid_base_supply off",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_struct_dP",
+      "unit": "1",
+      "description": "relative change of the pressure of the top Aragog cell by the structure update of the step, 0 without a live lid, NaN where the old or the new structure has no surface for the lid",
+      "group": "Sub-grid lid",
       "origin": "literal",
       "producers": [
         {
@@ -1424,6 +1655,63 @@
         }
       ],
       "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_struct_dF",
+      "unit": "1",
+      "description": "relative change of the surface flux by the structure update of the step at an equal atmosphere, 0 without a live lid, NaN where the old or the new structure has no surface for the lid",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_slope_guard",
+      "unit": "1",
+      "description": "surface derivative for the step that ends here (0 unchanged or after handover to the mesh, 1 nonpositive, 2 grey limit, 6 constant flux without a usable slope)",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_surface_share",
+      "unit": "1",
+      "description": "change of the surface temperature per kelvin below the mixed skin in the AGNI solve, 0 without a derivative",
+      "group": "Sub-grid lid",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
       "consumers_possible": []
     },
     {
@@ -1436,6 +1724,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
         }
       ],
       "consumers": [],
@@ -1721,6 +2013,23 @@
         "main loop",
         "plot",
         "utils"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "F_atm_slope",
+      "unit": "W m-2 K-1",
+      "description": "change of F_atm per kelvin below the mixed skin in the AGNI solve for a lid, 0 without a derivative",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
       ],
       "consumers_possible": []
     },
@@ -2020,6 +2329,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "interior_energetics"
       ],
       "consumers_possible": []
@@ -2830,6 +3140,7 @@
         }
       ],
       "consumers": [
+        "interior_energetics",
         "utils"
       ],
       "consumers_possible": []

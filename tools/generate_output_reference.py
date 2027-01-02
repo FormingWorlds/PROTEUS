@@ -97,7 +97,7 @@ FUNCTION_CONDITIONS = {
     ('interior_energetics/wrapper.py', '_remelt_aragog'): (
         'giant impact, interior_energetics.module = "aragog"'
     ),
-    ('interior_energetics/wrapper.py', '_skip_aragog_call_energy'): (
+    ('interior_energetics/wrapper.py', '_skip_aragog_call'): (
         'interior_energetics.module = "aragog"'
     ),
     (

@@ -11,15 +11,20 @@ import pandas as pd
 import pytest
 
 from proteus.atmos_clim.common import (
-    LID_SLOPE_GUARD_GREY,
     LID_SLOPE_GUARD_SIZE,
     lid_flux_secant,
     lid_open_slope,
 )
 from proteus.interior_energetics.aragog import AragogRunner
-from proteus.interior_energetics.wrapper import guard_t_magma_clip
+from proteus.interior_energetics.wrapper import (
+    _magma_reference,
+    guard_lid_remnant,
+    guard_t_magma_clip,
+)
 from proteus.utils.constants import const_sigma
+from proteus.utils.coupler import ZeroHelpfileRow
 from tests.atmos_clim.test_common import _row
+from tests.interior_energetics.test_lid_open_flux_coupled import NAMES, RUNS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -57,15 +62,20 @@ def test_update_solver_passes_the_open_conductance_of_a_live_lid(w, lid):
     hf_all = pd.DataFrame(
         {'Time': [29975.0, 30000.0], 'T_surf': [717.3, 727.3], 'F_atm': [6500.0, 7000.0]}
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     assert not hasattr(bc, 'lid_surface_temperature')
     assert bc.surface_temperature == row['T_surf']
-    if w > 0.0 and lid:
+    if lid:
         F_p, code = lid_open_slope(row, lid_flux_secant(hf_all, row)[0])
         assert bc.open_surface_slope == F_p
         assert F_p > 0.0
         assert row['lid_slope_guard'] == code
-        assert bc.lid_surface_flux_cap == pytest.approx(21.9 * (1440.0 - 727.3), rel=1e-14)
+        assert bc.open_skin_conductance == pytest.approx(200.0)
+        if w > 0:
+            assert bc.lid_surface_flux_cap == pytest.approx(21.9 * (1440.0 - 727.3), rel=1e-14)
+        else:
+            assert bc.lid_surface_flux_cap is None
+            assert bc.open_lid_flux == bc.open_lid_conductance == 0.0
     else:
         assert bc.open_surface_slope is None
         assert row['lid_slope_guard'] == 0
@@ -94,7 +104,7 @@ def test_update_solver_cuts_the_slope_at_the_grey_secant_of_the_last_2_rows(T_pr
     secant = const_sigma * (T_s**4 - T_prev**4) / (T_s - T_prev)
     tangent = 4.0 * const_sigma * T_s**3
     assert min(secant, tangent) < slope < max(secant, tangent)
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     cut = slope > secant
     assert row['lid_slope_guard'] == (LID_SLOPE_GUARD_SIZE if cut else 0)
     want = secant * (1.0 - 1e-12) if cut else slope
@@ -112,25 +122,23 @@ def test_update_solver_cuts_the_slope_with_the_end_of_its_own_secant():
     row = _row(0.4, G=21.9, T_b=1440.0, T_surf=T_s, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
     secant = const_sigma * (T_s**4 - T_o**4) / (T_s - T_o)
-    with patch('proteus.interior_energetics.aragog.lid_flux_secant', return_value=(70.0, T_o)):
-        AragogRunner.update_solver(25.0, row, interior_o, hf_all=None)
+    with patch('proteus.atmos_clim.common.lid_flux_secant', return_value=(70.0, T_o)):
+        AragogRunner.update_solver(25.0, row, interior_o, hf_all=None, atmosphere='dummy')
     assert row['lid_slope_guard'] == LID_SLOPE_GUARD_SIZE
     assert bc.open_surface_slope == pytest.approx(
         lid_open_slope(row, secant * (1.0 - 1e-12), T_o)[0], rel=1e-9
     )
 
 
-def test_a_live_lid_without_any_usable_slope_takes_the_grey_tangent():
-    """A live lid in a run without a usable secant takes the grey tangent 4 sigma T_surf^3 as
-    its open slope, with guard code 4, not the slope 0 of a pure flux boundary."""
+def test_a_live_lid_without_any_usable_slope_holds_the_atmosphere_flux():
+    """The first call uses a constant atmosphere flux when no temperature pair exists."""
     bc, interior_o = _runner_bc()
     row = _row(0.4, G=21.9, T_b=1440.0, T_surf=727.3, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
     AragogRunner.update_solver(25.0, row, interior_o, hf_all=None)
-    grey = 4.0 * const_sigma * 727.3**3
-    assert bc.open_surface_slope == pytest.approx(lid_open_slope(row, grey)[0], rel=1e-12)
-    assert bc.open_surface_slope > 0.0
-    assert row['lid_slope_guard'] == LID_SLOPE_GUARD_GREY
+    assert bc.open_surface_slope == 0.0
+    assert bc.outer_boundary_value == row['F_atm']
+    assert row['lid_slope_guard'] == 6
 
 
 @pytest.mark.parametrize(
@@ -151,24 +159,177 @@ def test_a_t_magma_clip_stops_only_with_a_live_lid_in_the_step(prev_w, w, w_max,
     """A clip in a step where a lid acts (weight above 0 at the start, the end or an accepted
     state) stops the run with the clipped value; elsewhere it is counted."""
     row = {'Time': 9.7e6, 'T_magma': 1600.0, 'lid_weight': w, 'lid_weight_max': w_max}
+    before = pd.DataFrame({'lid_weight': [0.9 - prev_w, prev_w]})  # the last row counts
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
         if stops:
-            with pytest.raises(RuntimeError, match=r'T_magma clip from 4709\.61 K'):
-                guard_t_magma_clip({}, row, prev_w, 4709.61)
-            assert [c.args[1] for c in status.call_args_list] == [21]
+            with pytest.raises(RuntimeError, match=r'T_magma clip from 4709\.61 K') as err:
+                guard_t_magma_clip({}, before, row, 4709.61, save_history=False)
+            status.assert_called_once_with({}, 21, reason=str(err.value))
         else:
-            guard_t_magma_clip({}, row, prev_w, 4709.61)
+            guard_t_magma_clip({}, before, row, 4709.61)
             assert row['T_magma_clipped'] == 1
             status.assert_not_called()
+
+
+@pytest.mark.parametrize('save', [True, False])
+def test_a_stop_at_a_clip_keeps_the_rows_and_the_reason(tmp_path, save):
+    """The rows before the clipped step and the reason are on disk for the diagnosis, except where
+    the caller keeps the file of an impact that is not recorded."""
+    before = pd.DataFrame([ZeroHelpfileRow() | {'Time': 90.0, 'lid_weight': 0.94}])
+    row = {'Time': 100.0, 'T_magma': 1600.0, 'lid_weight': 0.0}
+    with pytest.raises(RuntimeError, match='T_magma clip') as err:
+        guard_t_magma_clip({'output': str(tmp_path)}, before, row, 4709.61, save)
+    assert (tmp_path / 'status').read_text().splitlines() == ['21', str(err.value)]
+    table = tmp_path / 'runtime_helpfile.csv'
+    assert table.exists() == save
+    if save:
+        assert pd.read_csv(table, sep='\t').lid_weight.tolist() == [0.94]
 
 
 def test_a_row_without_lid_columns_counts_the_clip():
     """A row without lid columns flags the clip and does not stop."""
     row = {'Time': 1.0, 'T_magma': 3000.0}
     with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
-        guard_t_magma_clip({}, row, float('nan'), 3100.0)
+        guard_t_magma_clip({}, pd.DataFrame({'Time': [0.5]}), row, 3100.0)
     assert row['T_magma_clipped'] == 1
     assert status.call_count == 0
+
+
+def _steps(heat, loss, radius=6.4e6):
+    """Rows with the heat that remnants gained [J/m²] and a surface heat [J/m²] on a planet of ``radius`` [m].
+    A row stores the radius after its structure update; its step ran on that of the row before."""
+    rows = pd.DataFrame({'lid_lost_heat': heat, 'R_int': radius}, dtype=float)
+    ran = rows.R_int.shift().fillna(rows.R_int)
+    return rows.assign(step_dE_F_int_J=4.0 * np.pi * ran**2 * np.array(loss, dtype=float))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('before', 'now', 'stops'),
+    [
+        ((), 0.0, False),
+        ((), 2.9e8, False),
+        ((), 3.1e8, True),
+        ((4.0e8, 4.0e8), 0.9e8, False),
+        ((4.0e8, 4.0e8), 1.1e8, True),
+        ((5.0e8,), 0.0, False),
+        ((0.0,), math.nan, True),
+        ((0.0, math.inf), 0.0, True),
+        ((math.nan, 0.0), 0.0, True),
+        ((4.0e8,), 1.9e8, False),
+    ],
+)
+def test_the_heat_of_the_remnants_stays_below_a_thousandth_of_the_loss(before, now, stops):
+    """Each step loses 3e11 J/m2, so the limit is 3e8 J/m2 of remnant heat per step of the run.
+    The heat of every row counts, not that of the last one alone, and a heat that is not known
+    stops the run."""
+    steps, row = _steps(before, [-3.0e11] * len(before)), _steps([now], [-3.0e11])
+    row = row.iloc[0].to_dict() | {'Time': 9.7e6}
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        if stops:
+            with pytest.raises(RuntimeError, match='cold lid below open melt'):
+                guard_lid_remnant({}, steps, row, save_history=False)
+            assert [c.args[1] for c in status.call_args_list] == [21]
+        else:
+            guard_lid_remnant({}, steps, row)
+            status.assert_not_called()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('heat', 'loss', 'radius', 'stops'),
+    [
+        ((2.9e8, 0.0), (-3.0e11, 1.0e11), 6.4e6, True),
+        ((1.0e8,), (3.0e11,), 6.4e6, True),
+        ((3.1e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.336e6), True),
+        ((3.0e8, 0.0), (-3.0e11, -0.05e11), (6.4e6, 6.528e6), False),
+        ((0.0, 2.9e8, 0.0), (0.0, -3.0e11, -0.05e11), (5.0e6, 6.4e6, 6.4e6), False),
+        ((0.0, 0.0, 7.0e8), (-3.0e11,) * 3, (5.0e6, 6.4e6, 6.4e6), True),
+        ((1.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), True),
+        ((1.0, 0.0), (-3.0e11,) * 2, (0.0, 6.4e6), True),
+        ((0.0, 0.0), (-3.0e11,) * 2, (math.nan, 6.4e6), False),
+        ((1.0, 0.0), (-3.0e11, math.nan), 6.4e6, True),
+        ((1.0, 0.0), (-3.0e11, -math.inf), 6.4e6, True),
+        ((0.0, 0.0), (-3.0e11, math.nan), 6.4e6, False),
+    ],
+    ids=[
+        'warming after a remnant',
+        'net gain',
+        'planet shrinks',
+        'planet grows',
+        'remnant before an impact',
+        'remnant after an impact',
+        'remnant without a radius',
+        'remnant at a radius of 0',
+        'no remnant and no radius',
+        'loss not known',
+        'loss without a limit',
+        'no remnant and a loss not known',
+    ],
+)
+def test_the_remnant_limit_counts_each_step_at_its_own_area_and_only_a_net_loss(
+    heat, loss, radius, stops
+):
+    """A step that warms the planet lowers the loss of the run, and a planet that gained heat lost
+    none. The heat of a step belongs to the surface it ran on, not to the present or the first
+    one: an impact that grows the planet from 5000 to 6400 km adds nothing to an older remnant. A
+    remnant stops the run where its area or the loss of the run is not known."""
+    steps = _steps(heat, loss, radius)
+    row = steps.iloc[-1].to_dict() | {'Time': 9.7e6}
+    before = steps.iloc[:-1] if len(steps) > 1 else None  # no rows before the first step
+    if before is not None:
+        row['R_int'] = before.R_int.iloc[-1]  # the structure update comes after the check
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        if stops:
+            with pytest.raises(RuntimeError, match='cold lid below open melt'):
+                guard_lid_remnant({}, before, row, save_history=False)
+        else:
+            guard_lid_remnant({}, before, row, save_history=False)
+    assert status.call_count == stops
+
+
+@pytest.mark.parametrize('row', [{}, {'R_int': 6.4e6, 'step_dE_F_int_J': 0.0}])
+def test_a_run_without_a_remnant_passes_the_heat_limit(row):
+    """Rows of a run without the lid have no remnant, whatever the planet lost. The same row with
+    a remnant stops the run."""
+    row = dict(row, Time=0.0)
+    with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+        guard_lid_remnant({}, pd.DataFrame(), row)
+        assert status.call_count == 0
+        with pytest.raises(RuntimeError, match='cold lid below open melt'):
+            guard_lid_remnant({}, pd.DataFrame(), row | {'lid_lost_heat': 1.0}, False)
+    assert status.call_count == 1
+
+
+@pytest.mark.physics_invariant
+def test_the_remnant_limit_does_not_depend_on_the_number_of_rows():
+    """A step that is cut in parts gains and loses the same heat in sum, so the decision is the
+    same. A remnant that only lives on gains nothing: rows of it with their heat so far do not
+    add to the sum."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None, max_examples=100)
+    @hypothesis.given(
+        share=st.one_of(st.floats(1.0e-6, 0.99), st.floats(1.01, 100.0)),
+        loss=st.floats(1.0e6, 1.0e14),
+        parts=st.lists(st.floats(0.01, 1.0), min_size=1, max_size=6),
+    )
+    def check(share, loss, parts):
+        part = np.array(parts) / sum(parts)
+        steps = _steps(share * 1.0e-3 * loss * part, -loss * part[::-1])
+        steps['lid_remnant_heat'] = share * 1.0e-3 * loss
+        row = steps.iloc[-1].to_dict() | {'Time': 1.0e4}
+        stopped = False
+        with patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status:
+            try:
+                guard_lid_remnant({}, steps.iloc[:-1], row, save_history=False)
+            except RuntimeError as err:
+                stopped = 'cold lid below open melt' in str(err)
+        assert stopped == (share > 1.0)
+        assert status.call_count == stopped
+
+    check()
 
 
 def test_an_accepted_state_out_of_the_tables_ends_the_run():
@@ -363,13 +524,194 @@ def test_run_interior_guards_the_t_magma_clip_of_a_lid_step(
         patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
     ):
         if stops:
+            call = config, hf_all, hf_row, interior_o, MagicMock()
             with pytest.raises(RuntimeError, match=r'T_magma clip from 3500\.00 K'):
-                run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
+                run_interior({}, *call, verbose=False, save_history_on_error=False)
             assert [c.args[1] for c in status.call_args_list] == [21]
         else:
             run_interior({}, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
             assert hf_row['T_magma_clipped'] == clipped
             status.assert_not_called()
+
+
+# At nearly full cover on a 3.1 Earth mass planet, the lid base is 180 K below the top node.
+OPENING = {
+    'Time': 1249629.4062815597,
+    'T_magma': 1844.1150712999538,
+    'T_surf': 1838.9744904291279,
+    'Phi_global': 0.002941865117521555,
+    'F_int': 86.28287761836106,
+    'lid_weight': 0.9999977432069707,
+    'lid_T_base': 1844.1146640583097,
+    'lid_T_node': 2024.5661448581695,
+}
+
+
+# A synthetic row with a lid base above the stored T_magma: a blend of a field that is not
+# checked would raise the reference to 1800 K.
+HOT_BASE = dict(T_magma=1500.0, lid_T_base=1800.0, lid_T_node=1600.0, lid_weight=1.0)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'field, value',
+    [
+        (field, value)
+        for field, bound in dict(
+            new_cover=1.5, lid_weight=1.5, lid_T_base=0.0, lid_T_node=0.0
+        ).items()
+        for value in (bound, -0.5, -math.inf, math.inf, math.nan, None)
+    ]
+    + [('lid_weight', 0.0)],
+)
+def test_incomplete_lid_data_cannot_increase_the_rise_reference(field, value):
+    """A missing or invalid field, or a row without a lid, keeps the stored temperature."""
+    row, cover = dict(HOT_BASE), {'lid_weight': 0.05}
+    assert _magma_reference(pd.Series(row), cover) > HOT_BASE['T_magma']
+    target, key = (cover, 'lid_weight') if field == 'new_cover' else (row, field)
+    target[key] = value
+    if value is None:
+        del target[key]
+    assert _magma_reference(pd.Series(row), cover) == HOT_BASE['T_magma']
+    if field in ('lid_weight', 'lid_T_node'):
+        assert _magma_reference(pd.Series(row), {'lid_weight': 0.0}) == HOT_BASE['T_magma']
+
+
+@pytest.mark.physics_invariant
+def test_the_rise_reference_is_the_temperature_of_stored_aragog_rows():
+    """At the cover of a row the reference equals its ``T_magma``, with the lid base as the floor.
+
+    The rows are bare or partly covered over a colder top node, and ``OPENING`` has a hotter one.
+    """
+    rows = pd.concat([pd.DataFrame(RUNS[name]) for name in NAMES] + [pd.DataFrame([OPENING])])
+    rows = rows[rows['lid_T_base'] > 0.0]
+    partial = rows['lid_weight'].between(0.0, 1.0, inclusive='neither')
+    assert (partial & (rows['lid_T_node'] < rows['lid_T_base'])).any()
+    assert (partial & (rows['lid_T_node'] > rows['lid_T_base'])).any()
+    assert (rows['lid_weight'] == 0.0).any()
+    for _, row in rows.iterrows():
+        covered = pd.Series(dict(row, T_magma=row['lid_T_base'], lid_weight=1.0))
+        assert _magma_reference(covered, row) == pytest.approx(row['T_magma'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_bare_node_can_be_colder_than_the_lid_base():
+    """At zero cover only the top node enters, and under a part of a lid the warmer base."""
+    row = pd.Series(HOT_BASE)
+    for cover in (0.05, 1.0):
+        assert _magma_reference(row, {'lid_weight': cover}) == pytest.approx(1800.0, rel=1e-14)
+    assert _magma_reference(row, {'lid_weight': 0.0}) == row['lid_T_node']
+    assert _magma_reference(row.drop('lid_T_base'), {'lid_weight': 0.0}) == row['lid_T_node']
+
+
+@pytest.mark.physics_invariant
+def test_the_rise_reference_uses_the_old_rock_and_new_cover():
+    """Only newly exposed heat raises the reference, at fixed temperatures in K."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(
+        old=st.floats(0.0, 1.0),
+        new=st.floats(0.0, 1.0),
+        node=st.floats(1400.0, 2400.0),
+    )
+    def compare(old, new, node):
+        """Use the exposed fraction to compute the temperature rise in K."""
+        base = 1800.0
+        excess = max(0.0, node - base)
+        magma = base + (1 - old) * excess if old else node
+        previous = pd.Series(
+            dict(T_magma=magma, lid_weight=old, lid_T_node=node, lid_T_base=base)
+        )
+        result = _magma_reference(previous, {'lid_weight': new})
+        assert result == pytest.approx(magma + max(0.0, old - new) * excess, abs=1e-10)
+        assert result >= magma
+
+    compare()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('w_end', 'node_rise', 'base_rise', 'stops', 'has_node'),
+    [
+        (0.0, 0.0, 0.0, False, True),
+        (0.5, 0.0, 0.0, False, True),
+        (0.0, 50.0, 0.0, False, True),
+        (0.0, 59.0, 0.0, True, True),
+        (0.5, 130.0, 0.0, True, True),
+        (1.0, 0.0, 70.0, True, True),
+        (0.0, 0.0, 0.0, True, False),
+    ],
+    ids=[
+        'opens',
+        'opens-by-half',
+        'opens-over-warmer-melt',
+        'runaway-at-the-opening',
+        'runaway-below-a-half-open-lid',
+        'jump-under-a-closed-lid',
+        'no-node-in-previous-row',
+    ],
+)
+def test_the_rise_limit_of_t_magma_leaves_out_the_change_of_the_lid_cover(
+    w_end, node_rise, base_rise, stops, has_node
+):
+    """An opening exposes hotter rock without heating it.
+
+    A rise of the melt or lid base above the limit still stops the run.
+    The ground temperature stays at the last atmospheric value until the atmosphere solve.
+    """
+    from proteus.atmos_clim.common import lid_boundary
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.wrapper import run_interior
+    from tests.interior_energetics.test_wrapper import (
+        _make_run_interior_config,
+        _make_run_interior_state,
+    )
+
+    config = _make_run_interior_config(prevent_warming=False)
+    config.interior_energetics.tmagma_rtol = 0.02  # the default, about 57 K here
+    hf_row = _make_run_interior_state()[1]
+    skin = {'boundary_layer_thickness': 0.0249, 'boundary_layer_conductivity': 2.0}
+    hf_row.update(OPENING, lid_weight_max=0.0, lid_conductance=17.3, **skin)
+    base, node = OPENING['lid_T_base'] + base_rise, OPENING['lid_T_node'] + node_rise
+    end = {
+        'T_magma': w_end * base + (1.0 - w_end) * node,
+        'lid_weight': w_end,
+        'lid_weight_max': 1.0,
+        'lid_T_base': base,
+        'lid_T_node': node,
+        'M_mantle': 1.4302e25,
+        'M_core': 3.7308e24,
+    }
+    assert end['T_magma'] > OPENING['T_magma'] + 57.0  # each case passes the plain limit
+    previous = OPENING.copy()
+    if not has_node:
+        del previous['lid_T_node']
+    hotter = previous | {'Time': previous['Time'] - 1.0, 'T_magma': previous['T_magma'] + 500.0}
+    interior_o = Interior_t(nlev_b=10)
+    interior_o.ic = 2
+    with (
+        patch(
+            'proteus.interior_energetics.dummy.run_dummy_int',
+            return_value=(OPENING['Time'] + 1.62, end),
+        ),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch('proteus.interior_energetics.wrapper.UpdateStatusfile') as status,
+    ):
+        call = config, pd.DataFrame([hotter, previous]), hf_row, interior_o, MagicMock()
+        if stops:
+            with pytest.raises(RuntimeError, match=f'T_magma clip from {end["T_magma"]:.2f} K'):
+                run_interior({}, *call, verbose=False, save_history_on_error=False)
+            assert [c.args[1] for c in status.call_args_list] == [21]
+            return
+        run_interior({}, *call, verbose=False, save_history_on_error=False)
+    status.assert_not_called()
+    assert hf_row['T_magma'] == end['T_magma']
+    assert hf_row['T_magma_clipped'] == 0
+    assert hf_row['T_surf'] == OPENING['T_surf']
+    if w_end == 0.0:
+        assert lid_boundary(hf_row)[2] == pytest.approx(node, rel=1e-14)
 
 
 @pytest.mark.parametrize(('obc', 'mush'), [(4, True), (4, False), (1, True), (1, False)])
@@ -383,9 +725,19 @@ def test_only_a_flux_lid_with_the_mush_base_gets_an_open_response(obc, mush):
     hf_all = pd.DataFrame(
         {'Time': [29975.0, 30000.0], 'T_surf': [717.3, 727.3], 'F_atm': [6500.0, 7000.0]}
     )
-    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all)
+    AragogRunner.update_solver(25.0, row, interior_o, hf_all=hf_all, atmosphere='dummy')
     if obc == 4 and mush:
         assert bc.open_surface_slope > 0.0
     else:
         assert bc.open_surface_slope is None
         assert row['lid_slope_guard'] == 0
+
+
+@pytest.mark.parametrize('covered', [False, True])
+def test_a_lid_step_needs_a_skin_even_when_it_starts_bare(covered):
+    """The skin supplies heat to the open part at every interior evaluation."""
+    _, interior = _runner_bc()
+    row = _row(float(covered), d=0.0, Time=1.0, T_surf=1200.0, F_atm=2.0, T_eqm=255.0)
+    with pytest.raises(ValueError, match='the Aragog lid model needs a skin'):
+        AragogRunner.update_solver(1.0, row, interior, hf_all=None)
+    assert 'lid_slope_guard' not in row

@@ -802,6 +802,7 @@ class Proteus:
             get_nlevb,
             run_interior,
             solve_structure,
+            summarise_lid_range,
             update_planet_mass,
         )
         from proteus.interior_struct.common import tracks_volatile_mass, volatile_mass_change
@@ -1042,7 +1043,14 @@ class Proteus:
             # ensures parity between SPIDER and Aragog. flux_guess=0 is valid
             # (zero flux) and will NOT trigger the automatic computation.
             flux_guess = self.config.interior_energetics.flux_guess
-            if flux_guess < 0:
+            if self.config.interior_energetics.aragog.lid_base_supply:
+                # The guess would cover hot melt with a lid before the first atmosphere call.
+                if flux_guess > 0:
+                    log.warning(
+                        'flux_guess = %.3g W/m2 is not used with lid_base_supply', flux_guess
+                    )
+                flux_guess = 0.0
+            elif flux_guess < 0:
                 from scipy.constants import Stefan_Boltzmann
 
                 T_ini = self._get_initial_tmagma()
@@ -1891,6 +1899,7 @@ class Proteus:
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
         summarise_trace_oxygen(self.config, self.hf_all)
+        summarise_lid_range(self.hf_all)
         summarise_outcomes(self.hf_all)
         warn_continuum_off(self.config)
 
