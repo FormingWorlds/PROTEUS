@@ -221,7 +221,7 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.4'
+CURRENT_CONFIG_VERSION = '3.5'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
@@ -229,6 +229,7 @@ _CHANGED_DEFAULTS = {
     '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
     '3.2': 'planet.fO2_source = "user_constant"',
     '3.3': 'atmos_clim.agni.psurf_thresh = 0.1',
+    '3.4': 'outgas.spherical_mass = false',
 }
 
 
@@ -236,7 +237,8 @@ def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
     The migration tool pins the implicit settings for escape, top pressure,
-    spectral files, oxygen fugacity and the AGNI pressure limit [bar]. AGNI uses the configured gas continuum.
+    spectral files, oxygen fugacity, the AGNI pressure limit [bar] and the gas mass rule.
+    AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
         versions = list(_CHANGED_DEFAULTS)

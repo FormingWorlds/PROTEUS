@@ -1,8 +1,8 @@
 # Scientific validation
 
 These pages track the tests that pin PROTEUS physics against published
-benchmarks, analytical limits, and cross-implementation checks. Each
-page covers one source file and records the reference cited, the test
+benchmarks, analytical limits, and cross-implementation checks. A
+page covers one source file, or a few that work together, and records the reference cited, the test
 ids that carry the `reference_pinned` marker, and the scope of the
 comparison. `reference_pinned` is a pytest marker for a test that compares
 the code with a published value, an analytical limit or a second
@@ -28,6 +28,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Atmosphere climate | `atmos_clim/agni.py` | [Gas continuum](atmos_clim/continuum.md) | [steam with and without the continuum](atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
 | Atmosphere climate | `atmos_clim/dummy.py` | [Starlight that the surface keeps](atmos_clim/dummy.md) | [kept share against albedo](atmos_clim/dummy.md#starlight-that-the-surface-keeps) |
+| Atmosphere climate | `atmos_clim/gas_shell.py` | [Gas mass of an extended atmosphere](atmos_clim/gas_shell.md) | [shell of one temperature](atmos_clim/gas_shell.md#a-shell-of-one-temperature-holds-the-mass-of-the-exact-integral) |
 | Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
@@ -56,11 +57,12 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/binodal.py` | [H2-MgSiO3 binodal](outgas/binodal.md) | [moles of H2](outgas/binodal.md#moles-of-h2-from-the-molecular-mass) |
 | Outgassing | `outgas/burial_ledger.py` | [Burial ledger for remelting](outgas/burial_ledger.md) | [ledger against a fine grid](outgas/burial_ledger.md#the-ledger-against-a-fine-grid) |
 | Outgassing | `outgas/compaction.py` | [Melt drainage across the freezing front](outgas/compaction.md) | [drainage velocity](outgas/compaction.md#drainage-velocity-in-each-regime) |
-| Outgassing | `outgas/fo2_start.py` | [fO2 start mode](outgas/fo2_start.md) | [conserving solve](outgas/fo2_start.md#the-conserving-solve-gives-back-the-start-offset), [freezing](outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere), [temperature sweep](outgas/fo2_start.md#one-o-budget-across-temperature-keeps-the-bounds-of-its-seed), [reference seed](outgas/fo2_start.md#the-seed-is-the-o-of-the-molten-start-state-at-the-reference-temperature) |
+| Outgassing | `outgas/fo2_start.py` | [fO2 start mode](outgas/fo2_start.md) | [conserving solve](outgas/fo2_start.md#the-conserving-solve-gives-back-the-start-offset), [freezing](outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere), [temperature sweep](outgas/fo2_start.md#one-o-budget-across-temperature-keeps-the-bounds-of-its-seed), [reference seed](outgas/fo2_start.md#the-seed-is-the-o-of-the-molten-start-state-at-the-reference-temperature), [oxygen of a started planet](outgas/fo2_start.md#a-started-planet-holds-the-oxygen-of-its-start-offset) |
 | Outgassing | `outgas/fractionated_debit.py` | [Escape from a frozen atmosphere](outgas/fractionated_debit.md) | [water losing hydrogen](outgas/fractionated_debit.md#water-that-loses-hydrogen-leaves-its-oxygen-as-o2) |
 | Outgassing | `outgas/lavatmos.py` | [Rock-vapour molar masses](outgas/lavatmos.md) | [molar masses](outgas/lavatmos.md#molar-masses-from-fastchem-formulas) |
 | Outgassing | `outgas/layer_drainage.py` | [Pore-melt drainage of the layer scheme](outgas/layer_drainage.md) | [single node](outgas/layer_drainage.md#one-node-drains-as-the-front-schemes-parcel), [compaction-limited node](outgas/layer_drainage.md#a-node-limited-by-its-crystal-framework-loses-melt-exponentially), [kinematic wave](outgas/layer_drainage.md#a-draining-column-follows-the-kinematic-wave), [thin surface cell](outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step) |
 | Outgassing | `outgas/layer_mixing.py` | [Mixing of the mush with the ocean](outgas/layer_mixing.md) | [uniform diffusivity](outgas/layer_mixing.md#a-cosine-profile-fades-at-the-diffusion-rate), [diffusivity that varies with depth](outgas/layer_mixing.md#a-legendre-profile-fades-under-a-diffusivity-that-varies-with-depth), [shared ocean](outgas/layer_mixing.md#the-ocean-loses-what-the-mush-takes-up-in-the-same-step) |
+| Outgassing | `outgas/mass_factor.py` | [Gas mass of an extended atmosphere](atmos_clim/gas_shell.md) | [chemistry solve](atmos_clim/gas_shell.md#a-chemistry-solve-holds-the-gas-mass-of-the-shell) |
 | Outgassing | `outgas/node_record.py` | [Per-node record of the layer scheme](outgas/node_record.md) | [matrix-limited node](outgas/node_record.md#a-node-limited-by-its-crystal-framework-keeps-the-exponential-share-of-its-melt), [freezing within a step](outgas/node_record.md#a-node-that-freezes-within-a-step-keeps-what-the-continuous-drainage-keeps) |
 | Outgassing | `outgas/node_entry.py` | [Per-node record of the layer scheme](outgas/node_record.md) | [entry within a step](outgas/node_record.md#a-node-that-enters-the-mush-within-a-step-keeps-what-the-continuous-drainage-keeps) |
 | Outgassing | `outgas/layer_trapping.py` | [Layer trapping step](outgas/layer_trapping.md) | [no-drainage bound](outgas/layer_trapping.md#a-mush-that-cannot-drain-traps-the-front-schemes-no-drainage-bound), [draining mush](outgas/layer_trapping.md#a-draining-mush-traps-what-the-continuous-drainage-of-its-nodes-keeps) |

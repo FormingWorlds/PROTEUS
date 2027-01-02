@@ -63,7 +63,7 @@ class _Holder:
 
 
 _MINIMAL_VALID = {
-    'config_version': '3.4',
+    'config_version': '3.5',
     'star': {'module': 'dummy', 'dummy': {'radius': 1.0}},
     'planet': {
         'mass_tot': 1.0,
@@ -167,7 +167,7 @@ def test_orphans_find_key_problems_valid_top_level_keys():
     """
     from proteus.config._config import Config
 
-    data = {'star': {}, 'planet': {}, 'orbit': {}, 'config_version': '3.4'}
+    data = {'star': {}, 'planet': {}, 'orbit': {}, 'config_version': '3.5'}
     result = find_key_problems(data, Config)[0]
     assert result == []
 
@@ -1226,7 +1226,7 @@ def test_a_run_folder_config_with_a_retired_key_loads_after_the_tool(
     import migrate_config_v3 as mig
 
     assert mig.main(shlex.split(command)[2:]) == 0
-    runner = Proteus(config_path=stored.with_name('init_coupler.v3_4.toml'))
+    runner = Proteus(config_path=stored.with_name('init_coupler.v3_5.toml'))
     assert runner.config.params.out.path == str(tmp_path / 'run')
     assert not hasattr(runner.config.interior_struct.zalmoxis, 'lowt_extension')
 

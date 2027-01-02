@@ -1,13 +1,15 @@
 """Start an O-budget run at a buffer offset.
 
 With ``planet.fO2_source = 'from_O_budget'`` and ``planet.elements.O_mode = 'ic_chemistry'``
-the first outgassing call takes the free O (atmosphere and dissolved volatiles, in
+an outgassing call of the start takes the free O (atmosphere and dissolved volatiles, in
 atmodeller also condensates) that the planet holds at the fixed offset ``outgas.fO2_shift_IW``
 as ``O_kg_seed`` [kg]. With ``planet.elements.O_seed_at = 'reference'`` (the default) that
 seed is made on the start row at ``O_seed_T``, fully molten and without condensates; with
-``'start'`` on the start row as it is. Every later call takes the O budget as input: the
-seed less the escaped O. The derived offset ``fO2_shift_IW_derived`` then moves as the
-planet cools, the melt freezes and the gas escapes.
+``'start'`` on the start row as it is. A new mantle mass in the start equilibration
+(``interior_energetics.wrapper.equilibrate_initial_state``) and a new gas mass factor in the
+init stage (``outgas.mass_factor``) clear the seed, and the next call makes it again. Every
+later call takes the O budget as input: the seed less the escaped O. The derived offset
+``fO2_shift_IW_derived`` then moves as the planet cools, the melt freezes and the gas escapes.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
+
+from proteus.outgas.common import ChemistryFailed
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -98,7 +102,7 @@ def check_resume_oxygen(
     if isinstance(planet, dict):
         if version in ('3.0', '3.1', '3.2'):
             default = 'user_constant'
-        elif version in ('3.3', '3.4'):
+        elif version in ('3.3', '3.4', '3.5'):
             default = 'from_O_budget'
         source = planet.get('fO2_source', default)
         if isinstance(elements, dict):
@@ -220,7 +224,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     On RuntimeError, ValueError or a missed offset, warn and restore the start row.
     This fallback and the explicit start option seed there at the buffered offset,
     record T_O_seed as T_magma clipped to T_floor [K] and return None. If both
-    attempts fail, raise RuntimeError with both errors.
+    attempts fail, raise ChemistryFailed with both errors.
     """
     offset = float(config.outgas.fO2_shift_IW)
     temperature = float(hf_row['T_magma'])
@@ -259,7 +263,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
         try:
             _seed_at_start(hf_row, solve, T0)
         except (RuntimeError, ValueError) as err_start:
-            raise RuntimeError(
+            raise ChemistryFailed(
                 f'The O seed failed at T_ref = {T_ref} K (solve {step}: {err}) and at the '
                 f'start state, T = {T0} K: {err_start}'
             ) from err_start
@@ -267,8 +271,8 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     hf_row['T_O_seed'] = T_ref
     moved = float(hf_row['fO2_shift_IW_derived']) - offset
     log.info(
-        'O budget seeded at %+.3f at T_ref = %.1f K (%s): O_kg_seed = %.6e kg; row 0 at '
-        'T = %.1f K holds it at %+.3f dex from the start offset',
+        'O budget seeded at %+.3f at T_ref = %.1f K (%s): O_kg_seed = %.6e kg; the start '
+        'state at T = %.1f K holds it at %+.3f dex from the start offset',
         offset, T_ref, spec, O_kg, T0, moved,
     )  # fmt: skip
     return O_kg

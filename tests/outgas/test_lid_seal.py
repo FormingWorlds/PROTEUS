@@ -479,13 +479,29 @@ def test_leak_refreshes_the_atmosphere_from_the_masses():
     assert row['Ar_kg_atm'] > 0.0
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('factor', [0.95, 1.5])
+def test_leak_of_an_extended_atmosphere_equals_that_under_a_weaker_gravity(factor):
+    """A gas shell of ``factor`` times the flat mass has the pressure of a flat layer under
+    g / factor, so both leak the same mass and end at the same pressures. The leak depends on
+    the pressure: the flat layer under g ends more than 1 % apart."""
+    held = {'H2O': 6.0e21, 'CO2': 7.0e19}  # above the dissolved equilibrium
+    rows = []
+    for gravity, used in ((GRAVITY, factor), (GRAVITY / factor, 1.0), (GRAVITY, 1.0)):
+        row = _eq_row(ATM, held) | {'gravity': gravity, 'atm_mass_factor_used': used}
+        leak_step(_config(solubility=True, tau_leak=1.0e4), row, 1.0e4)
+        rows.append(row)
+    keys = [k for k in rows[0] if k not in ('gravity', 'atm_mass_factor_used')]
+    for key in keys:
+        assert rows[0][key] == pytest.approx(rows[1][key], rel=1e-12), key
+    assert rows[0]['H2O_kg_sealed'] < held['H2O']
+    assert abs(rows[2]['P_surf'] / rows[0]['P_surf'] - 1.0) > 0.01
+
+
 def _step(row, interior, sealed, *, init_stage=False, trap_mode='none', hf_all=None, **seal):
     cfg = _config(**seal)
     cfg.outgas.trap_mode = trap_mode
-    with (
-        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve,
-        patch('proteus.outgas.wrapper.check_ic_oxygen_budget'),
-    ):
+    with patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation') as solve:
         state = run_lid_seal_step(
             {},
             cfg,
@@ -516,34 +532,6 @@ def test_step_closes_after_the_solve_and_not_in_the_init_stage():
     assert _step(row, interior, False, delta_close=0.3)[0] is False
     assert row['seal_delta'] == row['lid_delta'] and row['seal_phi_top'] == interior.phi[-1]
     assert row['seal_path'] == 0.0  # an open step names no path
-
-
-def test_an_open_step_checks_the_oxygen_budget_and_a_held_step_does_not():
-    """The open step runs the oxygen budget check after its solve, once; a held
-    step has no solve and does not run it."""
-    cfg, interior = _config(delta_close=0.3), _interior([0.6, 0.2])
-    rows = {False: {**_row(), 'lid_weight': 1.0, 'lid_delta': 0.1}}
-    rows[True] = {**_sealed_row(), 'lid_weight': 1.0, 'lid_delta': 0.5, 'esc_rate_total': 0.0}
-    for sealed, row in rows.items():
-        with (
-            patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation'),
-            patch('proteus.outgas.wrapper.check_ic_oxygen_budget') as check,
-        ):
-            run_lid_seal_step(
-                {},
-                cfg,
-                row,
-                interior,
-                sealed,
-                hf_all=None,
-                first_iter=False,
-                init_stage=False,
-                dt=10.0,
-            )
-        assert row['seal_active'] == float(sealed)
-        assert check.call_count == (0 if sealed else 1), sealed
-        if not sealed:
-            assert check.call_args.args == (cfg, row)
 
 
 @pytest.mark.parametrize(

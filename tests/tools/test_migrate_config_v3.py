@@ -7,6 +7,7 @@ continuum default.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import tomllib
@@ -71,7 +72,7 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     """A file with no config_version is refused as a 3.0 file, the version that allowed it.
 
     Without this, a 3.0 file that never stated its version would load under the
-    3.4 defaults with no message. The same file with the 3.4 version loads, and
+    3.5 defaults with no message. The same file with the 3.5 version loads, and
     the migration tool translates the version-less file.
     """
     body = '[escape]\n    module = "zephyrus"\n'
@@ -81,15 +82,15 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     assert 'no config_version, read as "3.0"' in str(excinfo.value)
     assert 'migrate_config_v3.py' in str(excinfo.value)
 
-    stated = _write(tmp_path, 'config_version = "3.4"\n' + body, name='stated.toml')
+    stated = _write(tmp_path, 'config_version = "3.5"\n' + body, name='stated.toml')
     assert read_config_object(stated).escape.uses_dispatcher is True
 
-    out = tmp_path / 'bare.v3_4.toml'
+    out = tmp_path / 'bare.v3_5.toml'
     assert mig.main([str(bare), '-o', str(out)]) == 0
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
 
-def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
+def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path, capsys):
     """Dotted keys and inline tables are refused, since a pin there would change other keys.
 
     tomlkit adds a new table after dotted keys, which moves them into it, and
@@ -107,7 +108,35 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
         out = tmp_path / f'{name}.out.toml'
         assert mig.main([str(src), '-o', str(out)]) == 1, name
         assert not out.exists(), name
+        assert str(src) in capsys.readouterr().err, name
     assert mig.check('a = 1\n', 'a = 2\n') != []
+
+
+@pytest.mark.parametrize(
+    'version, tables',
+    [
+        ('3.0', 'atmos_clim, atmos_clim.agni, escape, escape.zephyrus, outgas, planet'),
+        ('3.3', 'atmos_clim, atmos_clim.agni, outgas'),
+    ],
+)
+def test_a_refused_file_loads_after_the_named_tables_are_sections(
+    tmp_path, capsys, version, tables
+):
+    """The message names each table that a pin of this file goes into, and the tables around
+    it. With these as sections the same settings translate and load."""
+    head = f'config_version = "{version}"\n'
+    modules = {'escape': 'zephyrus', 'atmos_clim': 'janus', 'outgas': 'calliope'}
+    dotted = ''.join(f'{table}.module = "{name}"\n' for table, name in modules.items())
+    out = tmp_path / 'out.toml'
+    assert mig.main([str(_write(tmp_path, head + dotted)), '-o', str(out)]) == 1
+    assert f'Write {tables} as [section] tables' in capsys.readouterr().err
+    assert not out.exists()
+
+    sections = ''.join(f'[{table}]\nmodule = "{name}"\n' for table, name in modules.items())
+    assert mig.main([str(_write(tmp_path, head + sections)), '-o', str(out)]) == 0
+    config = read_config_object(out)
+    assert {table: getattr(config, table).module for table in modules} == modules
+    assert config.outgas.spherical_mass is False
 
 
 def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
@@ -122,7 +151,7 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     assert '# kept' in text
 
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.4'
+    assert cfg.config_version == '3.5'
     esc = cfg.escape
     assert esc.zephyrus.scheme == 'el' and esc.uses_dispatcher is False
     assert esc.effective_reservoir == 'outgas'
@@ -163,7 +192,7 @@ def test_a_3_1_file_keeps_its_spectral_file_and_takes_the_continuum(
     assert atm.continua is True
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4', '3.5'])
 def test_a_version_written_as_a_number_is_translated(tmp_path, version):
     """The loader sends a file with `config_version = 3.1` (no quotes) to the tool, which reads
     it as the same version in quotes and writes the same file."""
@@ -173,7 +202,7 @@ def test_a_version_written_as_a_number_is_translated(tmp_path, version):
         out = tmp_path / f'out{len(outs)}.toml'
         assert mig.main([str(src), '-o', str(out)]) == 0
         outs.append(out.read_text())
-    assert outs[0] == outs[1] and 'config_version = "3.4"' in outs[0]
+    assert outs[0] == outs[1] and 'config_version = "3.5"' in outs[0]
     assert ('spectral_group = "Honeyside"' in outs[0]) is (version in ('3.0', '3.1'))
 
 
@@ -188,8 +217,12 @@ def test_the_steps_of_the_tool_match_the_loader():
         with pytest.raises(ValueError, match='predates') as excinfo:
             valid_config_version(None, None, old)
         pins = mig.pins_from(old)
-        assert pins['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
-        assert not [path for path in pins if path not in str(excinfo.value)]
+        limit = None if old == '3.4' else pytest.approx(0.1, rel=1e-12)
+        assert pins.get('atmos_clim.agni.psurf_thresh') == limit
+        assert pins['outgas.spherical_mass'] is False
+        for path, value in pins.items():
+            text = json.dumps(value).replace('e-0', 'e-')  # as the loader writes it
+            assert f'{path} = {text}' in str(excinfo.value)
     assert mig.pins_from(CURRENT_CONFIG_VERSION) == {}
 
 
@@ -201,15 +234,17 @@ def test_stated_values_are_never_replaced():
         '[escape.zephyrus]\nscheme = "dispatcher"\n'
         '[atmos_clim]\np_top = 2e-4\nspectral_group = "Dayspring"\nspectral_bands = "16"\n'
         '[atmos_clim.agni]\npsurf_thresh = 0.01\nconduction = true\n'
+        '[outgas]\nspherical_mass = true\n'
     )
     assert mig.migrate(doc) == []
+    assert doc['outgas']['spherical_mass'] is True
     assert doc['planet']['fO2_source'] == 'from_O_budget'
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
     assert doc['atmos_clim']['agni']['conduction'] is True
     assert doc['atmos_clim']['spectral_group'] == 'Dayspring'
     assert doc['atmos_clim']['spectral_bands'] == '16'
-    assert doc['config_version'] == '3.4'
+    assert doc['config_version'] == '3.5'
 
 
 def test_a_grid_file_only_changes_its_version(tmp_path):
@@ -217,9 +252,9 @@ def test_a_grid_file_only_changes_its_version(tmp_path):
     is next to the input, with the new version in its name."""
     src = _write(tmp_path, 'config_version = "3.0"\nref_config = "base.toml"\n')
     assert mig.main([str(src)]) == 0
-    out = src.with_suffix('.v3_4.toml')
+    out = src.with_suffix('.v3_5.toml')
     assert out.exists()
-    assert out.read_text() == 'config_version = "3.4"\nref_config = "base.toml"\n'
+    assert out.read_text() == 'config_version = "3.5"\nref_config = "base.toml"\n'
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
@@ -232,7 +267,7 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert mig.main([str(src), '-o', str(taken)]) == 1
     assert src.read_text() == before and taken.read_text() == 'x = 1\n'
 
-    newer = _write(tmp_path, 'config_version = "3.5"\n', name='newer.toml')
+    newer = _write(tmp_path, 'config_version = "3.6"\n', name='newer.toml')
     assert mig.main([str(newer), '-o', str(tmp_path / 'out.toml')]) == 1
     assert not (tmp_path / 'out.toml').exists()
 
@@ -251,7 +286,7 @@ _SOLID = """
 """
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3', '3.4', '3.5'])
 def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     """bulk_l, dbulk_power and lowt_extension, which the loader refuses, are removed from a
     file of any 3.x version; the other keys and their comments stay, and the output loads.
@@ -268,7 +303,7 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert not any(k in text for k in ('bulk_l', 'dbulk_power', 'lowt_extension'))
     assert text.count('# kept') == 2
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.4'
+    assert cfg.config_version == '3.5'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
     assert cfg.interior_struct.zalmoxis.lookup_nS == 300
     assert ('p_top' in text) is (version == '3.0')
@@ -311,7 +346,7 @@ def test_the_tool_lists_each_removed_key_and_keeps_similar_names(tmp_path, capsy
     """The output names the file to use and each key that the tool removed, 1 or 2. A key whose
     name starts with a retired one stays in the file for the loader to judge."""
     body = ''.join(f'{name} = 1.0\n' for name in (*names, 'bulk_limiter'))
-    src = _write(tmp_path, f'config_version = "3.4"\n[orbit.obliqua.solid]\n{body}')
+    src = _write(tmp_path, f'config_version = "3.5"\n[orbit.obliqua.solid]\n{body}')
     out = tmp_path / 'new.toml'
     assert mig.main([str(src), '-o', str(out)]) == 0
     lines = capsys.readouterr().out.splitlines()
@@ -345,7 +380,7 @@ def test_oxygen_migration(tmp_path, version, source):
     mig.migrate(doc)
     text = tomlkit.dumps(doc)
     assert doc['planet']['fO2_source'] == (source or 'user_constant')
-    assert doc['config_version'] == '3.4'
+    assert doc['config_version'] == '3.5'
     assert mig.migrate(doc) == []
     assert tomlkit.dumps(doc) == text
 
@@ -451,6 +486,7 @@ def test_migration_reports_a_grid_value_that_does_not_load(tmp_path, capsys, ver
         ('escape = 1', 'escape '),
         ('[escape]\nzephyrus = [1]', 'escape.zephyrus '),
         ('orbit = 1', 'orbit '),
+        ('outgas = 1', 'outgas '),
         ('[orbit]\nobliqua = 1', 'orbit.obliqua '),
         ('[orbit.obliqua]\nsolid = false', 'orbit.obliqua.solid '),
         ('[interior_struct]\nzalmoxis = 1', 'interior_struct.zalmoxis '),
@@ -473,10 +509,10 @@ def test_version_error_names_the_old_limit(tmp_path, version):
     """The version error gives the command and the limit of older files in bar."""
     with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh = 0.1 '):
         read_config_object(_write(tmp_path, f'config_version = "{version}"\n'))
-    current = _write(tmp_path, 'config_version = "3.4"\n', name='current.toml')
-    assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
-        1e-4, rel=1e-12
-    )
+    current = _write(tmp_path, 'config_version = "3.5"\n', name='current.toml')
+    config = read_config_object(current)
+    assert config.atmos_clim.agni.psurf_thresh == pytest.approx(1e-4, rel=1e-12)
+    assert config.outgas.spherical_mass is True
 
 
 @pytest.mark.parametrize(

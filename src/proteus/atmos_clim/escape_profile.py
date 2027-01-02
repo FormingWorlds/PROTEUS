@@ -160,6 +160,34 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     return column_from_arrays(data['p'], r, data['t'], vmr)
 
 
+def converged_snapshot(hf_all, output_dir: str) -> tuple[dict, str, int] | None:
+    """Row and snapshot path of the last converged atmosphere solve of a resumed run.
+
+    Also gives the number of rows since then (``atm_levels_stale``). A snapshot that the resume
+    left in ``data.tar`` is extracted; the path can still name a file that does not exist. None
+    without a converged solve on record.
+    """
+    import os
+
+    from proteus.utils.archive import extract_names
+    from proteus.utils.helper import snapshot_names_for_time, snapshot_path_for_time
+
+    if len(hf_all) == 0:
+        return None
+    stale = float(hf_all.iloc[-1].get('atm_levels_stale', 0.0))
+    stale = int(stale) if np.isfinite(stale) and stale > 0 else 0
+    if stale >= len(hf_all):
+        return None
+    row = hf_all.iloc[-1 - stale].to_dict()
+    data_dir = os.path.join(output_dir, 'data')
+    path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
+    if not os.path.isfile(path):
+        # A resume unpacks only the latest snapshots, so after a long streak of rejected solves the last converged one is still archived.
+        extract_names(data_dir, snapshot_names_for_time(row['Time'], '_atm.nc'))
+        path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
+    return row, path, stale
+
+
 def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir: str) -> None:
     """Rebuild the escape column of a resumed run from its atmosphere snapshots.
 
@@ -178,28 +206,18 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
     """
     import os
 
-    from proteus.utils.archive import extract_names
-    from proteus.utils.helper import snapshot_names_for_time, snapshot_path_for_time
-
     module = config.atmos_clim.module
     dispatcher = bool(getattr(getattr(config, 'escape', None), 'uses_dispatcher', False))
     if module not in ('agni', 'janus') or not dispatcher or len(hf_all) == 0:
         return
 
-    stale = float(hf_all.iloc[-1].get('atm_levels_stale', 0.0))
-    stale = int(stale) if np.isfinite(stale) and stale > 0 else 0
-    if stale >= len(hf_all):
+    found = converged_snapshot(hf_all, output_dir)
+    if found is None:
         log.info(
             'Resume: no converged atmosphere solve on record; escape starts on its stand-in'
         )
         return
-    row = hf_all.iloc[-1 - stale]
-    data_dir = os.path.join(output_dir, 'data')
-    nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
-    if not os.path.isfile(nc_path):
-        # A resume unpacks only the latest snapshots, so after a long streak of rejected solves the last converged one is still archived.
-        extract_names(data_dir, snapshot_names_for_time(row['Time'], '_atm.nc'))
-        nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
+    row, nc_path, stale = found
     if not os.path.isfile(nc_path):
         # Snapshots are written every params.out.write_mod iterations, so the last
         # converged solve before a rejected one may have none.

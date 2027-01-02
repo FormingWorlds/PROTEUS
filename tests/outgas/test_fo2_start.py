@@ -20,6 +20,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config._config import CURRENT_CONFIG_VERSION
 from proteus.outgas import fo2_start
+from proteus.outgas.common import ChemistryFailed
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 from proteus.utils.constants import gas_list
 from proteus.utils.helper import ReadStatus, UpdateStatusfile
@@ -694,7 +695,7 @@ def test_reference_seed_raises_when_the_start_state_seed_also_fails(exc):
     """With the reference seed and the start-state seed both failing, nothing is left: raise."""
     config = _config(seed_at='reference')
     chem = _RefChemistry(fail=(1, 2), exc=exc)
-    with pytest.raises(RuntimeError, match='start state') as err:
+    with pytest.raises(ChemistryFailed, match='start state') as err:
         _outgas(config, _start_row(), chem)
     assert 'solve 1' in str(err.value)
     assert len(chem.calls) == 2
@@ -823,7 +824,7 @@ def test_resume_requires_the_original_implicit_source(tmp_path, version):
     record = tmp_path / 'init_coupler.toml'
     record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
     path = tmp_path / 'config.toml'
-    path.write_text('config_version = "3.4"\n')
+    path.write_text('config_version = "3.5"\n')
     with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     assert 'O_mode' not in str(exc.value)
@@ -851,7 +852,7 @@ def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, reco
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
 
-@pytest.mark.parametrize('version', ['3.2', '3.3', '3.4'])
+@pytest.mark.parametrize('version', ['3.2', '3.3', '3.4', '3.5'])
 def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     """An explicit oxygen mass must not turn into a chemistry seed by omission."""
     saved = tmp_path / 'init_coupler.toml'
@@ -865,7 +866,7 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
     with pytest.raises(ValueError, match='O_kg_seed'):
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
-    saved.write_text('config_version = "3.4"\n')
+    saved.write_text('config_version = "3.5"\n')
     path.write_text('')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
@@ -882,7 +883,7 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
     def compare(old, old_mode, new, new_mode, set_source, set_mode):
         """Compare a saved law with the choices in a resume file."""
         record.write_text(
-            f'config_version = "3.4"\nplanet.fO2_source = "{old}"\n'
+            f'config_version = "3.5"\nplanet.fO2_source = "{old}"\n'
             f'planet.elements.O_mode = "{old_mode}"\n'
         )
         source = f'planet.fO2_source = "{new}"\n' if set_source else ''
@@ -966,7 +967,7 @@ def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
     saved = tmp_path / 'init_coupler.toml'
     request = tmp_path / 'request.toml'
     request.write_text('')
-    saved.write_text(f'config_version = "3.4"\nplanet.{key} = {value}\n')
+    saved.write_text(f'config_version = "3.5"\nplanet.{key} = {value}\n')
     with pytest.raises(ValueError, match='Cannot determine') as exc:
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
     message = str(exc.value).replace(str(saved), '')

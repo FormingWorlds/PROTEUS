@@ -876,7 +876,7 @@ def _equilibrate_config(
     """
     return SimpleNamespace(
         interior_energetics=SimpleNamespace(module=module, num_levels=num_levels),
-        planet=SimpleNamespace(temperature_mode=temperature_mode),
+        planet=SimpleNamespace(temperature_mode=temperature_mode, fO2_source='user_constant'),
         interior_struct=SimpleNamespace(
             module=struct_module,
             zalmoxis=SimpleNamespace(

@@ -24,6 +24,7 @@ from proteus.atmos_clim.common import (
     require_spfile_path,
 )
 from proteus.atmos_clim.escape_profile import store_escape_profile
+from proteus.atmos_clim.shell_profile import store_shell_profile
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
@@ -611,6 +612,8 @@ def run_atmosphere(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
     store_escape_profile(atmos_o, config, hf_row)
+    if config.atmos_clim.module == 'agni':
+        store_shell_profile(atmos_o, hf_row)
 
     # Store variables common to `hf_row` and `atm_output`
     for key in atm_output.keys():
@@ -639,6 +642,13 @@ def run_atmosphere(
         hf_row['R_xuv'] = clipped
         if np.isfinite(clipped) and clipped != carried:
             realign_xuv_gravity(hf_row, clipped)
+
+    # A flat layer with other modules and for a first column without the mass of a shell. A
+    # failed column says nothing: 0 stays until one converges.
+    if config.atmos_clim.module != 'agni' or (
+        atmos_o.converged and not hf_row.get('atm_mass_factor')
+    ):
+        hf_row['atm_mass_factor'], hf_row['atm_extended'] = 1.0, 0.0
 
     # Persist the solve outcome, so a row whose levels were carried can be
     # identified from the output alone rather than from the log.

@@ -12,6 +12,7 @@ from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas import fo2_start
 from proteus.outgas.common import (
     EMPTY_ATMOSPHERE_KEPT_KEYS,
+    ChemistryFailed,
     expected_keys,
     o_is_trace_constraint,
     set_element_ratios,
@@ -64,7 +65,7 @@ def _resolve_oxygen_budget(config: Config, hf_row: dict) -> float | None:
     (or atmodeller) supply the equilibrium-derived value on the first
     outgas call. This is the default and defers the IC O budget to the
     fO2-buffered equilibrium. In the fO2 start mode (``fo2_start``) the
-    caller then takes ``O_kg_seed`` once the first call has set it.
+    caller then takes ``O_kg_seed`` once a seed call has set it.
 
     Modes:
         'ppmw' : O_kg = O_budget * 1e-6 * M_reservoir, where M_reservoir
@@ -109,7 +110,7 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     Calculate total amount of volatile elements in the planet.
 
     This function pre-populates ``hf_row['O_kg_total']`` from the user's O_mode/
-    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once the first
+    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once a seed
     call has set it; otherwise, with O_mode == 'ic_chemistry', the first outgas
     call sets it. The atmosphere+dissolved O thus enters
     the M_ele aggregation and the Zalmoxis dry-mass subtraction, closing
@@ -414,11 +415,19 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
 
     Dispatches to the configured chemistry backend, then applies the bulk H2
     binodal override where it is enabled.
+
+    Raises
+    ------
+    ChemistryFailed
+        If CALLIOPE raises a RuntimeError, its error for a solve without a solution.
     """
     if config.outgas.module == 'calliope':
         from proteus.outgas.calliope import calc_surface_pressures
 
-        calc_surface_pressures(dirs, config, hf_row)
+        try:
+            calc_surface_pressures(dirs, config, hf_row)
+        except RuntimeError as err:
+            raise ChemistryFailed(str(err)) from err
     elif config.outgas.module == 'atmodeller':
         from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 

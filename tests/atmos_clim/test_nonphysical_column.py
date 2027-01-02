@@ -27,6 +27,8 @@ import proteus.atmos_clim.agni as agni_mod
 import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.common import Atmos_t
 
+from .test_gas_shell import agni_column
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 FILL = 1.0  # AGNI FILL_FINITE_FLUX at the AGNI version PROTEUS pins
@@ -153,6 +155,7 @@ def _row(T_magma=4086.7):
     """Helpfile row before the atmosphere call."""
     return {
         'Time': 1.0e6,
+        'P_surf': 1000.0,
         'T_magma': T_magma,
         'T_surf': T_magma - 1.0,
         'boundary_layer_thickness': D_SKIN,
@@ -213,7 +216,7 @@ def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, surf_state='skin', surface
 def _atmos():
     """Fresh atmosphere struct, as at the start of a run or a resume."""
     atmos_o = Atmos_t()
-    atmos_o._atm = object()
+    atmos_o._atm = agni_column()[0]
     return atmos_o
 
 
@@ -246,6 +249,22 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     assert atmos_o.converged is False
     assert atmos_o.nonphysical_iters == 1
     assert 'atm_nonphysical' not in hf_row
+
+
+@pytest.mark.physics_invariant
+def test_rows_keep_the_mass_factor_of_the_last_converged_column(tmp_path):
+    """The gas mass factor is 0, no record, until a column has converged. A row with a rejected column
+    keeps the factor and the flag of the last converged one, also over several steps."""
+    atmos_o, hf_row = _atmos(), _row() | {'atm_mass_factor': 0.0, 'atm_extended': 0.0}
+    seen = []
+    for factor, extended in ((None, 0.0), (1.42, 1.0), (None, 0.0), (None, 0.0), (0.97, 0.0)):
+        out = _solve(243.93, converged=factor is not None)
+        if factor is not None:
+            out |= {'atm_mass_factor': factor, 'atm_extended': extended}
+        _run(atmos_o, hf_row, out, tmp_path)
+        seen.append((hf_row['atm_mass_factor'], hf_row['atm_extended']))
+        assert hf_row['atm_converged'] == (1.0 if factor is not None else -1.0)
+    assert seen == [(0.0, 0.0), (1.42, 1.0), (1.42, 1.0), (1.42, 1.0), (0.97, 0.0)]
 
 
 def test_run_atmosphere_surface_follows_t_magma_over_carried_rows(tmp_path):
@@ -432,10 +451,13 @@ def test_run_atmosphere_keeps_the_escape_column_of_the_last_physical_solve(tmp_p
             )
 
     run(_solve(243.93))
+    kept = atmos_o.shell_profile  # of the outgassing, under the same rule
+    assert kept.p[0] == pytest.approx(atmos_o._atm.pl[-1], rel=1e-12)
     assert atmos_o.escape_profile == {'solve': 'physical'}
     assert atmos_o.escape_profile_current is True
     run(_solve(-130.0, True, FILLED, F_olr=64.0))
     assert atmos_o.converged is False
+    assert atmos_o.shell_profile is kept
     assert atmos_o.escape_profile == {'solve': 'physical'}
     assert atmos_o.escape_profile_current is False
 

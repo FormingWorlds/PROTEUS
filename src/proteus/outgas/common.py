@@ -67,6 +67,15 @@ def o_trace_others(config, totals: dict) -> bool:
     )
 
 
+class ChemistryFailed(RuntimeError):
+    """CALLIOPE or the O seed gives no state between melt and gas that it accepts.
+
+    The run ends on it, except where the row can go back to another gas mass factor
+    (``Proteus._try_outgassing``). The errors of other checks, such as
+    ``assert_mass_conservation``, are no ``ChemistryFailed`` and always end the run.
+    """
+
+
 class OxygenTraceSpent(Exception):
     """Raised by the atmodeller solve after the init stage, under
     :func:`o_is_trace_constraint`, when the O it sees is at or below its threshold.

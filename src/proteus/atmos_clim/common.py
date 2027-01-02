@@ -18,6 +18,7 @@ from proteus.utils.helper import (
 )
 
 if TYPE_CHECKING:
+    from proteus.atmos_clim.shell_profile import ShellProfile
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -101,6 +102,10 @@ class Atmos_t:
 
         # Whether escape_profile comes from the most recent solve.
         self.escape_profile_current: bool = False
+
+        # Last converged AGNI column for the surface pressure of the next outgassing step;
+        # see atmos_clim.shell_profile. Transient.
+        self.shell_profile: ShellProfile | None = None
 
 
 def ncdf_flag_to_bool(var) -> bool | None:

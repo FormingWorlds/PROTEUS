@@ -62,13 +62,14 @@ def test_calliope_is_included_h2o():
 
 @pytest.mark.unit
 def test_outgas_shared_solver_defaults():
-    """Test shared solver parameters on Outgas (T_floor, tolerances)."""
+    """Defaults of the shared solver parameters (T_floor, tolerances) and of the gas mass."""
     from proteus.config._outgas import Outgas
 
     o = Outgas(module='calliope', fO2_shift_IW=4.0)
     assert o.T_floor == pytest.approx(700.0, rel=1e-12)
     assert o.solver_rtol == pytest.approx(1e-4, rel=1e-12)
     assert o.solver_atol == pytest.approx(1e-6, rel=1e-12)
+    assert o.spherical_mass is True
 
 
 @pytest.mark.unit
